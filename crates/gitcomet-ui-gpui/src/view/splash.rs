@@ -58,75 +58,6 @@ pub(in crate::view) fn load_splash_backdrop_image(is_dark: bool) -> Arc<gpui::Im
         .clone()
 }
 
-/// Children clip to rectangles, so full-bleed content inside the card can
-/// square off its rounded left corners. These caps repaint the two left corner
-/// notches (the area between the content rectangle's corner and the card's
-/// inner arc) in the surrounding surface color, restoring the rounding over
-/// anything the content paints. Canvas elements take no hitboxes, so the
-/// overlay is invisible to the mouse.
-fn card_left_corner_caps(radius: Pixels, color: gpui::Rgba) -> AnyElement {
-    #[derive(Clone, Copy)]
-    enum CapCorner {
-        TopLeft,
-        BottomLeft,
-    }
-
-    let cap = move |corner: CapCorner| {
-        let paint = move |bounds: gpui::Bounds<Pixels>, window: &mut Window| {
-            use gpui::PathBuilder;
-            // Quarter-circle bezier approximation constant.
-            const K: f32 = 0.552_284_7;
-            let r = bounds.size.width;
-            let k = r * K;
-            let (corner_pt, arc_start, arc_end, c1, c2) = match corner {
-                CapCorner::TopLeft => (
-                    bounds.origin,
-                    point(bounds.left(), bounds.top() + r),
-                    point(bounds.left() + r, bounds.top()),
-                    point(bounds.left(), bounds.top() + r - k),
-                    point(bounds.left() + r - k, bounds.top()),
-                ),
-                CapCorner::BottomLeft => (
-                    point(bounds.left(), bounds.bottom()),
-                    point(bounds.left() + r, bounds.bottom()),
-                    point(bounds.left(), bounds.top()),
-                    point(bounds.left() + r - k, bounds.bottom()),
-                    point(bounds.left(), bounds.top() + k),
-                ),
-            };
-            let mut path = PathBuilder::fill();
-            path.move_to(arc_start);
-            path.cubic_bezier_to(arc_end, c1, c2);
-            path.line_to(corner_pt);
-            path.line_to(arc_start);
-            if let Ok(path) = path.build() {
-                window.paint_path(path, color);
-            }
-        };
-        let positioned = div().absolute().size(radius);
-        let positioned = match corner {
-            CapCorner::TopLeft => positioned.top_0().left_0(),
-            CapCorner::BottomLeft => positioned.bottom_0().left_0(),
-        };
-        positioned.child(
-            gpui::canvas(
-                |_, _, _| (),
-                move |bounds, _, window, _| paint(bounds, window),
-            )
-            .size_full(),
-        )
-    };
-
-    div()
-        .absolute()
-        .top_0()
-        .left_0()
-        .size_full()
-        .child(cap(CapCorner::TopLeft))
-        .child(cap(CapCorner::BottomLeft))
-        .into_any_element()
-}
-
 impl GitCometView {
     pub(super) fn splash_backdrop_base(&self) -> gpui::Background {
         if self.theme.is_dark {
@@ -171,16 +102,13 @@ impl GitCometView {
     }
 
     fn git_runtime_unavailable_detail(&self) -> String {
-        self.state
-            .git_runtime
-            .unavailable_detail()
-            .map(ToString::to_string)
-            .unwrap_or_else(|| {
-                format!(
-                    "{} could not find a usable Git executable.",
-                    crate::view::product_name()
-                )
-            })
+        crate::i18n::git_runtime::unavailable_detail(&self.state.git_runtime).unwrap_or_else(|| {
+            crate::i18n::format!(
+                "{} could not find a usable Git executable.",
+                "{} 未找到可用的 Git 程序。",
+                crate::view::product_name()
+            )
+        })
     }
 
     fn git_unavailable_status_icon(theme: AppTheme, ui_scale_percent: u32) -> AnyElement {
@@ -355,7 +283,7 @@ impl GitCometView {
                     .text_size(theme.ui_text(18.0))
                     .font_weight(FontWeight::BOLD)
                     .text_center()
-                    .child("Git executable unavailable"),
+                    .child(crate::i18n::tr("Git executable unavailable")),
             )
             .child(
                 div()
@@ -467,7 +395,7 @@ impl GitCometView {
                     div()
                         .text_size(theme.ui_text(18.0))
                         .font_weight(FontWeight::BOLD)
-                        .child("Loading repository session"),
+                        .child(crate::i18n::tr("Loading repository session")),
                 )
                 .child(
                     div()
@@ -491,7 +419,7 @@ impl GitCometView {
                             theme.colors.accent.foreground,
                             scaled_px(16.0),
                         ))
-                        .child("Please wait…"),
+                        .child(crate::i18n::tr("Please wait…")),
                 ),
             theme,
         )
@@ -500,7 +428,7 @@ impl GitCometView {
     /// The vertical icon rail shown in place of the sidebar while it is collapsed.
     /// An expand affordance sits at the top; below it, one toggle per section that
     /// opens that section in a floating popover without expanding the sidebar.
-    fn collapsed_sidebar_rail(
+    pub(super) fn collapsed_sidebar_rail(
         &mut self,
         theme: AppTheme,
         cx: &mut gpui::Context<Self>,
@@ -514,6 +442,9 @@ impl GitCometView {
         let repo = self.active_repo();
         let sections: Vec<_> = CollapsedSidebarSection::ALL
             .into_iter()
+            .filter(|section| {
+                self.workspace_id.is_none() || *section != CollapsedSidebarSection::Worktrees
+            })
             .filter(|section| section.is_available(repo))
             .collect();
         let icons = sections.into_iter().map(|section| {
@@ -664,46 +595,127 @@ impl GitCometView {
             .into_any_element()
     }
 
+    fn focused_diff_content(&self, pane: &FocusedDiffPane) -> AnyElement {
+        div()
+            .flex()
+            .flex_col()
+            .flex_1()
+            .min_h(px(0.0))
+            .child(
+                div()
+                    .flex()
+                    .gap_3()
+                    .px_2()
+                    .py_1()
+                    .text_xs()
+                    .text_color(self.theme.colors.foreground.secondary)
+                    .child(
+                        div()
+                            .debug_selector(|| "focused_diff_left_label".to_string())
+                            .flex_1()
+                            .min_w(px(0.0))
+                            .truncate()
+                            .child(format!("Before: {}", pane.labels[0])),
+                    )
+                    .child(
+                        div()
+                            .debug_selector(|| "focused_diff_right_label".to_string())
+                            .flex_1()
+                            .min_w(px(0.0))
+                            .truncate()
+                            .child(format!("After: {}", pane.labels[1])),
+                    ),
+            )
+            .child(div().flex_1().min_h(px(0.0)).child(pane.pane.view()))
+            .into_any_element()
+    }
+
+    fn workspace_changes_content(
+        &mut self,
+        changes: Entity<super::workspace_changes::WorkspaceChangesView>,
+        cx: &mut gpui::Context<Self>,
+    ) -> AnyElement {
+        let theme = self.theme;
+        let scaled_px = crate::ui_scale::scaler(self.ui_scale_percent);
+        if self
+            .repositories
+            .changes
+            .presentation_subscription
+            .is_none()
+        {
+            self.repositories.changes.presentation_subscription =
+                Some(cx.observe(&changes, |_, _, cx| cx.notify()));
+        }
+        let preview = if let Some(pane) = self
+            .repositories
+            .changes
+            .preview
+            .as_ref()
+            .and_then(|preview| preview.pane.as_ref())
+        {
+            div().size_full().child(pane.view()).into_any_element()
+        } else if self.repositories.changes.preview.is_some()
+            && self.diff_renderer.read(cx).rendered_diff_target().is_some()
+        {
+            stable_cached_fill_view(self.main_pane.clone())
+        } else {
+            div()
+                .size_full()
+                .flex()
+                .items_center()
+                .justify_center()
+                .text_color(theme.colors.foreground.secondary)
+                .child(crate::i18n::tr(changes.read(cx).preview_placeholder(cx)))
+                .into_any_element()
+        };
+        div()
+            .flex()
+            .flex_col()
+            .flex_1()
+            .min_h(px(0.0))
+            .child(self.workspace_mode_bar(cx))
+            .child(changes.update(cx, |view, cx| view.toolbar(cx)))
+            .child(
+                div()
+                    .flex()
+                    .flex_1()
+                    .min_h(px(0.0))
+                    .child(
+                        div()
+                            .w(self.workspace_changes_panel_width(cx))
+                            .min_w(scaled_px(280.0))
+                            .flex_none()
+                            .h_full()
+                            .child(changes),
+                    )
+                    .child(self.workspace_changes_divider(cx))
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w(px(0.0))
+                            .h_full()
+                            .flex()
+                            .flex_col()
+                            .child(self.workspace_preview_header(cx))
+                            .child(div().flex_1().min_h(px(0.0)).child(preview)),
+                    ),
+            )
+            .child(stable_cached_fixed_height_view(
+                self.bottom_status_bar.clone(),
+                bottom_status_bar_height(cx),
+            ))
+            .into_any_element()
+    }
+
     pub(super) fn center_content(
         &mut self,
         window: &mut Window,
         cx: &mut gpui::Context<Self>,
     ) -> AnyElement {
-        let home_active = self.is_home_screen_active();
+        let home_active = self.workspace_home_screen_active();
         self.home.update(cx, |home, _| home.set_active(home_active));
         if let Some(pane) = &self.focused_diff_pane {
-            return div()
-                .flex()
-                .flex_col()
-                .flex_1()
-                .min_h(px(0.0))
-                .child(
-                    div()
-                        .flex()
-                        .gap_3()
-                        .px_2()
-                        .py_1()
-                        .text_xs()
-                        .text_color(self.theme.colors.foreground.secondary)
-                        .child(
-                            div()
-                                .debug_selector(|| "focused_diff_left_label".to_string())
-                                .flex_1()
-                                .min_w(px(0.0))
-                                .truncate()
-                                .child(format!("Before: {}", pane.labels[0])),
-                        )
-                        .child(
-                            div()
-                                .debug_selector(|| "focused_diff_right_label".to_string())
-                                .flex_1()
-                                .min_w(px(0.0))
-                                .truncate()
-                                .child(format!("After: {}", pane.labels[1])),
-                        ),
-                )
-                .child(div().flex_1().min_h(px(0.0)).child(pane.pane.view()))
-                .into_any_element();
+            return self.focused_diff_content(pane);
         }
 
         let theme = self.theme;
@@ -743,16 +755,24 @@ impl GitCometView {
                 .into_any_element();
         }
 
+        if let Some(workspace) = self.workspace_surface_content(cx) {
+            return workspace;
+        }
         if self.is_startup_repository_loading_screen_active() {
             return self.startup_repository_loading_screen();
         }
-
+        if self.repositories.changes.open
+            && let Some(changes) = self.repositories.changes.view.clone()
+        {
+            return self.workspace_changes_content(changes, cx);
+        }
         if self.is_home_screen_active() {
             return div()
                 .flex()
                 .flex_col()
                 .flex_1()
                 .min_h(px(0.))
+                .child(self.workspace_mode_bar(cx))
                 .child(self.home_screen(cx))
                 .child(self.bottom_status_bar.clone())
                 .into_any_element();
@@ -772,10 +792,7 @@ impl GitCometView {
                 .flex_1()
                 .min_h(px(0.0))
                 .child(self.open_repo_panel(cx))
-                .child(stable_cached_fixed_height_view(
-                    self.action_bar.clone(),
-                    action_bar_height(cx),
-                ))
+                .child(self.workspace_mode_bar(cx))
                 .child({
                     // While collapsed, the pane renders one section as a floating
                     // popover panel; otherwise it renders the full sidebar in place.
@@ -807,118 +824,14 @@ impl GitCometView {
                         .flex_1()
                         .min_h(px(0.0))
                         .bg(theme.colors.surface.chrome)
-                        .child(
-                            div()
-                                .id("sidebar_pane")
-                                .debug_selector(|| "sidebar_pane".to_string())
-                                .relative()
-                                .w(self.sidebar_render_width)
-                                .min_h(px(0.0))
-                                .bg(theme.colors.surface.chrome)
-                                .flex_none()
-                                .overflow_hidden()
-                                .when(!self.sidebar_collapsed, |d| {
-                                    let content = div().w(self.sidebar_width).h_full();
-                                    d.child(
-                                        content.child(stable_cached_fill_view(
-                                            self.sidebar_pane.clone(),
-                                        )),
-                                    )
-                                })
-                                .when(self.sidebar_collapsed, |d| {
-                                    d.child(self.collapsed_sidebar_rail(theme, cx))
-                                }),
-                        )
-                        .child(
-                            // Main + details share one card silhouette; the panes stay
-                            // independently resizable inside it. The card sits flush
-                            // against the action bar, sidebar, and right window edge;
-                            // the sidebar resize strip overlays its left edge below.
-                            div()
-                                .flex_1()
-                                .min_w(px(0.0))
-                                .min_h(px(0.0))
-                                .flex()
-                                .flex_row()
-                                // Kept minimal so the bottom bar's icons (pane
-                                // toggles + zoom) read as one row hugging the card.
-                                .mb(scaled_px(CONTENT_CARD_BOTTOM_MARGIN_PX))
-                                .relative()
-                                .rounded_tl(px(main_content_card_radius(theme)))
-                                .rounded_bl(px(main_content_card_radius(theme)))
-                                .border_1()
-                                .border_color(theme.colors.stroke.default)
-                                .overflow_hidden()
-                                .bg(theme.colors.surface.canvas)
-                                .child(
-                                    div()
-                                        .flex_1()
-                                        .min_w(px(0.0))
-                                        .min_h(px(0.0))
-                                        .overflow_hidden()
-                                        .map(|d| {
-                                            match (bottom_panel, bottom_panel_resize_handle) {
-                                                (Some(bottom_panel), Some(resize_handle)) => d
-                                                    .flex()
-                                                    .flex_col()
-                                                    .child(
-                                                        div()
-                                                            .flex_1()
-                                                            .min_h(px(0.0))
-                                                            .child(main_content),
-                                                    )
-                                                    .child(resize_handle)
-                                                    .child(bottom_panel),
-                                                _ => d.child(main_content),
-                                            }
-                                        }),
-                                )
-                                .child(
-                                    div()
-                                        .id("details_pane")
-                                        .debug_selector(|| "details_pane".to_string())
-                                        .relative()
-                                        .w(self.details_render_width)
-                                        .min_h(px(0.0))
-                                        .flex()
-                                        .flex_col()
-                                        .overflow_hidden()
-                                        .when(self.details_collapsed, |d| {
-                                            // The resize handle is hidden while collapsed, so
-                                            // keep a hairline between main and the strip.
-                                            d.border_l_1().border_color(theme.colors.stroke.subtle)
-                                        })
-                                        .when(!self.details_collapsed, |d| match details_tabs {
-                                            None => d.child(div().flex_1().min_h(px(0.0)).child(
-                                                stable_cached_fill_view(self.details_pane.clone()),
-                                            )),
-                                            Some(content) => d.child(content),
-                                        }),
-                                )
-                                .child(
-                                    // Keep the full resize hit target without reserving a
-                                    // visible strip between the main and details panes.
-                                    div()
-                                        .absolute()
-                                        .top_0()
-                                        .bottom_0()
-                                        .right(
-                                            (self.details_render_width
-                                                - self.pane_resize_handle_width() / 2.0)
-                                                .max(px(0.0)),
-                                        )
-                                        .child(self.pane_resize_handle(
-                                            theme,
-                                            "pane_resize_details",
-                                            SidePane::Details,
-                                            cx,
-                                        )),
-                                )
-                                .child(card_left_corner_caps(
-                                    px((main_content_card_radius(theme) - 1.0).max(0.0)),
-                                    theme.colors.surface.chrome,
-                                )),
-                        )
+                        .child(self.workspace_sidebar_surface(cx))
+                        .child(self.repository_content_card(
+                            main_content,
+                            details_tabs,
+                            bottom_panel,
+                            bottom_panel_resize_handle,
+                            cx,
+                        ))
                         .child(
                             // Sidebar resize grab strip, straddling the card's left
                             // edge the way the details strip straddles its boundary,
@@ -991,6 +904,106 @@ impl GitCometView {
                     .min_w(px(0.0))
                     .min_h(px(0.0))
                     .child(stable_cached_fill_view(self.main_pane.clone())),
+            )
+            .into_any_element()
+    }
+}
+
+impl GitCometView {
+    fn repository_content_card(
+        &mut self,
+        main_content: AnyElement,
+        details_tabs: Option<AnyElement>,
+        bottom_panel: Option<AnyElement>,
+        bottom_panel_resize_handle: Option<AnyElement>,
+        cx: &mut gpui::Context<Self>,
+    ) -> AnyElement {
+        let theme = self.theme;
+        let scaled_px = crate::ui_scale::scaler(self.ui_scale_percent);
+        div()
+            .flex_1()
+            .min_w(px(0.0))
+            .min_h(px(0.0))
+            .flex()
+            .flex_col()
+            // Kept minimal so the bottom bar's icons (pane
+            // toggles + zoom) read as one row hugging the card.
+            .mb(scaled_px(CONTENT_CARD_BOTTOM_MARGIN_PX))
+            .relative()
+            .border_1()
+            .border_color(theme.colors.stroke.default)
+            .overflow_hidden()
+            .bg(theme.colors.surface.canvas)
+            .child(stable_cached_fixed_height_view(
+                self.action_bar.clone(),
+                action_bar_height(cx),
+            ))
+            .child(
+                div()
+                    .relative()
+                    .flex()
+                    .flex_1()
+                    .min_h(px(0.0))
+                    .min_w(px(0.0))
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w(px(0.0))
+                            .min_h(px(0.0))
+                            .overflow_hidden()
+                            .map(|d| match (bottom_panel, bottom_panel_resize_handle) {
+                                (Some(bottom_panel), Some(resize_handle)) => d
+                                    .flex()
+                                    .flex_col()
+                                    .child(div().flex_1().min_h(px(0.0)).child(main_content))
+                                    .child(resize_handle)
+                                    .child(bottom_panel),
+                                _ => d.child(main_content),
+                            }),
+                    )
+                    .child(
+                        div()
+                            .id("details_pane")
+                            .debug_selector(|| "details_pane".to_string())
+                            .relative()
+                            .w(self.details_render_width)
+                            .min_h(px(0.0))
+                            .flex()
+                            .flex_col()
+                            .overflow_hidden()
+                            .when(self.details_collapsed, |d| {
+                                // The resize handle is hidden while collapsed, so
+                                // keep a hairline between main and the strip.
+                                d.border_l_1().border_color(theme.colors.stroke.subtle)
+                            })
+                            .when(!self.details_collapsed, |d| match details_tabs {
+                                None => d.child(
+                                    div()
+                                        .flex_1()
+                                        .min_h(px(0.0))
+                                        .child(stable_cached_fill_view(self.details_pane.clone())),
+                                ),
+                                Some(content) => d.child(content),
+                            }),
+                    )
+                    .child(
+                        // Keep the full resize hit target without reserving a
+                        // visible strip between the main and details panes.
+                        div()
+                            .absolute()
+                            .top_0()
+                            .bottom_0()
+                            .right(
+                                (self.details_render_width - self.pane_resize_handle_width() / 2.0)
+                                    .max(px(0.0)),
+                            )
+                            .child(self.pane_resize_handle(
+                                theme,
+                                "pane_resize_details",
+                                SidePane::Details,
+                                cx,
+                            )),
+                    ),
             )
             .into_any_element()
     }

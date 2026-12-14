@@ -32,7 +32,7 @@ pub(super) fn panel(
         count => format!("{count} items will be permanently removed. This cannot be undone."),
     };
 
-    ConfirmDialog::new("Delete permanently?", DIALOG_440_WIDTH)
+    ConfirmDialog::new(crate::i18n::tr("Delete permanently?"), DIALOG_440_WIDTH)
         .text(theme, detail)
         .file_list(theme, &prompt.names)
         .render(
@@ -43,10 +43,13 @@ pub(super) fn panel(
                 theme,
             )
             .on_click(theme, cx, resolve(prompt_id, false)),
-            components::Button::new("delete_permanently_confirm", "Delete permanently")
-                .style(components::ButtonStyle::Danger)
-                .on_click(theme, cx, resolve(prompt_id, true))
-                .debug_selector(|| "delete_permanently_confirm".to_string()),
+            components::Button::new(
+                "delete_permanently_confirm",
+                crate::i18n::tr("Delete permanently"),
+            )
+            .style(components::ButtonStyle::Danger)
+            .on_click(theme, cx, resolve(prompt_id, true))
+            .debug_selector(|| "delete_permanently_confirm".to_string()),
             cx,
         )
 }

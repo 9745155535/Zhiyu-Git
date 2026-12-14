@@ -18,7 +18,7 @@ const SEGMENT_GAP_PX: f32 = 2.0;
 const LABEL_GAP_PX: f32 = 5.0;
 const SEGMENT_PADDING_PX: f32 = 8.0;
 const ICON_SIZE_PX: f32 = 14.0;
-const FONT_SIZE_PX: f32 = 12.0;
+const FONT_SIZE_PX: f32 = 16.0;
 const SEGMENT_BORDER_PX: f32 = 1.0;
 const MINIMUM_LABEL_EM: f32 = 2.0;
 
@@ -134,6 +134,7 @@ impl SegmentedMeasure {
                         },
                     label,
                     collapsible,
+                    padding: scale.px(SEGMENT_PADDING_PX),
                 }
             })
             .collect()
@@ -146,7 +147,14 @@ impl SegmentedMeasure {
             + self
                 .metrics(window)
                 .iter()
-                .map(|m| m.minimum)
+                .map(|m| {
+                    m.minimum
+                        - if m.collapsible {
+                            m.padding * 2.0
+                        } else {
+                            px(0.0)
+                        }
+                })
                 .sum::<gpui::Pixels>()
     }
 }
@@ -194,7 +202,7 @@ impl SegmentedControl {
         window: &Window,
     ) -> SegmentedMeasure {
         let mut style = window.text_style();
-        style.font_size = theme.ui_text(FONT_SIZE_PX).into();
+        style.font_size = theme.design_text(FONT_SIZE_PX).into();
         if let Some(font) = &self.font {
             style.font_family = font.family.clone();
             style.font_features = font.features.clone();
@@ -251,7 +259,8 @@ impl SegmentedControl {
                         &measure.metrics(window),
                         size.width - measure.track_spacing(),
                         scale.px(LABEL_GAP_PX),
-                        theme.ui_text(FONT_SIZE_PX).to_pixels(window.rem_size()) * MINIMUM_LABEL_EM,
+                        theme.design_text(FONT_SIZE_PX).to_pixels(window.rem_size())
+                            * MINIMUM_LABEL_EM,
                     );
                     self.render_track(theme, scale, callbacks, Some(allocation))
                 })),
@@ -322,7 +331,7 @@ impl SegmentedControl {
                 } else {
                     gpui::rgba(0x00000000)
                 })
-                .text_size(theme.ui_text(FONT_SIZE_PX))
+                .text_size(theme.design_text(FONT_SIZE_PX))
                 .text_color(text)
                 .control_interaction(
                     style,
@@ -342,7 +351,10 @@ impl SegmentedControl {
                 }));
             let show_label = allocation.as_ref().is_none_or(|layout| layout[index].label);
             if let Some(layout) = &allocation {
-                button = button.w(layout[index].width).flex_none();
+                button = button
+                    .w(layout[index].width)
+                    .px(layout[index].padding)
+                    .flex_none();
             }
             if show_label {
                 button = button.child(

@@ -1,4 +1,5 @@
 use super::*;
+use crate::i18n::tr;
 
 pub(in crate::view) struct DiffRendererInit {
     pub(in crate::view) theme: AppTheme,
@@ -97,7 +98,7 @@ impl DiffRenderer {
         let conflict_resolver_input = cx.new(|cx| {
             let mut input = components::TextInput::new(
                 components::TextInputOptions {
-                    placeholder: "Resolve file contents…".into(),
+                    placeholder: tr("Resolve file contents…").into(),
                     multiline: true,
                     chromeless: true,
                     tab: components::TextInputTab::Insert,
@@ -212,7 +213,7 @@ impl DiffRenderer {
         let diff_search_input = cx.new(|cx| {
             let mut input = components::TextInput::new(
                 components::TextInputOptions {
-                    placeholder: "Search diff".into(),
+                    placeholder: tr("Search diff").into(),
                     multiline: true,
                     chromeless: true,
                     ..Default::default()

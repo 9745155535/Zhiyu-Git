@@ -1,5 +1,33 @@
 use super::*;
 
+#[gpui::test]
+fn idea_keymap_app_menu_agrees_with_palette_and_releases_the_old_remote_chord(
+    cx: &mut gpui::TestAppContext,
+) {
+    cx.update(|app| app.set_global(crate::keymap::Keymap::Idea));
+    let (view, cx) = open_app_menu(cx);
+    cx.update(|_, app| {
+        let host = view.read(app).popover_host.read(app);
+        let model = super::super::app_menu::model(host, app);
+        for (selector, expected) in [
+            ("app_menu_command_palette", Some("Ctrl+Shift+A")),
+            ("app_menu_settings", Some("Ctrl+Alt+S")),
+            ("app_menu_open_remote_in_browser", None),
+        ] {
+            let index = model
+                .entry_debug_selectors
+                .iter()
+                .find(|(_, value)| value.as_ref() == selector)
+                .map(|(index, _)| *index)
+                .unwrap();
+            let ContextMenuItem::Entry { shortcut, .. } = &model.items[index] else {
+                panic!("menu entry")
+            };
+            assert_eq!(shortcut.as_deref(), expected);
+        }
+    });
+}
+
 fn open_app_menu(
     cx: &mut gpui::TestAppContext,
 ) -> (Entity<GitCometView>, &mut gpui::VisualTestContext) {
@@ -285,13 +313,15 @@ fn open_remote_entry_disabled(
 ) -> Option<bool> {
     cx.update(|_window, app| {
         let host = view.read(app).popover_host.read(app);
-        super::super::app_menu::model(host)
+        super::super::app_menu::model(host, app)
             .items
             .iter()
             .find_map(|item| match item {
                 ContextMenuItem::Entry {
                     label, disabled, ..
-                } if label.as_ref() == crate::menu_labels::OPEN_REMOTE_IN_BROWSER => {
+                } if label.as_ref()
+                    == crate::i18n::tr(crate::menu_labels::OPEN_REMOTE_IN_BROWSER) =>
+                {
                     Some(*disabled)
                 }
                 _ => None,
@@ -330,13 +360,15 @@ fn app_menu_open_remote_shows_the_chord(cx: &mut gpui::TestAppContext) {
     let (view, cx) = open_app_menu(cx);
     let shortcut = cx.update(|_window, app| {
         let host = view.read(app).popover_host.read(app);
-        super::super::app_menu::model(host)
+        super::super::app_menu::model(host, app)
             .items
             .iter()
             .find_map(|item| match item {
                 ContextMenuItem::Entry {
                     label, shortcut, ..
-                } if label.as_ref() == crate::menu_labels::OPEN_REMOTE_IN_BROWSER => {
+                } if label.as_ref()
+                    == crate::i18n::tr(crate::menu_labels::OPEN_REMOTE_IN_BROWSER) =>
+                {
                     shortcut.clone()
                 }
                 _ => None,
@@ -473,7 +505,9 @@ fn app_menu_disables_update_check_when_environment_override_is_present(
         let disabled = model.items.iter().find_map(|item| match item {
             ContextMenuItem::Entry {
                 label, disabled, ..
-            } if label.as_ref() == crate::menu_labels::CHECK_FOR_UPDATES => Some(*disabled),
+            } if label.as_ref() == crate::i18n::tr(crate::menu_labels::CHECK_FOR_UPDATES) => {
+                Some(*disabled)
+            }
             _ => None,
         });
         assert_eq!(disabled, Some(true));

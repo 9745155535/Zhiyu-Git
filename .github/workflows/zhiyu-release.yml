@@ -1,0 +1,221 @@
+name: 枝域 Git 正式发布
+
+on:
+  push:
+    tags: ["zhiyu-v*"]
+  workflow_dispatch:
+    inputs:
+      publish:
+        description: 发布正式 GitHub Release（必须从版本匹配的已有 zhiyu-v 标签运行）
+        type: boolean
+        default: false
+      build_msi:
+        description: 同时构建未签名 MSI（默认只发布便携 ZIP）
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: zhiyu-release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    name: 检查并构建 Windows x64 正式包
+    if: github.repository == '9745155535/Zhiyu-Git'
+    runs-on: windows-latest
+    timeout-minutes: 150
+    env:
+      RUST_TEST_THREADS: "1"
+      CARGO_BUILD_JOBS: "4"
+    outputs:
+      version: ${{ steps.identity.outputs.version }}
+      commit: ${{ steps.identity.outputs.commit }}
+      tag: ${{ steps.identity.outputs.tag }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          lfs: true
+          submodules: recursive
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.15"
+      - name: Validate version, source SHA and publication intent
+        id: identity
+        shell: pwsh
+        env:
+          REQUEST_PUBLISH: ${{ inputs.publish || false }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $cargo = Get-Content -LiteralPath Cargo.toml -Raw
+          $version = [regex]::Match($cargo, '(?m)^version\s*=\s*"([0-9]+\.[0-9]+\.[0-9]+)"').Groups[1].Value
+          if ($version -notmatch '^[0-9]+\.[0-9]+\.[0-9]+$') { throw 'Invalid workspace version.' }
+          $head = (& git rev-parse HEAD).Trim()
+          if ($LASTEXITCODE -ne 0 -or $head -cne $env:GITHUB_SHA -or $head -notmatch '^[0-9a-f]{40}$') { throw 'Checkout SHA mismatch.' }
+          $tag = "zhiyu-v$version"
+          $publish = $env:GITHUB_EVENT_NAME -eq 'push' -or $env:REQUEST_PUBLISH -eq 'true'
+          if ($env:GITHUB_REF_TYPE -eq 'tag') {
+            if ($env:GITHUB_REF_NAME -cne $tag) { throw 'Tag and Cargo version must match.' }
+            $tagCommit = (& git rev-parse --verify "$tag^{commit}").Trim()
+            if ($LASTEXITCODE -ne 0 -or $tagCommit -cne $head) { throw 'Tag does not identify the built commit.' }
+          } elseif ($publish) {
+            throw 'Publishing requires running this workflow from the existing matching zhiyu-v tag.'
+          }
+          if (-not (Test-Path -LiteralPath "docs/releases/$tag.md" -PathType Leaf)) { throw 'Reviewed release notes are missing.' }
+          "version=$version" >> $env:GITHUB_OUTPUT
+          "commit=$head" >> $env:GITHUB_OUTPUT
+          "tag=$tag" >> $env:GITHUB_OUTPUT
+          "Build version: $version; publish requested: $publish; unsigned Windows x64." >> $env:GITHUB_STEP_SUMMARY
+      - name: Verify Windows build prerequisites
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          if (-not (Get-Command nasm -ErrorAction SilentlyContinue)) {
+            choco install nasm --version=2.16.3 --yes --no-progress
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+            $env:PATH = "$env:ProgramFiles\NASM;$env:PATH"
+            "$env:ProgramFiles\NASM" >> $env:GITHUB_PATH
+          }
+          foreach ($tool in @('git', 'bash', 'jq', 'cmake', 'ninja', 'nasm', 'gh')) {
+            if (-not (Get-Command $tool -ErrorAction SilentlyContinue)) { throw "Missing prerequisite: $tool" }
+          }
+          git lfs version
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          rustup show active-toolchain
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          rustc -vV
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          shared-key: zhiyu-official-windows-x64
+      - name: Run repository preflight
+        shell: pwsh
+        run: .\scripts\windows\dev.ps1 preflight
+      - name: Test core and state with isolated Git settings
+        shell: pwsh
+        run: .\scripts\windows\dev.ps1 test
+      - name: Check production warnings
+        shell: pwsh
+        run: .\scripts\windows\dev.ps1 clippy
+      - name: Build clean Windows x64 release application
+        run: cargo build --locked --release -p gitcomet --bin gitcomet
+      - name: Package unsigned official portable application
+        shell: pwsh
+        run: .\scripts\windows\package.ps1 -Format Portable -OfficialRelease -OutputDirectory dist
+      - name: Optionally prepare MSI tools
+        if: github.event_name == 'workflow_dispatch' && inputs.build_msi
+        shell: pwsh
+        run: .\scripts\windows\setup-wix.ps1
+      - name: Optionally package unsigned official MSI
+        if: github.event_name == 'workflow_dispatch' && inputs.build_msi
+        shell: pwsh
+        run: .\scripts\windows\package.ps1 -Format Msi -OfficialRelease -OutputDirectory dist
+      - name: Verify and stage bundled workspace skill v2
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $skill = Get-Content -LiteralPath assets/skills/zhiyu-workspaces/SKILL.md -Raw
+          if ($skill -notmatch '(?m)^name: zhiyu-workspaces\s*$' -or $skill -notmatch '(?m)^  version: "2"\s*$') { throw 'Workspace skill v2 metadata mismatch.' }
+          $archive = [IO.Compression.ZipFile]::OpenRead((Join-Path $PWD 'assets/skills/zhiyu-workspaces.zip'))
+          try {
+            if ($archive.Entries.Count -ne 1 -or $archive.Entries[0].FullName -cne 'zhiyu-workspaces/SKILL.md') { throw 'Unexpected skill archive entries.' }
+            $reader = [IO.StreamReader]::new($archive.Entries[0].Open(), [Text.UTF8Encoding]::new($false, $true))
+            try { $packed = $reader.ReadToEnd() } finally { $reader.Dispose() }
+            if ($packed -cne $skill) { throw 'Skill ZIP differs from the reviewed source.' }
+          } finally { $archive.Dispose() }
+          $path = Join-Path $PWD 'dist/zhiyu-workspaces-v2.zip'
+          if (Test-Path -LiteralPath $path) { throw 'Skill package already exists.' }
+          Copy-Item -LiteralPath assets/skills/zhiyu-workspaces.zip -Destination $path
+          $hash = (Get-FileHash -LiteralPath $path -Algorithm SHA256).Hash.ToLowerInvariant()
+          [IO.File]::WriteAllText("$path.sha256", "$hash  zhiyu-workspaces-v2.zip`n", [Text.UTF8Encoding]::new($false))
+      - name: Upload verified release packages
+        if: always() && hashFiles('dist/*-portable.zip') != ''
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: zhiyu-official-windows-x64-${{ github.sha }}
+          path: dist/*
+          if-no-files-found: error
+          retention-days: 30
+
+  release:
+    name: 发布已验收的未签名正式资产
+    needs: build
+    if: github.repository == '9745155535/Zhiyu-Git' && (github.event_name == 'push' || inputs.publish)
+    runs-on: windows-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.build.outputs.commit }}
+          persist-credentials: false
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
+        with:
+          name: zhiyu-official-windows-x64-${{ needs.build.outputs.commit }}
+          path: release-assets
+      - name: Verify assets and publish a complete formal release
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          RELEASE_VERSION: ${{ needs.build.outputs.version }}
+          RELEASE_TAG: ${{ needs.build.outputs.tag }}
+          RELEASE_COMMIT: ${{ needs.build.outputs.commit }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $version = $env:RELEASE_VERSION
+          $tag = $env:RELEASE_TAG
+          $commit = $env:RELEASE_COMMIT
+          if ($env:GH_REPO -cne '9745155535/Zhiyu-Git' -or $version -notmatch '^[0-9]+\.[0-9]+\.[0-9]+$' -or
+              $tag -cne "zhiyu-v$version" -or $commit -notmatch '^[0-9a-f]{40}$' -or
+              $env:GITHUB_REF_TYPE -cne 'tag' -or $env:GITHUB_REF_NAME -cne $tag) { throw 'Invalid publication identity.' }
+          $directory = Join-Path $PWD 'release-assets'
+          $files = @(Get-ChildItem -LiteralPath $directory -File)
+          $checksums = @($files | Where-Object Name -Like '*.sha256')
+          if ($checksums.Count -lt 2 -or -not ($files.Name -contains 'zhiyu-workspaces-v2.zip')) { throw 'Required assets are missing.' }
+          $payloads = [Collections.Generic.List[string]]::new()
+          foreach ($checksum in $checksums) {
+            $line = [IO.File]::ReadAllText($checksum.FullName).Trim()
+            if ($line -notmatch '^([0-9a-f]{64})  (.+)$') { throw 'Invalid SHA256 record.' }
+            $expected = $Matches[1]
+            $name = $Matches[2]
+            if ([IO.Path]::GetFileName($name) -cne $name -or $name -notmatch '\.(zip|msi)$' -or
+                $checksum.Name -cne "$name.sha256") { throw 'Unexpected asset path.' }
+            $path = Join-Path $directory $name
+            if ((Get-FileHash -LiteralPath $path -Algorithm SHA256).Hash.ToLowerInvariant() -cne $expected) { throw "Asset checksum mismatch: $name" }
+            $payloads.Add($path)
+            $payloads.Add($checksum.FullName)
+          }
+          $portable = @($payloads | Where-Object { $_ -like '*-portable.zip' })
+          if ($portable.Count -ne 1 -or $payloads.Count -ne $files.Count) { throw 'Unexpected or incomplete release assets.' }
+          $zip = [IO.Compression.ZipFile]::OpenRead($portable[0])
+          try {
+            $metadataEntry = @($zip.Entries | Where-Object FullName -CEQ 'BUILD.json')
+            if ($metadataEntry.Count -ne 1) { throw 'Missing package provenance.' }
+            $reader = [IO.StreamReader]::new($metadataEntry[0].Open())
+            try { $metadata = $reader.ReadToEnd() | ConvertFrom-Json } finally { $reader.Dispose() }
+            if ($metadata.build_kind -cne 'official-release' -or -not $metadata.binary_source_verified -or $metadata.signed -ne $false -or
+                $metadata.packaging_checkout.commit -cne $commit -or $metadata.packaging_checkout.dirty -ne $false -or
+                $metadata.version -cne $version -or $metadata.source -cne 'https://github.com/9745155535/Zhiyu-Git') { throw 'Package provenance mismatch.' }
+            $entry = @($zip.Entries | Where-Object FullName -CEQ '枝域 Git.exe')
+            if ($entry.Count -ne 1) { throw 'Missing formal executable entry.' }
+            $stream = $entry[0].Open()
+            try { $binaryHash = [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($stream)).ToLowerInvariant() } finally { $stream.Dispose() }
+            if ($binaryHash -cne $metadata.binary_sha256) { throw 'Executable fingerprint mismatch.' }
+          } finally { $zip.Dispose() }
+          $notes = Join-Path $PWD "docs/releases/$tag.md"
+          if (-not (Test-Path -LiteralPath $notes -PathType Leaf)) { throw 'Reviewed release notes are missing.' }
+          gh release view $tag --repo $env:GH_REPO --json id 2>$null | Out-Null
+          if ($LASTEXITCODE -eq 0) { throw 'This release already exists; no assets were replaced.' }
+          gh release create $tag --repo $env:GH_REPO --verify-tag --target $commit --title "枝域 Git v$version" --notes-file $notes --draft
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          gh release upload $tag @payloads --repo $env:GH_REPO
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          gh release edit $tag --repo $env:GH_REPO --draft=false --prerelease=false --latest
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          "Published 枝域 Git v$version. Windows assets are unsigned." >> $env:GITHUB_STEP_SUMMARY

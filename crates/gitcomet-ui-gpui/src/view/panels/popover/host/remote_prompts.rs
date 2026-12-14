@@ -49,6 +49,9 @@ impl PopoverHost {
         &mut self,
         cx: &mut gpui::Context<Self>,
     ) {
+        if !self.guard_workspace_branch_scope(cx) {
+            return;
+        }
         let Some(PopoverKind::Repo {
             repo_id,
             kind: RepoPopoverKind::Remote(RemotePopoverKind::AddPrompt),
@@ -73,6 +76,12 @@ impl PopoverHost {
         &self,
         cx: &mut gpui::Context<Self>,
     ) -> bool {
+        let Some(PopoverKind::Repo { repo_id, .. }) = self.popover.as_ref() else {
+            return false;
+        };
+        if !self.remote_edit_metadata_ready(*repo_id) {
+            return false;
+        }
         self.remote_url_edit_input
             .read_with(cx, |i, _| !i.text().trim().is_empty())
     }
@@ -81,6 +90,9 @@ impl PopoverHost {
         &mut self,
         cx: &mut gpui::Context<Self>,
     ) {
+        if !self.guard_workspace_branch_scope(cx) {
+            return;
+        }
         let Some(PopoverKind::Repo {
             repo_id,
             kind: RepoPopoverKind::Remote(RemotePopoverKind::EditUrlPrompt { name, kind }),
@@ -175,6 +187,9 @@ impl PopoverHost {
         &mut self,
         cx: &mut gpui::Context<Self>,
     ) {
+        if !self.guard_workspace_branch_scope(cx) {
+            return;
+        }
         let Some(kind @ PopoverKind::PushSetUpstreamPrompt { .. }) = self.popover.clone() else {
             return;
         };

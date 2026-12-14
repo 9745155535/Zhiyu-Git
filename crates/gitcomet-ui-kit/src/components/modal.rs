@@ -27,8 +27,9 @@ pub fn modal_surface(theme: AppTheme) -> Div {
     div()
         .bg(theme.colors.surface.raised)
         .border_1()
-        .border_color(theme.colors.stroke.default)
-        .rounded(px(theme.radii.popover))
+        .border_color(theme.colors.stroke.subtle)
+        .rounded(gpui::rems(theme.radii.popover / 16.0))
+        .shadow_md()
         .overflow_hidden()
 }
 
@@ -42,7 +43,8 @@ pub fn popover_surface(theme: AppTheme) -> Div {
     div()
         .bg(theme.colors.surface.raised)
         .border_1()
-        .border_color(theme.colors.stroke.default)
-        .rounded(px(theme.radii.popover))
+        .border_color(theme.colors.stroke.subtle)
+        .rounded(gpui::rems(theme.radii.popover / 16.0))
+        .shadow_md()
         .overflow_hidden()
 }

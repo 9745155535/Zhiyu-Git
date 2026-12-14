@@ -192,6 +192,23 @@ pub(crate) fn delete_workspace_from_view<T>(
     cx.defer(move |cx| delete_workspace(cx, workspace_id));
 }
 
+pub(crate) fn request_remove_workspace_project_by_id(
+    cx: &mut App,
+    window_id: gpui::WindowId,
+    workspace_id: session::WorkspaceId,
+    path: PathBuf,
+) {
+    if let Some(entry) = normal_gitcomet_window_by_id(cx, window_id) {
+        let _ = entry.handle.update(cx, |root, window, cx| {
+            if let Ok(view) = root.downcast::<GitCometView>() {
+                view.update(cx, |view, cx| {
+                    view.request_remove_workspace_project(workspace_id, path, window, cx)
+                });
+            }
+        });
+    }
+}
+
 /// The guards passed. Decided now rather than at request time, since a prompt
 /// can sit open while other windows come and go.
 pub(crate) fn finish_workspace_delete(
@@ -268,6 +285,16 @@ pub(super) fn move_repository_to_workspace(
         return;
     }
 
+    if !crate::workspaces::transfer_workspace_project(
+        cx,
+        source_window_id,
+        target.handle.window_id(),
+        &path,
+    ) {
+        let _=source.view.update(cx,|view,cx|view.show_repository_entry_denial(crate::i18n::tr("This directory is already used by another workspace. Add it through workspace management and choose an independent branch.").into(),cx));
+        return;
+    }
+
     if entry_contains_repo_path(&target, &path) {
         focus_existing_repository_window(cx, &target, &path);
     } else {
@@ -278,8 +305,20 @@ pub(super) fn move_repository_to_workspace(
         view.detach_repo_for_move(repo_id, cx);
     });
     let source_is_customized = crate::workspaces::workspace_for_window(cx, source_window_id)
-        .is_some_and(|workspace| workspace.is_customized());
-    if source.repo_paths.len() == 1 && !source_is_customized {
+        .is_some_and(|workspace| {
+            workspace
+                .custom_name
+                .as_deref()
+                .is_some_and(|name| !name.trim().is_empty())
+                || workspace.color.is_some()
+                || workspace
+                    .theme_mode
+                    .as_deref()
+                    .is_some_and(|mode| !mode.trim().is_empty())
+        });
+    let catalog_is_empty = crate::workspaces::workspace_for_window(cx, source_window_id)
+        .is_none_or(|workspace| workspace.repositories.is_empty());
+    if source.repo_paths.len() == 1 && catalog_is_empty && !source_is_customized {
         crate::workspaces::discard_workspace_for_window(cx, source_window_id);
         let _ = source.handle.update(cx, |_root, window, _cx| {
             window.remove_window();
@@ -403,7 +442,7 @@ pub(crate) fn open_dropped_repository_from_view<T>(
     cx.defer(move |cx| {
         let path = normalize_repository_open_path(path);
         if let Some(source) = normal_gitcomet_window_by_id(cx, source_window_id) {
-            if entry_contains_repo_path(&source, &path) {
+            if entry_handles_repository_request(&source, &path) {
                 // Already open here: a focus change, not an entry.
                 focus_existing_repository_window(cx, &source, &path);
             } else if repository_entry_allowed(
@@ -504,10 +543,9 @@ pub(super) fn open_repository_switcher_in_window(cx: &mut App, window: &GitComet
     }
 }
 
-/// Open Workspace in the active window, or in a new (Home) window.
-/// Open a new empty window (a workspace-to-be) on Home. Used from Settings,
-/// which has no window of its own to route a `NewWindow` action through.
-pub(crate) fn open_new_empty_window(cx: &mut App) {
+/// Settings has no repository window of its own; open the native creation
+/// surface in a new window, with naming and adding projects in the same place.
+pub(crate) fn open_workspace_creation(cx: &mut App) {
     let Some(backend) = cx
         .try_global::<GitCometBackendGlobal>()
         .map(|backend| Arc::clone(&backend.0))
@@ -516,6 +554,9 @@ pub(crate) fn open_new_empty_window(cx: &mut App) {
     };
     let launch = normal_empty_launch_config(None);
     let window = open_gitcomet_window(cx, backend, &launch);
+    let _ = window.update(cx, |view, window, cx| {
+        view.open_workspace_manager(window, cx)
+    });
     activate_gitcomet_window(cx, window.into());
     cx.activate(true);
 }
@@ -876,7 +917,7 @@ pub(super) fn prompt_open_repository(cx: &mut App, backend: Arc<dyn GitBackend>)
         files: false,
         directories: true,
         multiple: false,
-        prompt: Some("Open Git Repository".into()),
+        prompt: Some(crate::i18n::tr("Open Git Repository").into()),
         directory: None,
     });
 
@@ -918,9 +959,14 @@ pub(super) fn prompt_open_repository(cx: &mut App, backend: Arc<dyn GitBackend>)
             if let Some(window) =
                 source_window_id.and_then(|id| normal_gitcomet_window_by_id(cx, id))
             {
-                open_repository_in_window(cx, &window, path);
+                let _ = window
+                    .view
+                    .update(cx, |view, cx| view.open_repo_path(path, cx));
             } else {
-                open_repository_in_existing_or_new_window(cx, Arc::clone(&backend), path);
+                let launch = normal_empty_launch_config(None);
+                let window = open_gitcomet_window(cx, Arc::clone(&backend), &launch);
+                let _ = window.update(cx, |view, _, cx| view.open_repo_path(path, cx));
+                activate_gitcomet_window(cx, window.into());
             }
         });
     })

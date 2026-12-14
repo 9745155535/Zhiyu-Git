@@ -7,7 +7,7 @@ pub(super) fn panel(
 ) -> gpui::Div {
     let theme = AppTheme::current(cx);
     let lease = this.force_push_lease.clone();
-    let dialog = ConfirmDialog::new("Force push", DIALOG_420_WIDTH);
+    let dialog = ConfirmDialog::new(crate::i18n::tr("Force push"), DIALOG_420_WIDTH);
     let dialog = if let Some(lease) = lease.as_ref() {
         dialog
             .text(
@@ -27,13 +27,13 @@ pub(super) fn panel(
     } else {
         dialog.text(
             theme,
-            "The upstream branch's tip has not loaded, so there is nothing to check the push against.",
+            crate::i18n::tr("The upstream branch's tip has not loaded, so there is nothing to check the push against."),
         )
     };
     dialog.render(
         theme,
         dialog_cancel_button("force_push_cancel", "force_push_cancel_hint", theme, cx),
-        components::Button::new("force_push_go", "Force push with lease")
+        components::Button::new("force_push_go", crate::i18n::tr("Force push with lease"))
             .style(components::ButtonStyle::Danger)
             .disabled(lease.is_none())
             .on_click(theme, cx, move |this, _e, _w, cx| {

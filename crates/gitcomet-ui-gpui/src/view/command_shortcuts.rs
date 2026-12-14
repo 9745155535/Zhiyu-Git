@@ -14,19 +14,25 @@ pub(crate) struct RunBuiltinCommand {
 }
 
 pub(crate) fn bind_keys(cx: &mut App) {
+    let scheme = crate::keymap::Keymap::current(cx);
     // The palette's keystroke labels are also the binding definitions, so the
     // shortcuts users discover there cannot drift from the registered keys.
     cx.bind_keys(
         command_palette::COMMANDS
             .iter()
             .filter_map(|entry| {
-                let Shortcut::Keystrokes(keys) = entry.shortcut else {
+                let Shortcut::Keystrokes(keys) = scheme.shortcut(entry.id, entry.shortcut) else {
                     return None;
                 };
                 Some(bindings(keys, entry.id))
             })
             .flatten(),
     );
+    for entry in command_palette::COMMANDS {
+        for keys in scheme.keys(entry.id).into_iter().flatten().skip(1) {
+            cx.bind_keys(bindings(keys, entry.id));
+        }
+    }
     cx.bind_keys(bindings(
         "f5",
         super::commands::Command::ReloadRepository.id(),
@@ -70,6 +76,11 @@ fn bindings(keys: &str, id: &str) -> [KeyBinding; 2] {
             unbind,
             Some(if terminal_action {
                 "!(!ContextMenu && !PopoverPrompt)"
+            } else if matches!(
+                id,
+                "workspace-commit" | "workspace-log" | "workspace-update" | "workspace-push"
+            ) {
+                "!(!Terminal && !TextInput && !ContextMenu && !PopoverPrompt)"
             } else {
                 "!(!Terminal && !ContextMenu && !PopoverPrompt)"
             }),

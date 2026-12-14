@@ -3113,6 +3113,7 @@ fn pull_lifecycle_retains_local_branch_without_tracking_metadata() {
         },
         msg_tx,
         Effect::RepoCommand(RepoCommandEffect::Pull {
+            checked: None,
             repo_id,
             mode: gitcomet_core::services::PullMode::Rebase,
             scope: gitcomet_core::services::PullFetchScope::UpstreamBranch,
@@ -3182,6 +3183,7 @@ fn push_lifecycle_uses_cached_tracking_branch_context() {
         },
         msg_tx,
         Effect::RepoCommand(RepoCommandEffect::Push {
+            checked: None,
             repo_id,
             auth: None,
         }),
@@ -3280,6 +3282,7 @@ fn checkout_branch_effect_defers_worktree_refresh_until_completion() {
         other_worktree: None,
         current_branch: None,
         prepared_barrier: None,
+        branch_barrier: None,
         remote_barrier: None,
     });
     let mut repos: RepositoryRuntimes = {
@@ -3324,6 +3327,7 @@ fn checkout_remote_branch_effect_defers_worktree_refresh_until_completion() {
         other_worktree: None,
         current_branch: None,
         prepared_barrier: None,
+        branch_barrier: None,
         remote_barrier: None,
     });
     let mut repos: RepositoryRuntimes = {
@@ -3371,6 +3375,7 @@ fn checkout_commit_effect_defers_worktree_refresh_until_completion() {
         other_worktree: None,
         current_branch: None,
         prepared_barrier: None,
+        branch_barrier: None,
         remote_barrier: None,
     });
     let mut repos: RepositoryRuntimes = {
@@ -3416,6 +3421,7 @@ fn create_branch_and_checkout_effect_defers_worktree_refresh_until_completion() 
         other_worktree: None,
         current_branch: None,
         prepared_barrier: None,
+        branch_barrier: None,
         remote_barrier: None,
     });
     let mut repos: RepositoryRuntimes = {
@@ -3465,6 +3471,7 @@ fn create_branch_and_checkout_force_effect_skips_separate_create_and_checkout() 
         other_worktree: None,
         current_branch: None,
         prepared_barrier: None,
+        branch_barrier: None,
         remote_barrier: None,
     });
     let mut repos: RepositoryRuntimes = {
@@ -3511,6 +3518,7 @@ fn create_branch_and_checkout_effect_routes_collision_with_original_target() {
         other_worktree: None,
         current_branch: None,
         prepared_barrier: None,
+        branch_barrier: None,
         remote_barrier: None,
     });
     let mut repos: RepositoryRuntimes = {
@@ -3570,7 +3578,7 @@ fn assert_only_branches_refresh_before_completion(others: &[Msg], repo_id: RepoI
 }
 
 #[test]
-fn checkout_branch_effect_reports_other_worktree_without_running_checkout() {
+fn checkout_branch_effect_refuses_occupied_branch_without_opening_a_directory() {
     let repo_id = RepoId(710);
     let mut fixture =
         worktree_redirect_fixture(repo_id, "gitcomet-checkout-redirect", "feature", false);
@@ -3583,25 +3591,17 @@ fn checkout_branch_effect_reports_other_worktree_without_running_checkout() {
     );
 
     let (others, finished) = recv_until_action_finished(&msg_rx);
-    assert!(
-        others.is_empty(),
-        "a redirected checkout runs nothing and refreshes nothing: {others:?}"
-    );
-    assert!(matches!(
+    assert_occupied_branch_action_refused(
+        &fixture,
+        repo_id,
+        RepoActionKind::CheckoutBranch,
+        &others,
         &finished,
-        Msg::Internal(crate::msg::InternalMsg::RepoActionFinishedInWorktree {
-            repo_id: id,
-            action: RepoActionKind::CheckoutBranch,
-            worktree_path,
-            result: Ok(()),
-        }) if *id == repo_id && worktree_path == &fixture.worktree
-    ));
-    assert!(fixture.origin_calls.lock().unwrap().is_empty());
-    assert!(fixture.opened.lock().unwrap().is_empty());
+    );
 }
 
 #[test]
-fn create_branch_and_checkout_force_effect_runs_in_other_worktree() {
+fn create_branch_and_checkout_force_effect_refuses_an_occupied_branch() {
     let repo_id = RepoId(711);
     let mut fixture =
         worktree_redirect_fixture(repo_id, "gitcomet-force-create-redirect", "feature", false);
@@ -3616,29 +3616,17 @@ fn create_branch_and_checkout_force_effect_runs_in_other_worktree() {
     );
 
     let (others, finished) = recv_until_action_finished(&msg_rx);
-    assert_only_branches_refresh_before_completion(&others, repo_id);
-    assert!(matches!(
+    assert_occupied_branch_action_refused(
+        &fixture,
+        repo_id,
+        RepoActionKind::CreateBranchAndCheckout,
+        &others,
         &finished,
-        Msg::Internal(crate::msg::InternalMsg::RepoActionFinishedInWorktree {
-            repo_id: id,
-            action: RepoActionKind::CreateBranchAndCheckout,
-            worktree_path,
-            result: Ok(()),
-        }) if *id == repo_id && worktree_path == &fixture.worktree
-    ));
-    assert!(fixture.origin_calls.lock().unwrap().is_empty());
-    assert_eq!(
-        *fixture.worktree_calls.lock().unwrap(),
-        vec!["force-create-and-checkout feature origin/feature-one".to_string()]
-    );
-    assert_eq!(
-        *fixture.opened.lock().unwrap(),
-        vec![fixture.worktree.clone()]
     );
 }
 
 #[test]
-fn checkout_remote_branch_overwrite_effect_runs_in_other_worktree() {
+fn checkout_remote_branch_overwrite_effect_refuses_an_occupied_branch() {
     let repo_id = RepoId(712);
     let mut fixture = worktree_redirect_fixture(
         repo_id,
@@ -3658,20 +3646,12 @@ fn checkout_remote_branch_overwrite_effect_runs_in_other_worktree() {
     );
 
     let (others, finished) = recv_until_action_finished(&msg_rx);
-    assert_only_branches_refresh_before_completion(&others, repo_id);
-    assert!(matches!(
+    assert_occupied_branch_action_refused(
+        &fixture,
+        repo_id,
+        RepoActionKind::CheckoutRemoteBranch,
+        &others,
         &finished,
-        Msg::Internal(crate::msg::InternalMsg::RepoActionFinishedInWorktree {
-            repo_id: id,
-            action: RepoActionKind::CheckoutRemoteBranch,
-            worktree_path,
-            result: Ok(()),
-        }) if *id == repo_id && worktree_path == &fixture.worktree
-    ));
-    assert!(fixture.origin_calls.lock().unwrap().is_empty());
-    assert_eq!(
-        *fixture.worktree_calls.lock().unwrap(),
-        vec!["checkout_remote origin/feature -> feature (Overwrite)".to_string()]
     );
 }
 
@@ -3819,7 +3799,7 @@ fn rename_branch_effect_finishes_normally_without_collision() {
 }
 
 #[test]
-fn rename_branch_force_effect_runs_in_other_worktree() {
+fn rename_branch_force_effect_refuses_an_occupied_target() {
     let repo_id = RepoId(716);
     let mut fixture =
         worktree_redirect_fixture(repo_id, "gitcomet-rename-force-redirect", "feature", false);
@@ -3834,20 +3814,12 @@ fn rename_branch_force_effect_runs_in_other_worktree() {
     );
 
     let (others, finished) = recv_until_action_finished(&msg_rx);
-    assert_only_branches_refresh_before_completion(&others, repo_id);
-    assert!(matches!(
+    assert_occupied_branch_action_refused(
+        &fixture,
+        repo_id,
+        RepoActionKind::RenameBranch,
+        &others,
         &finished,
-        Msg::Internal(crate::msg::InternalMsg::RepoActionFinishedInWorktree {
-            repo_id: id,
-            action: RepoActionKind::RenameBranch,
-            worktree_path,
-            result: Ok(()),
-        }) if *id == repo_id && worktree_path == &fixture.worktree
-    ));
-    assert!(fixture.origin_calls.lock().unwrap().is_empty());
-    assert_eq!(
-        *fixture.worktree_calls.lock().unwrap(),
-        vec!["rename-force old feature".to_string()]
     );
 }
 
@@ -4011,6 +3983,7 @@ fn pull_releases_the_object_store_before_its_refresh() {
         &mut repos,
         msg_tx,
         Effect::RepoCommand(RepoCommandEffect::Pull {
+            checked: None,
             repo_id: RepoId(1),
             mode: PullMode::Default,
             scope: gitcomet_core::services::PullFetchScope::UpstreamBranch,

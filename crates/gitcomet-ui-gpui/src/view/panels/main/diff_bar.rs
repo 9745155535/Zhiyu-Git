@@ -49,6 +49,21 @@ pub(in crate::view) fn position_label(index: usize, count: usize) -> String {
     gitcomet_extension_api::DiffFilePosition::new(index, count).label()
 }
 
+fn navigation_min_width(
+    present: bool,
+    scale: crate::ui_scale::UiScale,
+    metrics: crate::appearance::Appearance,
+) -> Pixels {
+    // Reserve the non-shrinking arrows so actions wrap before overlapping them.
+    if !present {
+        return px(0.0);
+    }
+    let button = scale
+        .px(metrics.ramp(22.0, 30.0))
+        .max(scale.px(14.0) + components::icon_pad_x(scale) * 2.0 + px(2.0));
+    (button * 2.0 + scale.px(8.0)).max(scale.px(68.0))
+}
+
 impl DiffRenderer {
     /// The file arrows' state for the open diff. `None` when the diff came
     /// from no list, so there is nothing to step through.
@@ -176,23 +191,24 @@ impl DiffRenderer {
         }
         let pane = cx.entity().downgrade();
         let handle = window.window_handle();
-        let cancel = components::ActionButton::new("cancel", "Cancel", move |(), cx| {
-            let _ = handle.update(cx, |_, window, cx| {
-                let _ = pane.update(cx, |pane, cx| {
-                    pane.discard_file_editor_buffer_and_exit(window, cx);
+        let cancel =
+            components::ActionButton::new("cancel", crate::i18n::tr("Cancel"), move |(), cx| {
+                let _ = handle.update(cx, |_, window, cx| {
+                    let _ = pane.update(cx, |pane, cx| {
+                        pane.discard_file_editor_buffer_and_exit(window, cx);
+                    });
                 });
-            });
-        })
-        .with_tooltip(if self.file_editor_is_dirty() {
-            "Cancel editing, discard unsaved changes, and return to the previous view"
-        } else {
-            "Stop editing and return to the previous view"
-        })
-        .render("file_editor_cancel", (), theme, scale);
+            })
+            .with_tooltip(if self.file_editor_is_dirty() {
+                "Cancel editing, discard unsaved changes, and return to the previous view"
+            } else {
+                "Stop editing and return to the previous view"
+            })
+            .render("file_editor_cancel", (), theme, scale);
 
         let pane = cx.entity().downgrade();
         let is_bare = self.active_repo().is_some_and(RepoState::is_bare);
-        let save = components::ActionButton::new("save", "Save", move |(), cx| {
+        let save = components::ActionButton::new("save", crate::i18n::tr("Save"), move |(), cx| {
             let _ = handle.update(cx, |_, window, cx| {
                 let _ = pane.update(cx, |pane, cx| {
                     pane.save_file_editor_buffer_and_exit(window, cx);
@@ -379,7 +395,7 @@ impl DiffRenderer {
                         .flex()
                         .flex_1()
                         .flex_basis(px(0.0))
-                        .min_w(px(0.0))
+                        .min_w(navigation_min_width(nav.is_some(), scale, theme.metrics))
                         .when(image_toolbar, |d| d.flex_none())
                         .items_center()
                         .overflow_hidden()

@@ -208,25 +208,34 @@ fn hidden_ref_rows_explain_what_the_refs_are_and_why_to_hide_them(cx: &mut gpui:
     });
     draw_frames(cx);
 
-    for (selector, starts_with) in [
+    for (selector, starts_with, chinese) in [
         (
             "settings_window_git_log_hidden_refs_enabled",
             "Refs that coding agents, review systems and Git's own bookkeeping",
+            "编码助手、代码审查系统和 Git 内部记录",
         ),
         (
             "settings_window_git_log_hidden_ref_preset_t3-code",
             "Snapshots of the working tree T3 Code saves on every agent turn.\n",
+            "T3 Code 在每轮助手操作后保存的工作文件快照。\n",
         ),
         (
             "settings_window_git_log_hidden_ref_preset_github-pull-requests",
             "GitHub pull request heads and test merges, when fetched into this clone.\n",
+            "获取到此本地仓库的 GitHub 拉取请求分支与测试合并。\n",
         ),
     ] {
+        reveal_settings_control(&settings, cx, selector);
         let center = cx.debug_bounds(selector).unwrap().center();
         cx.simulate_mouse_move(center, None, gpui::Modifiers::default());
         crate::view::tooltip::clear_visible_tooltip_text_for_test();
         crate::view::test_support::wait_for_native_tooltip(cx);
         let text = crate::view::tooltip::tooltip_text_for_test().unwrap_or_default();
-        assert!(text.starts_with(starts_with), "{selector}: {text:?}");
+        let expected = if crate::i18n::is_chinese() {
+            chinese
+        } else {
+            starts_with
+        };
+        assert!(text.starts_with(expected), "{selector}: {text:?}");
     }
 }

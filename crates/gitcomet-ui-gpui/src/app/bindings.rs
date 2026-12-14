@@ -308,14 +308,12 @@ pub(super) fn bind_app_keys(cx: &mut App) {
         KeyBinding::new("secondary-,", OpenSettings, None),
         KeyBinding::new("secondary-o", OpenRepository, None),
         KeyBinding::new("secondary-shift-o", SwitchRepository, None),
-        KeyBinding::new("secondary-shift-a", SwitchRepository, None),
         KeyBinding::new("secondary-shift-r", OpenWorkspace, None),
         KeyBinding::new("secondary-f", OpenActiveViewSearch, None),
         KeyBinding::new("secondary-p", ToggleCommandPalette, None),
         KeyBinding::new("secondary-shift-p", ToggleCommandPalette, None),
         KeyBinding::new("secondary-g", crate::view::ToggleRevealCommit, None),
         KeyBinding::new("secondary-shift-l", LocateFileInExplorer, None),
-        KeyBinding::new("secondary-k", OpenRemoteInBrowser, None),
         KeyBinding::new("secondary-w", Close, None),
         KeyBinding::new("secondary-shift-w", CloseWindow, None),
         KeyBinding::new("secondary-pageup", PreviousRepository, None),
@@ -358,6 +356,21 @@ pub(super) fn bind_app_keys(cx: &mut App) {
         #[cfg(target_os = "macos")]
         KeyBinding::new("alt-cmd-h", HideOthers, None),
     ]);
+    if crate::keymap::Keymap::current(cx) == crate::keymap::Keymap::Original {
+        cx.bind_keys([
+            KeyBinding::new("secondary-shift-a", SwitchRepository, None),
+            KeyBinding::new("secondary-k", OpenRemoteInBrowser, None),
+        ]);
+    } else {
+        cx.bind_keys([
+            KeyBinding::new("ctrl-shift-a", ToggleCommandPalette, None),
+            KeyBinding::new(
+                "ctrl-shift-a",
+                gpui::Unbind(ToggleCommandPalette.name().into()),
+                Some("!(!Terminal && !TextInput && !ContextMenu && !PopoverPrompt)"),
+            ),
+        ]);
+    }
     crate::view::command_shortcuts::bind_keys(cx);
     refresh_external_editor_key_binding(cx);
 }

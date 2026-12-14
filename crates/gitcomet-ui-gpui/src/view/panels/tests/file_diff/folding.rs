@@ -140,8 +140,7 @@ fn assert_collapsed_diff_loading_does_not_render_patch_rows(
     draw_and_drain_test_window(cx);
 
     let expected = cx.update(|_window, app| {
-        AppTheme::gitcomet_dark()
-            .editor_row_height(crate::ui_scale::UiScale::current(app).percent())
+        AppTheme::current(app).editor_row_height(crate::ui_scale::UiScale::current(app).percent())
     });
     match diff_view {
         DiffViewMode::Inline => {

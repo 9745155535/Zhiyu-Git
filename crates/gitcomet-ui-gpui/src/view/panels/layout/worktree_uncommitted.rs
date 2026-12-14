@@ -159,7 +159,7 @@ impl DetailsPaneView {
                 .debug_selector(|| "worktree_files_loading".to_string())
                 .text_size(theme.ui_text(14.0))
                 .text_color(theme.colors.foreground.secondary)
-                .child("Loading files…")
+                .child(crate::i18n::tr("Loading files…"))
                 .into_any_element()
         } else {
             Self::vertical_scroll_frame_content(

@@ -49,7 +49,7 @@ pub(super) fn panel(
     };
     let note = conflict_discard_note(&this.state, repo_id, targets.iter().map(|p| p.as_path()));
 
-    let mut dialog = ConfirmDialog::new("Discard changes", DIALOG_420_WIDTH).text(
+    let mut dialog = ConfirmDialog::new(crate::i18n::tr("Discard changes"), DIALOG_420_WIDTH).text(
         theme,
         format!("This will discard working tree changes for {detail}."),
     );
@@ -64,7 +64,7 @@ pub(super) fn panel(
             theme,
             cx,
         ),
-        components::Button::new("discard_changes_go", "Discard")
+        components::Button::new("discard_changes_go", crate::i18n::tr("Discard"))
             .style(components::ButtonStyle::Danger)
             .disabled(!can_discard)
             .on_click(theme, cx, move |this, _e, _w, cx| {

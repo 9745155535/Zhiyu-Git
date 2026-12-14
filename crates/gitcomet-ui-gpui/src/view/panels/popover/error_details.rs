@@ -3,6 +3,7 @@
 
 use super::dialog_size::DialogSize;
 use super::*;
+use crate::i18n::tr;
 use crate::kit::interaction as controls;
 use gitcomet_ui_terminal::{terminal_default_background, terminal_default_foreground};
 
@@ -315,7 +316,7 @@ fn detail(
     let copy = notice.details_for_copy();
     actions = actions
         .child(
-            components::Button::new(format!("error_details_copy_{id}"), "Copy details")
+            components::Button::new(format!("error_details_copy_{id}"), tr("Copy details"))
                 .style(components::ButtonStyle::Outlined)
                 .on_click(theme, cx, move |_this, _e, _window, cx| {
                     crate::clipboard::write_text(
@@ -328,7 +329,7 @@ fn detail(
         )
         .child(div().flex_1())
         .child(
-            components::Button::new(format!("error_details_dismiss_{id}"), "Dismiss")
+            components::Button::new(format!("error_details_dismiss_{id}"), tr("Dismiss"))
                 .style(components::ButtonStyle::Subtle)
                 .on_click(theme, cx, move |this, _e, window, cx| {
                     dismiss(this, Some(id), window, cx);
@@ -337,7 +338,7 @@ fn detail(
         )
         .when(error_count > 1, |actions| {
             actions.child(
-                components::Button::new("error_details_dismiss_all", "Dismiss all")
+                components::Button::new("error_details_dismiss_all", tr("Dismiss all"))
                     .style(components::ButtonStyle::Subtle)
                     .on_click(theme, cx, move |this, _e, window, cx| {
                         dismiss(this, None, window, cx);
@@ -551,7 +552,7 @@ pub(super) fn panel(
             .items_center()
             .justify_center()
             .text_color(theme.colors.foreground.secondary)
-            .child("No errors")
+            .child(tr("No errors"))
             .into_any_element(),
     };
 

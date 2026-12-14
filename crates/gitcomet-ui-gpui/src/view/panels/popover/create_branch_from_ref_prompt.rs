@@ -104,10 +104,10 @@ pub(super) fn panel(
         .flex()
         .flex_col()
         .w(scaled_px(540.0))
-        .child(popover_title(theme, "Create branch"))
+        .child(popover_title(theme, crate::i18n::tr("Create branch")))
         .child(super::popover_rule(theme))
         .child(source_row)
-        .child(input_label(theme, "New branch name"))
+        .child(input_label(theme, crate::i18n::tr("New branch name")))
         .child(
             div()
                 .px_2()
@@ -155,7 +155,7 @@ pub(super) fn panel(
                     }),
                 )
                 .child(
-                    components::Button::new("create_branch_from_ref_go", "Create")
+                    components::Button::new("create_branch_from_ref_go", crate::i18n::tr("Create"))
                         .focus_handle(this.create_branch_from_ref_focus.submit.clone())
                         .separated_end_slot(hotkey_hint(
                             theme,

@@ -8,11 +8,13 @@ pub(super) fn panel(
     let theme = AppTheme::current(cx);
     let gitcomet_state::model::ForceDeleteBranchPrompt { repo_id, name, .. } = prompt;
 
-    ConfirmDialog::new("Delete branch anyway?", DIALOG_420_WIDTH)
+    ConfirmDialog::new(crate::i18n::tr("Delete branch anyway?"), DIALOG_420_WIDTH)
         .mono_value(theme, name.clone())
         .text(
             theme,
-            "This will permanently delete the local branch, even if it is not fully merged.",
+            crate::i18n::tr(
+                "This will permanently delete the local branch, even if it is not fully merged.",
+            ),
         )
         .command(theme, format!("git branch -D {name}"))
         .render(
@@ -23,7 +25,7 @@ pub(super) fn panel(
                 theme,
                 cx,
             ),
-            components::Button::new("force_delete_branch_go", "Delete anyway")
+            components::Button::new("force_delete_branch_go", crate::i18n::tr("Delete anyway"))
                 .style(components::ButtonStyle::Danger)
                 .on_click(theme, cx, move |this, _e, _w, cx| {
                     this.store.dispatch(Msg::ForceDeleteBranch {

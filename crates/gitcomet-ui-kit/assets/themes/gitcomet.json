@@ -8,9 +8,9 @@
       "colors": {
         "surface": {
           "canvas": "#ffffffff",
-          "chrome": "#dfe3eaff",
-          "panel": "#f2f4f7ff",
-          "raised": "#f8fafcff",
+          "chrome": "#f5f7fbff",
+          "panel": "#f9faffff",
+          "raised": "#fdfdfeff",
           "input": "#ffffffff"
         },
         "foreground": {
@@ -24,9 +24,9 @@
           "emphasis": "#000000ff"
         },
         "stroke": {
-          "subtle": "#0b12201a",
-          "default": "#aeb7c4ff",
-          "control": "#687386ff"
+          "subtle": "#e4e8f0ff",
+          "default": "#d0d9e9ff",
+          "control": "#7f8ca3ff"
         },
         "interaction": {
           "hover_overlay": {
@@ -42,20 +42,17 @@
             "hex": "#ccd6e5ff",
             "alpha": 0.92
           },
-          "selected_background": "#d6e3f8ff",
-          "selected_foreground": "#111827ff",
-          "selected_indicator": "#365bb7ff",
-          "focus_ring": "#365bb7ff",
-          "focus_background": {
-            "hex": "#365bb7ff",
-            "alpha": 0.16
-          }
+          "selected_background": "#e8eeffff",
+          "selected_foreground": "#182438ff",
+          "selected_indicator": "#3563ffff",
+          "focus_ring": "#7187edff",
+          "focus_background": "#f0f4ffff"
         },
         "accent": {
-          "foreground": "#365bb7ff",
-          "solid": "#365bb7ff",
+          "foreground": "#2e5bffff",
+          "solid": "#2e5bffff",
           "on_solid": "#ffffffff",
-          "subtle_background": "#e7effcff"
+          "subtle_background": "#eaf0ffff"
         },
         "status": {
           "info": {
@@ -161,12 +158,12 @@
         "shadow": "#0b1220ff",
         "graph_lane_palette": null,
         "graph_lane_hues": [
+          0.65,
+          0.39,
           0.00,
           0.13,
           0.26,
-          0.39,
           0.52,
-          0.65,
           0.78,
           0.91,
           0.04,
@@ -274,8 +271,8 @@
       "radii": {
         "panel": 8.0,
         "pill": 999.0,
-        "row": 4.0,
-        "control": 4.0,
+        "row": 6.0,
+        "control": 6.0,
         "popover": 8.0,
         "window": 8.0
       }
@@ -625,8 +622,8 @@
       "radii": {
         "panel": 8.0,
         "pill": 999.0,
-        "row": 4.0,
-        "control": 4.0,
+        "row": 6.0,
+        "control": 6.0,
         "popover": 8.0,
         "window": 8.0
       }

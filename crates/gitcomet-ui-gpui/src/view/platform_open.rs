@@ -66,6 +66,7 @@ pub(in crate::view) fn spawn_launch<V, E>(
 pub(crate) enum Launch {
     Url(String),
     Path(std::path::PathBuf),
+    Directory(std::path::PathBuf),
 }
 
 impl Launch {
@@ -73,10 +74,10 @@ impl Launch {
     fn validate(&self) -> io::Result<()> {
         match self {
             Self::Url(url) => validate_external_url(url).map(|_| ()),
-            Self::Path(path) if path.as_os_str().is_empty() => {
+            Self::Path(path) | Self::Directory(path) if path.as_os_str().is_empty() => {
                 Err(io::Error::new(io::ErrorKind::InvalidInput, "Path is empty"))
             }
-            Self::Path(_) => Ok(()),
+            Self::Path(_) | Self::Directory(_) => Ok(()),
         }
     }
 
@@ -84,6 +85,15 @@ impl Launch {
         match self {
             Self::Url(url) => open_url_blocking(&url),
             Self::Path(path) => open_path_blocking(&path),
+            Self::Directory(path) => {
+                if !path.is_dir() {
+                    return Err(io::Error::new(
+                        io::ErrorKind::NotFound,
+                        "Directory is unavailable",
+                    ));
+                }
+                open_path_blocking(&path)
+            }
         }
     }
 }
@@ -719,6 +729,20 @@ mod launch_validation_tests {
         assert!(Launch::Url("file:///etc/passwd".into()).validate().is_err());
         assert!(Launch::Path("/tmp/report.txt".into()).validate().is_ok());
         assert!(Launch::Path("".into()).validate().is_err());
+        assert!(Launch::Directory("".into()).validate().is_err());
+    }
+
+    #[test]
+    fn directory_launch_refuses_files_and_missing_paths_before_calling_the_os() {
+        let directory = tempfile::tempdir().unwrap();
+        let file = directory.path().join("不是目录.exe");
+        std::fs::write(&file, "do not execute").unwrap();
+        assert!(Launch::Directory(file).run().is_err());
+        assert!(
+            Launch::Directory(directory.path().join("不存在的目录"))
+                .run()
+                .is_err()
+        );
     }
 }
 

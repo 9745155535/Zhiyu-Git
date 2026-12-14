@@ -291,7 +291,11 @@ fn the_views_are_tabs_in_the_action_bar(cx: &mut gpui::TestAppContext) {
         ("repository_view_1", "repository_view_1_label"),
     ] {
         let tab = cx.debug_bounds(selector).expect(selector);
-        assert_eq!(tab.size.height, bar.size.height, "{selector} fills the bar");
+        assert_eq!(
+            tab.size.height + px(1.0),
+            bar.size.height,
+            "{selector} fills the bar above its bottom divider"
+        );
         assert!(cx.debug_bounds(label).is_some(), "{label}");
     }
     assert!(

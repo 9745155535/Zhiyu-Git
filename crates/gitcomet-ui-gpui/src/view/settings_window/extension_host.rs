@@ -183,7 +183,7 @@ impl SettingsHost {
                 let _ = view.update(cx, |view, cx| {
                     view.extension_notice = Some((
                         NotificationKind::Error,
-                        format!("Could not open: {err}").into(),
+                        crate::i18n::format!("Could not open: {err}", "无法打开：{err}").into(),
                         Vec::new(),
                     ));
                     cx.notify();

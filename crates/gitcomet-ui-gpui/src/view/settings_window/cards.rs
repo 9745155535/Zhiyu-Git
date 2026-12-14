@@ -3,12 +3,15 @@
 //! unoptimized builds.
 
 use super::*;
+use crate::i18n::tr;
 use crate::kit::interaction::{self as controls, ControlInteractionExt as _};
 
 /// What the master switch hides, and why it is on by default.
 const HIDDEN_REFS_TOOLTIP: &str = "Refs that coding agents, review systems and Git's own bookkeeping \
      write next to your branches.\nHiding them keeps All branches readable, and new ones no longer \
      rebuild the history index.";
+const GIT_EXECUTABLE_APPLY_HINT: &str =
+    "Press Enter after editing the path to apply it immediately.";
 
 impl SettingsWindowView {
     pub(super) fn category_card(
@@ -44,12 +47,72 @@ impl SettingsWindowView {
         theme: AppTheme,
         cx: &mut gpui::Context<Self>,
     ) -> Stateful<gpui::Div> {
-        let card = self.card("settings_window_general", "General", theme);
-        let card = self.general_integration_rows(card, theme, cx);
-        let card = self.general_date_time_rows(card, theme, cx);
+        let language = div()
+            .min_w(px(0.0))
+            .flex()
+            .flex_wrap()
+            .gap(self.row_scale(theme).px(8.0))
+            .child(
+                components::Button::new("settings_language_zh", "简体中文")
+                    .style(if self.ui_language == "en" {
+                        components::ButtonStyle::Outlined
+                    } else {
+                        components::ButtonStyle::Filled
+                    })
+                    .on_click(theme, cx, |this, _event, _window, cx| {
+                        this.ui_language = "zh-CN".into();
+                        this.persist_preferences(cx);
+                        cx.notify();
+                    }),
+            )
+            .child(
+                components::Button::new("settings_language_en", "English")
+                    .style(if self.ui_language == "en" {
+                        components::ButtonStyle::Filled
+                    } else {
+                        components::ButtonStyle::Outlined
+                    })
+                    .on_click(theme, cx, |this, _event, _window, cx| {
+                        this.ui_language = "en".into();
+                        this.persist_preferences(cx);
+                        cx.notify();
+                    }),
+            );
+        let card = self
+            .category_panel("settings_window_general_language_group", theme)
+            .child(
+                components::settings_subsection_heading(
+                    "settings_window_language_keyboard",
+                    crate::i18n::format!("Language and keyboard", "语言与键盘"),
+                    theme,
+                    self.row_scale(theme),
+                )
+                .pt(px(0.0)),
+            )
+            .child(self.preference_choice_row(
+                "settings_window_language_row",
+                "Language",
+                "Restart to apply the language change.",
+                language,
+                theme,
+            ));
+        let card = self.keymap_rows(card, theme, cx);
         #[cfg(target_os = "windows")]
         let card = self.graphics_renderer_rows(card, theme, cx);
-        card
+        let integrations = self.general_integration_rows(
+            self.category_panel("settings_window_general_integrations_group", theme),
+            theme,
+            cx,
+        );
+        let dates = self.general_date_time_rows(
+            self.category_panel("settings_window_general_date_time_group", theme),
+            theme,
+            cx,
+        );
+        self.category_groups("settings_window_general", theme)
+            .child(card)
+            .child(integrations)
+            .child(dates)
     }
 
     fn general_integration_rows(
@@ -63,8 +126,7 @@ impl SettingsWindowView {
             .summary_row(
                 "settings_window_external_code_editor",
                 "External code editor",
-                crate::external_editor::label_for_setting(self.external_editor_setting.as_ref())
-                    .into(),
+                super::localization::editor_summary(self.external_editor_setting.as_ref()),
                 self.expanded_section == Some(SettingsSection::ExternalCodeEditor),
                 theme,
             )
@@ -81,7 +143,7 @@ impl SettingsWindowView {
             .summary_row(
                 "settings_window_browser_open_target",
                 "Command-line repository opens",
-                self.browser_open_target.label().into(),
+                tr(self.browser_open_target.label()).into(),
                 self.expanded_section == Some(SettingsSection::BrowserOpenTarget),
                 theme,
             )
@@ -93,11 +155,14 @@ impl SettingsWindowView {
                 }),
             );
 
-        general_card = general_card.child(self.subsection_heading(
-            "settings_window_general_integrations",
-            "Integrations",
-            theme,
-        ));
+        general_card = general_card.child(
+            self.subsection_heading(
+                "settings_window_general_integrations",
+                "Integrations",
+                theme,
+            )
+            .pt(px(0.0)),
+        );
         general_card = general_card.child(browser_open_target_row);
         if self.expanded_section == Some(SettingsSection::BrowserOpenTarget) {
             let mut detail =
@@ -167,83 +232,7 @@ impl SettingsWindowView {
         }
 
         if self.external_editor_is_custom() {
-            let browse_button =
-                components::Button::new("settings_window_external_code_editor_browse", "Browse")
-                    .style(components::ButtonStyle::Outlined)
-                    .on_click(theme, cx, |this, _e, window, cx| {
-                        let view = cx.weak_entity();
-                        let directory = crate::view::path_prompt::folder_of_existing_entry(
-                            this.external_editor_custom_path_input.read(cx).text(),
-                        );
-                        let rx = cx.prompt_for_paths(custom_external_editor_path_prompt_options(
-                            directory,
-                        ));
-
-                        window
-                            .spawn(cx, async move |cx| {
-                                let result = rx.await;
-                                let paths = match result {
-                                    Ok(Ok(Some(paths))) => paths,
-                                    Ok(Ok(None)) => return,
-                                    Ok(Err(_)) | Err(_) => return,
-                                };
-                                let Some(path) = paths.into_iter().next() else {
-                                    return;
-                                };
-                                let _ = view.update(cx, |this, cx| {
-                                    this.apply_browsed_external_editor_path(path, cx);
-                                });
-                            })
-                            .detach();
-                    });
-
-            general_card = general_card.child(
-                self.detail_container(
-                    "settings_window_external_code_editor_custom_container",
-                    theme,
-                )
-                .child(
-                    div()
-                        .px_2()
-                        .pt_1()
-                        .text_size(theme.ui_text(12.0))
-                        .text_color(theme.colors.foreground.secondary)
-                        .child("Custom editor executable"),
-                )
-                .child(
-                    div()
-                        .px_2()
-                        .pb_1()
-                        .w_full()
-                        .min_w(px(0.0))
-                        .flex()
-                        .items_center()
-                        .gap_2()
-                        .child(
-                            div()
-                                .flex_1()
-                                .min_w(px(0.0))
-                                .child(self.external_editor_custom_path_input.clone()),
-                        )
-                        .child(browse_button),
-                )
-                .child(
-                    div()
-                        .px_2()
-                        .pt_1()
-                        .text_size(theme.ui_text(12.0))
-                        .text_color(theme.colors.foreground.secondary)
-                        .child("Arguments"),
-                )
-                .child(
-                    div()
-                        .px_2()
-                        .pb_1()
-                        .w_full()
-                        .min_w(px(0.0))
-                        .child(self.external_editor_custom_arguments_input.clone()),
-                ),
-            );
+            general_card = self.custom_external_editor_rows(general_card, theme, cx);
         }
         general_card
     }
@@ -259,7 +248,7 @@ impl SettingsWindowView {
             .summary_row(
                 "settings_window_date_format",
                 "Date format",
-                self.date_time_format.label().into(),
+                crate::i18n::tr(self.date_time_format.label()).into(),
                 self.expanded_section == Some(SettingsSection::DateFormat),
                 theme,
             )
@@ -275,7 +264,7 @@ impl SettingsWindowView {
             .summary_row(
                 "settings_window_timezone",
                 "Date timezone",
-                self.timezone.label().into(),
+                tr(self.timezone.label()).into(),
                 self.expanded_section == Some(SettingsSection::Timezone),
                 theme,
             )
@@ -290,7 +279,7 @@ impl SettingsWindowView {
         let show_timezone_row = self
             .toggle_row(
                 "settings_window_show_timezone",
-                "Show timezone",
+                tr("Show timezone"),
                 self.show_timezone,
                 theme,
             )
@@ -304,11 +293,10 @@ impl SettingsWindowView {
             );
 
         general_card = general_card
-            .child(self.subsection_heading(
-                "settings_window_general_date_time",
-                "Date & Time",
-                theme,
-            ))
+            .child(
+                self.subsection_heading("settings_window_general_date_time", "Date & Time", theme)
+                    .pt(px(0.0)),
+            )
             .child(date_format_row);
         if self.expanded_section == Some(SettingsSection::DateFormat) {
             let list = uniform_list(
@@ -426,10 +414,10 @@ impl SettingsWindowView {
                     div()
                         .px_2()
                         .pb_1()
-                        .text_size(theme.ui_text(12.0))
+                        .text_size(self.settings_text(theme, 14.0)).line_height(self.settings_text(theme, 22.0))
                         .text_color(theme.colors.foreground.secondary)
                         .child(
-                            "System default is best effort. Use a custom launcher for predictable cross-platform behavior.",
+                            crate::i18n::tr("System default is best effort. Use a custom launcher for predictable cross-platform behavior."),
                         ),
                 )
                 .child(
@@ -442,7 +430,7 @@ impl SettingsWindowView {
                             self.option_row(
                                 "settings_window_terminal_external_default",
                                 ExternalTerminalMode::SystemDefault.label(),
-                                Some("Use the platform default when possible".into()),
+                                Some(crate::i18n::tr("Use the platform default when possible").into()),
                                 self.terminal_preferences.external_terminal_mode
                                     == ExternalTerminalMode::SystemDefault,
                                 theme,
@@ -460,7 +448,7 @@ impl SettingsWindowView {
                             self.option_row(
                                 "settings_window_terminal_external_custom",
                                 ExternalTerminalMode::CustomProgram.label(),
-                                Some("Choose a launcher and explicit arguments".into()),
+                                Some(crate::i18n::tr("Choose a launcher and explicit arguments").into()),
                                 self.terminal_preferences.external_terminal_mode
                                     == ExternalTerminalMode::CustomProgram,
                                 theme,
@@ -484,9 +472,10 @@ impl SettingsWindowView {
                         div()
                             .px_2()
                             .pt_1()
-                            .text_size(theme.ui_text(12.0))
+                            .text_size(self.settings_text(theme, 14.0))
+                            .line_height(self.settings_text(theme, 22.0))
                             .text_color(theme.colors.foreground.secondary)
-                            .child("Program"),
+                            .child(tr("Program")),
                     )
                     .child(
                         div()
@@ -506,7 +495,7 @@ impl SettingsWindowView {
                             .child(
                                 components::Button::new(
                                     "settings_window_terminal_external_browse",
-                                    "Browse",
+                                    tr("Browse"),
                                 )
                                 .style(components::ButtonStyle::Outlined)
                                 .on_click(
@@ -526,9 +515,10 @@ impl SettingsWindowView {
                         div()
                             .px_2()
                             .pt_1()
-                            .text_size(theme.ui_text(12.0))
+                            .text_size(self.settings_text(theme, 14.0))
+                            .line_height(self.settings_text(theme, 22.0))
                             .text_color(theme.colors.foreground.secondary)
-                            .child("Arguments"),
+                            .child(tr("Arguments")),
                     )
                     .child(
                         div()
@@ -542,11 +532,12 @@ impl SettingsWindowView {
                         div()
                             .px_2()
                             .pb_1()
-                            .text_size(theme.ui_text(12.0))
+                            .text_size(self.settings_text(theme, 14.0))
+                            .line_height(self.settings_text(theme, 22.0))
                             .text_color(theme.colors.foreground.secondary)
-                            .child(
+                            .child(crate::i18n::tr(
                                 "One argument per line. Use {cwd} and {repo_name} placeholders.",
-                            ),
+                            )),
                     )
                     .child(
                         div()
@@ -558,7 +549,7 @@ impl SettingsWindowView {
                             .child(
                                 components::Button::new(
                                     "settings_window_terminal_external_save",
-                                    "Save",
+                                    tr("Save"),
                                 )
                                 .style(components::ButtonStyle::Filled)
                                 .on_click(
@@ -572,7 +563,7 @@ impl SettingsWindowView {
                             .child(
                                 components::Button::new(
                                     "settings_window_terminal_external_reset",
-                                    "Reset",
+                                    tr("Reset"),
                                 )
                                 .style(components::ButtonStyle::Outlined)
                                 .on_click(
@@ -586,7 +577,7 @@ impl SettingsWindowView {
                             .child(
                                 components::Button::new(
                                     "settings_window_terminal_external_test",
-                                    "Test launch",
+                                    tr("Test launch"),
                                 )
                                 .style(components::ButtonStyle::Outlined)
                                 .on_click(
@@ -608,10 +599,10 @@ impl SettingsWindowView {
                     div()
                         .px_2()
                         .pb_1()
-                        .text_size(theme.ui_text(12.0))
+                        .text_size(self.settings_text(theme, 14.0)).line_height(self.settings_text(theme, 22.0))
                         .text_color(theme.colors.foreground.secondary)
                         .child(
-                            "Choose what the terminal button opens. Global shortcuts for each can be configured separately.",
+                            crate::i18n::tr("Choose what the terminal button opens. Global shortcuts for each can be configured separately."),
                         ),
                 )
                 .child(
@@ -624,7 +615,7 @@ impl SettingsWindowView {
                             self.option_row(
                                 "settings_window_terminal_button_embedded",
                                 TerminalButtonTarget::Embedded.label(),
-                                Some("Toggle the embedded terminal panel".into()),
+                                Some(crate::i18n::tr("Toggle the embedded terminal panel").into()),
                                 self.terminal_preferences.terminal_button_target
                                     == TerminalButtonTarget::Embedded,
                                 theme,
@@ -642,7 +633,7 @@ impl SettingsWindowView {
                             self.option_row(
                                 "settings_window_terminal_button_external",
                                 TerminalButtonTarget::External.label(),
-                                Some("Launch the external terminal".into()),
+                                Some(crate::i18n::tr("Launch the external terminal").into()),
                                 self.terminal_preferences.terminal_button_target
                                     == TerminalButtonTarget::External,
                                 theme,
@@ -659,21 +650,7 @@ impl SettingsWindowView {
                 );
         }
 
-        if let Some(status) = self.terminal_status.clone() {
-            terminal_card = terminal_card.child(
-                div()
-                    .px_2()
-                    .pt_1()
-                    .text_size(theme.ui_text(12.0))
-                    .text_color(if status.is_error {
-                        theme.colors.status.danger.foreground
-                    } else {
-                        theme.colors.status.success.foreground
-                    })
-                    .child(status.text),
-            );
-        }
-        terminal_card
+        terminal_card.children(self.terminal_feedback(theme))
     }
 
     fn security_privacy_card(
@@ -702,7 +679,7 @@ impl SettingsWindowView {
             .summary_row(
                 "settings_window_remote_markdown_images",
                 "Remote Markdown images",
-                self.remote_markdown_image_policy.settings_label().into(),
+                tr(self.remote_markdown_image_policy.settings_label()).into(),
                 self.expanded_section == Some(SettingsSection::RemoteMarkdownImages),
                 theme,
             )
@@ -753,10 +730,10 @@ impl SettingsWindowView {
                     .px_2()
                     .pt_1()
                     .pb_3()
-                    .text_size(theme.ui_text(12.0))
+                    .text_size(self.settings_text(theme, 14.0)).line_height(self.settings_text(theme, 22.0))
                     .text_color(theme.colors.foreground.secondary)
                     .child(
-                        "Only selected built-in URL protocols may be passed to Git. Custom remote helpers stay blocked. Local paths and SCP-style SSH locations remain available.",
+                        crate::i18n::tr("Only selected built-in URL protocols may be passed to Git. Custom remote helpers stay blocked. Local paths and SCP-style SSH locations remain available."),
                     ),
             )
             .child(allowed_remote_protocols_row);
@@ -799,10 +776,10 @@ impl SettingsWindowView {
                     .px_2()
                     .pt_1()
                     .pb_3()
-                    .text_size(theme.ui_text(12.0))
+                    .text_size(self.settings_text(theme, 14.0)).line_height(self.settings_text(theme, 22.0))
                     .text_color(theme.colors.foreground.secondary)
                     .child(
-                        "Repository-controlled HTTP/HTTPS images can act as tracking pixels and reveal that you opened a document. Safe relative images from the repository continue to load in every mode.",
+                        crate::i18n::tr("Repository-controlled HTTP/HTTPS images can act as tracking pixels and reveal that you opened a document. Safe relative images from the repository continue to load in every mode."),
                     ),
             )
             .child(remote_markdown_images_row);
@@ -850,11 +827,10 @@ impl SettingsWindowView {
                     .id("settings_window_update_check_environment_note")
                     .px_2()
                     .pb_3()
-                    .text_size(theme.ui_text(12.0))
+                    .text_size(self.settings_text(theme, 14.0)).line_height(self.settings_text(theme, 22.0))
                     .text_color(theme.colors.foreground.secondary)
                     .child(
-                        format!(
-                            "Disabled by GITCOMET_NO_UPDATE_CHECK. Remove the environment variable and restart {} to change this setting.",
+                        crate::i18n::format!("Disabled by GITCOMET_NO_UPDATE_CHECK. Remove the environment variable and restart {} to change this setting.", "已被 GITCOMET_NO_UPDATE_CHECK 禁用。请移除此环境变量并重启 {}，再更改此设置。",
                             crate::view::product_name()
                         ),
                     ),
@@ -873,7 +849,7 @@ impl SettingsWindowView {
             .summary_row(
                 "settings_window_change_tracking",
                 "Untracked files",
-                self.change_tracking_view.settings_label().into(),
+                tr(self.change_tracking_view.settings_label()).into(),
                 self.expanded_section == Some(SettingsSection::ChangeTracking),
                 theme,
             )
@@ -890,7 +866,7 @@ impl SettingsWindowView {
             .summary_row(
                 "settings_window_file_list_layout",
                 "Changed-file lists",
-                self.file_list_layout.label().into(),
+                crate::i18n::tr(self.file_list_layout.label()).into(),
                 self.expanded_section == Some(SettingsSection::FileListLayout),
                 theme,
             )
@@ -907,7 +883,7 @@ impl SettingsWindowView {
             .summary_row(
                 "settings_window_file_list_sort",
                 "Changed-file sort",
-                self.file_list_sort.label().into(),
+                crate::i18n::tr(self.file_list_sort.label()).into(),
                 self.expanded_section == Some(SettingsSection::FileListSort),
                 theme,
             )
@@ -1054,10 +1030,10 @@ impl SettingsWindowView {
                     })
                     .px_2()
                     .pb_2()
-                    .text_size(theme.ui_text(12.0))
+                    .text_size(self.settings_text(theme, 14.0)).line_height(self.settings_text(theme, 22.0))
                     .text_color(theme.colors.foreground.secondary)
                     .child(
-                        "When S, U, the gutter buttons, a diff menu or Discard leaves the open file with no changes in its list, the diff opens the next file in that list, or the previous one at the end. When off, the diff stays on the file, or closes if you discarded the whole file. Space and the Stage/Unstage button move to the next file either way.",
+                        crate::i18n::tr("When S, U, the gutter buttons, a diff menu or Discard leaves the open file with no changes in its list, the diff opens the next file in that list, or the previous one at the end. When off, the diff stays on the file, or closes if you discarded the whole file. Space and the Stage/Unstage button move to the next file either way."),
                     ),
             )
     }
@@ -1068,7 +1044,7 @@ impl SettingsWindowView {
             .summary_row(
                 "settings_window_diff_scroll_sync",
                 "Scroll sync",
-                self.diff_scroll_sync.label().into(),
+                crate::i18n::tr(self.diff_scroll_sync.label()).into(),
                 self.expanded_section == Some(SettingsSection::Diff),
                 theme,
             )
@@ -1085,7 +1061,7 @@ impl SettingsWindowView {
             .summary_row(
                 "settings_window_diff_content_mode",
                 "Diff mode",
-                self.diff_content_mode.settings_label().into(),
+                tr(self.diff_content_mode.settings_label()).into(),
                 self.expanded_section == Some(SettingsSection::DiffContentMode),
                 theme,
             )
@@ -1146,7 +1122,7 @@ impl SettingsWindowView {
             .summary_row(
                 "settings_window_diff_tab_size",
                 "Tab size",
-                format!("{} spaces", self.diff_tab_size).into(),
+                crate::i18n::format!("{} spaces", "{} 个空格", self.diff_tab_size).into(),
                 self.expanded_section == Some(SettingsSection::DiffTabSize),
                 theme,
             )
@@ -1177,7 +1153,7 @@ impl SettingsWindowView {
             self.summary_row(
                 "settings_window_diff_engine",
                 "Diff engine",
-                self.diff_engine.label().into(),
+                crate::i18n::tr(self.diff_engine.label()).into(),
                 self.expanded_section == Some(SettingsSection::DiffEngine),
                 theme,
             )
@@ -1251,7 +1227,7 @@ impl SettingsWindowView {
             .summary_row(
                 "settings_window_diff_view_mode",
                 "View mode",
-                self.diff_view_mode.settings_label().into(),
+                tr(self.diff_view_mode.settings_label()).into(),
                 self.expanded_section == Some(SettingsSection::DiffViewMode),
                 theme,
             )
@@ -1546,25 +1522,15 @@ impl SettingsWindowView {
                     ),
                 );
             }
-            git_log_card = git_log_card.child(
-                mode_container.child(
-                    div()
-                        .px_2()
-                        .pb_1()
-                        .text_size(theme.ui_text(12.0))
-                        .text_color(theme.colors.foreground.secondary)
-                        .child(
-                            "Applies when opening repositories that do not already have a saved history mode.",
-                        ),
-                ),
-            );
+            git_log_card =
+                git_log_card.child(mode_container.child(self.history_default_mode_note(theme)));
         }
 
         git_log_card = git_log_card.child(
             self.summary_row(
                 "settings_window_git_log_branch_names",
                 "Branch names",
-                self.history_branch_names.settings_label().into(),
+                tr(self.history_branch_names.settings_label()).into(),
                 self.expanded_section == Some(SettingsSection::GitLogBranchNames),
                 theme,
             )
@@ -1703,9 +1669,10 @@ impl SettingsWindowView {
                         div()
                             .px_2()
                             .pb_1()
-                            .text_size(theme.ui_text(12.0))
+                            .text_size(self.settings_text(theme, 14.0))
+                            .line_height(self.settings_text(theme, 22.0))
                             .text_color(theme.colors.foreground.secondary)
-                            .child("Columns may auto-hide in narrow windows."),
+                            .child(tr("Columns may auto-hide in narrow windows.")),
                     )
                     .child(
                         self.link_row(
@@ -1794,7 +1761,7 @@ impl SettingsWindowView {
                     settings.enabled,
                     theme,
                 )
-                .gitcomet_tooltip(theme, HIDDEN_REFS_TOOLTIP.into())
+                .gitcomet_tooltip(theme, crate::i18n::tr(HIDDEN_REFS_TOOLTIP).into())
                 .on_activate(
                     false,
                     controls::ControlActivation::Action,
@@ -1809,8 +1776,9 @@ impl SettingsWindowView {
         // hides them, and the summary counts them.
         for preset in presets {
             let id = format!("settings_window_git_log_hidden_ref_preset_{}", preset.id);
-            let label = format!("{} ({})", preset.label, preset.prefixes.join(", "));
-            let tooltip = SharedString::from(preset.description);
+            let (label, description) = super::presets::text(preset);
+            let label = format!("{} ({})", label, preset.prefixes.join(", "));
+            let tooltip = SharedString::from(description);
             let hidden = match settings.preset_visibility(preset, &self.fixed_hidden_refs) {
                 PresetVisibility::Fixed => {
                     detail = detail.child(
@@ -1843,12 +1811,13 @@ impl SettingsWindowView {
                 div()
                     .px_2()
                     .pb_2()
-                    .text_size(theme.ui_text(12.0))
+                    .text_size(self.settings_text(theme, 14.0))
+                    .line_height(self.settings_text(theme, 22.0))
                     .text_color(theme.colors.foreground.secondary)
-                    .child(
+                    .child(crate::i18n::tr(
                         "Refs in these namespaces do not start the All branches walk. \
                          Commits that a shown branch reaches stay visible.",
-                    ),
+                    )),
             ),
         )
     }
@@ -1871,7 +1840,7 @@ impl SettingsWindowView {
                 self.info_row(
                     id.clone(),
                     prefix.as_str().to_owned(),
-                    components::Button::new(format!("{id}_remove"), "Remove")
+                    components::Button::new(format!("{id}_remove"), tr("Remove"))
                         .style(components::ButtonStyle::Outlined)
                         .on_click(theme, cx, move |this, _e, _window, cx| {
                             this.remove_hidden_ref_prefix(&remove_prefix, cx);
@@ -1897,7 +1866,7 @@ impl SettingsWindowView {
                         .child(self.hidden_ref_prefix_input.clone()),
                 )
                 .child(
-                    components::Button::new("settings_window_git_log_hidden_ref_add", "Add")
+                    components::Button::new("settings_window_git_log_hidden_ref_add", tr("Add"))
                         .style(components::ButtonStyle::Outlined)
                         .on_click(theme, cx, |this, _e, _window, cx| {
                             this.add_hidden_ref_prefix(cx);
@@ -1954,7 +1923,7 @@ impl SettingsWindowView {
                     .flex()
                     .flex_col()
                     .gap_1()
-                    .text_size(theme.ui_text(12.0))
+                    .text_size(self.settings_text(theme, 14.0)).line_height(self.settings_text(theme, 22.0))
                     .text_color(theme.colors.foreground.secondary)
                     .children(auto_fetch_help()),
             )
@@ -1984,10 +1953,10 @@ impl SettingsWindowView {
                 div()
                     .px_2()
                     .pb_2()
-                    .text_size(theme.ui_text(12.0))
+                    .text_size(self.settings_text(theme, 14.0)).line_height(self.settings_text(theme, 22.0))
                     .text_color(theme.colors.foreground.secondary)
                     .child(
-                        "Off, Pull fetches only the upstream branch. On, it fetches every branch of the upstream's remote, as git pull does, and still merges or rebases only the upstream. Pull into current always fetches only its branch.",
+                        crate::i18n::tr("Off, Pull fetches only the upstream branch. On, it fetches every branch of the upstream's remote, as git pull does, and still merges or rebases only the upstream. Pull into current always fetches only its branch."),
                     ),
             )
             .child(
@@ -2011,10 +1980,10 @@ impl SettingsWindowView {
                 div()
                     .px_2()
                     .pb_2()
-                    .text_size(theme.ui_text(12.0))
+                    .text_size(self.settings_text(theme, 14.0)).line_height(self.settings_text(theme, 22.0))
                     .text_color(theme.colors.foreground.secondary)
                     .child(
-                        "Fetch All unlinks local branches whose fetched upstream was deleted, but preserves local branches and tags. Pull and Pull into current never prune remote branches.",
+                        crate::i18n::tr("Fetch All unlinks local branches whose fetched upstream was deleted, but preserves local branches and tags. Pull and Pull into current never prune remote branches."),
                     ),
             )
             .child(
@@ -2046,10 +2015,10 @@ impl SettingsWindowView {
                     .debug_selector(|| "settings_window_auto_fetch_tags_help".to_string())
                     .px_2()
                     .pb_2()
-                    .text_size(theme.ui_text(12.0))
+                    .text_size(self.settings_text(theme, 14.0)).line_height(self.settings_text(theme, 22.0))
                     .text_color(theme.colors.foreground.secondary)
                     .child(
-                        "When a repository becomes active, ask each of its remotes which tags it has, so tag menus show whether a tag is pushed. This contacts every remote of the repository.",
+                        crate::i18n::tr("When a repository becomes active, ask each of its remotes which tags it has, so tag menus show whether a tag is pushed. This contacts every remote of the repository."),
                     ),
             )
     }
@@ -2079,9 +2048,10 @@ impl SettingsWindowView {
             div()
                 .px_2()
                 .pb_2()
-                .text_size(theme.ui_text(12.0))
+                .text_size(self.settings_text(theme, 14.0))
+                .line_height(self.settings_text(theme, 22.0))
                 .text_color(theme.colors.foreground.secondary)
-                .child(text)
+                .child(crate::i18n::tr(text))
         };
         self.card("settings_window_large_files_card", "Large files", theme)
             .child(large_file_toggle(
@@ -2138,10 +2108,9 @@ impl SettingsWindowView {
                 div()
                     .px_2()
                     .pb_2()
-                    .text_size(theme.ui_text(12.0))
+                    .text_size(self.settings_text(theme, 14.0)).line_height(self.settings_text(theme, 22.0))
                     .text_color(theme.colors.foreground.secondary)
-                    .child(format!(
-                        "Once a day {name} checks whether a repository has collected enough loose objects or packs to slow it down (gc.auto, gc.autoPackLimit), or has thousands of commits outside Git's commit-graph, and, if so, offers to run git maintenance and write the commit-graph. {name} never starts maintenance on its own. To skip one repository, set maintenance.auto to false in its Git config.",
+                    .child(crate::i18n::format!("Once a day {name} checks whether a repository has collected enough loose objects or packs to slow it down (gc.auto, gc.autoPackLimit), or has thousands of commits outside Git's commit-graph, and, if so, offers to run git maintenance and write the commit-graph. {name} never starts maintenance on its own. To skip one repository, set maintenance.auto to false in its Git config.", "{name} 每天检查一次仓库是否因松散对象、打包数量过多（gc.auto、gc.autoPackLimit），或大量提交尚未加入提交图而变慢；符合条件时会建议运行 git maintenance 并写入提交图。{name} 不会自动开始维护。如需跳过某个仓库，可在该仓库的 Git 配置中将 maintenance.auto 设为 false。",
                         name = crate::view::product_name()
                     )),
             )
@@ -2182,8 +2151,9 @@ impl SettingsWindowView {
                     .px_2()
                     .pt_1()
                     .pb_2()
-                    .text_size(theme.ui_text(14.0))
-                    .child("Open Git activity automatically"),
+                    .text_size(self.settings_text(theme, 16.0))
+                    .line_height(self.settings_text(theme, 24.0))
+                    .child(tr("Open Git activity automatically")),
             );
         options.into_iter().enumerate().fold(
             card,
@@ -2220,7 +2190,7 @@ impl SettingsWindowView {
                     "settings_window_tags_default_lightweight",
                     "Lightweight",
                     Some(
-                        "A simple tag pointing directly to a commit. No message, no GPG signing."
+                        crate::i18n::tr("A simple tag pointing directly to a commit. No message, no GPG signing.")
                             .into(),
                     ),
                     self.default_tag_type == DefaultTagType::Lightweight,
@@ -2239,7 +2209,7 @@ impl SettingsWindowView {
                     "settings_window_tags_default_annotated",
                     "Annotated",
                     Some(
-                        "Stores tag author, date, and an optional message. Supports GPG signing."
+                        crate::i18n::tr("Stores tag author, date, and an optional message. Supports GPG signing.")
                             .into(),
                     ),
                     self.default_tag_type == DefaultTagType::Annotated,
@@ -2282,7 +2252,7 @@ impl SettingsWindowView {
             "settings_window_git_executable_custom",
             "Custom executable",
             Some(
-                "Use a specific Git binary and add its directory when Git resolves helper tools."
+                crate::i18n::tr("Use a specific Git binary and add its directory when Git resolves helper tools.")
                     .into(),
             ),
             self.git_executable_mode == GitExecutableMode::Custom,
@@ -2294,19 +2264,11 @@ impl SettingsWindowView {
 
         let mut git_executable_card = self
             .card("settings_window_git_executable", "Executables", theme)
-            .child(
-                div()
-                    .id("settings_window_git_executable_scope_note")
-                    .px_2()
-                    .pb_1()
-                    .text_size(theme.ui_text(12.0))
-                    .text_color(theme.colors.foreground.secondary)
-                    .child(git_executable_scope_note()),
-            )
+            .child(self.git_executable_scope_row(theme))
             .child(system_git_row)
             .child(custom_git_row)
             .child(
-                components::Button::new("settings_window_recheck_executables", "Recheck")
+                components::Button::new("settings_window_recheck_executables", tr("Recheck"))
                     .style(components::ButtonStyle::Outlined)
                     .on_click(theme, cx, |_this, _e, _window, cx| {
                         super::super::runtime_probe::request(cx, true);
@@ -2315,7 +2277,7 @@ impl SettingsWindowView {
 
         if self.git_executable_mode == GitExecutableMode::Custom {
             let browse_button =
-                components::Button::new("settings_window_git_executable_browse", "Browse")
+                components::Button::new("settings_window_git_executable_browse", tr("Browse"))
                     .style(components::ButtonStyle::Outlined)
                     .on_click(theme, cx, |this, _e, window, cx| {
                         let view = cx.weak_entity();
@@ -2326,7 +2288,7 @@ impl SettingsWindowView {
                             files: true,
                             directories: false,
                             multiple: false,
-                            prompt: Some("Select Git executable".into()),
+                            prompt: Some(crate::i18n::tr("Select Git executable").into()),
                             directory,
                         });
 
@@ -2353,7 +2315,7 @@ impl SettingsWindowView {
                     });
 
             let use_path_button =
-                components::Button::new("settings_window_git_executable_apply", "Use Path")
+                components::Button::new("settings_window_git_executable_apply", tr("Use Path"))
                     .style(components::ButtonStyle::Filled)
                     .on_click(theme, cx, |this, _e, _window, cx| {
                         this.apply_git_executable_settings(cx);
@@ -2365,9 +2327,10 @@ impl SettingsWindowView {
                         div()
                             .px_2()
                             .pt_1()
-                            .text_size(theme.ui_text(12.0))
+                            .text_size(self.settings_text(theme, 14.0))
+                            .line_height(self.settings_text(theme, 22.0))
                             .text_color(theme.colors.foreground.secondary)
-                            .child("Custom Git executable"),
+                            .child(tr("Custom Git executable")),
                     )
                     .child(
                         div()
@@ -2391,9 +2354,10 @@ impl SettingsWindowView {
                         div()
                             .px_2()
                             .pb_1()
-                            .text_size(theme.ui_text(12.0))
+                            .text_size(self.settings_text(theme, 14.0))
+                            .line_height(self.settings_text(theme, 22.0))
                             .text_color(theme.colors.foreground.secondary)
-                            .child("Press Enter after editing the path to apply it immediately."),
+                            .child(tr(GIT_EXECUTABLE_APPLY_HINT)),
                     ),
             );
         }
@@ -2406,7 +2370,8 @@ impl SettingsWindowView {
                     .id("settings_window_git_runtime_detail")
                     .px_2()
                     .pb_1()
-                    .text_size(theme.ui_text(12.0))
+                    .text_size(self.settings_text(theme, 14.0))
+                    .line_height(self.settings_text(theme, 22.0))
                     .text_color(theme.colors.foreground.secondary)
                     .child(detail),
             );
@@ -2457,7 +2422,8 @@ impl SettingsWindowView {
                         .id(detail_id)
                         .px_2()
                         .pb_1()
-                        .text_size(theme.ui_text(12.0))
+                        .text_size(self.settings_text(theme, 14.0))
+                        .line_height(self.settings_text(theme, 22.0))
                         .text_color(theme.colors.foreground.secondary)
                         .child(detail),
                 );
@@ -2584,21 +2550,157 @@ impl SettingsWindowView {
 /// How automatic fetch schedules itself, and what it does to spare remote
 /// servers. Kept in step with docs/automatic-fetch.md.
 pub(super) fn auto_fetch_help() -> [String; 2] {
+    auto_fetch_help_for_language(crate::i18n::is_chinese())
+}
+
+pub(super) fn auto_fetch_help_for_language(chinese: bool) -> [String; 2] {
     [
-        format!(
+        crate::i18n::format_for!(
+            chinese,
             "Fetches all remotes at this interval while {} is running, in every open \
              workspace, without pulling. Repositories fetched within the interval, including \
              from the command line, wait until it has passed. Worktrees of one repository \
              share a fetch.",
+            "在 {} 运行期间，按此间隔获取所有已打开工作空间中的远程更新，不执行拉取。间隔内已获取过的仓库（包括命令行操作）会等待下一次到期。同一仓库的多个工作目录共用一次获取。",
             crate::view::product_name()
         ),
-        format!(
+        crate::i18n::format_for!(
+            chinese,
             "To limit load on remote servers, background tabs that find no new commits wait \
              up to {}× the interval, fetches to the same server are spaced out, unreachable \
              servers are retried with growing delays, and a failed sign-in pauses automatic \
              fetching from that server until you use Fetch all. Nothing is fetched while a \
              sign-in dialog is open.",
+            "为减轻远程服务器负担，未发现新提交的后台标签页最多等待 {} 倍间隔；对同一服务器的获取会错开执行；无法连接时逐步延长重试间隔；登录失败后会暂停对该服务器的自动获取，直到你执行“获取所有远程”。登录对话框打开期间不会自动获取。",
             gitcomet_state::model::AUTO_FETCH_QUIET_MAX_MULTIPLIER
         ),
     ]
+}
+
+impl SettingsWindowView {
+    fn custom_external_editor_rows(
+        &self,
+        mut general_card: Stateful<gpui::Div>,
+        theme: AppTheme,
+        cx: &mut gpui::Context<Self>,
+    ) -> Stateful<gpui::Div> {
+        let browse_button =
+            components::Button::new("settings_window_external_code_editor_browse", tr("Browse"))
+                .style(components::ButtonStyle::Outlined)
+                .on_click(theme, cx, |this, _e, window, cx| {
+                    let view = cx.weak_entity();
+                    let directory = crate::view::path_prompt::folder_of_existing_entry(
+                        this.external_editor_custom_path_input.read(cx).text(),
+                    );
+                    let rx =
+                        cx.prompt_for_paths(custom_external_editor_path_prompt_options(directory));
+
+                    window
+                        .spawn(cx, async move |cx| {
+                            let result = rx.await;
+                            let paths = match result {
+                                Ok(Ok(Some(paths))) => paths,
+                                Ok(Ok(None)) => return,
+                                Ok(Err(_)) | Err(_) => return,
+                            };
+                            let Some(path) = paths.into_iter().next() else {
+                                return;
+                            };
+                            let _ = view.update(cx, |this, cx| {
+                                this.apply_browsed_external_editor_path(path, cx);
+                            });
+                        })
+                        .detach();
+                });
+
+        general_card = general_card.child(
+            self.detail_container(
+                "settings_window_external_code_editor_custom_container",
+                theme,
+            )
+            .child(
+                div()
+                    .px_2()
+                    .pt_1()
+                    .text_size(self.settings_text(theme, 14.0))
+                    .line_height(self.settings_text(theme, 22.0))
+                    .text_color(theme.colors.foreground.secondary)
+                    .child(tr("Custom editor executable")),
+            )
+            .child(
+                div()
+                    .px_2()
+                    .pb_1()
+                    .w_full()
+                    .min_w(px(0.0))
+                    .flex()
+                    .items_center()
+                    .gap_2()
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w(px(0.0))
+                            .child(self.external_editor_custom_path_input.clone()),
+                    )
+                    .child(browse_button),
+            )
+            .child(
+                div()
+                    .px_2()
+                    .pt_1()
+                    .text_size(self.settings_text(theme, 14.0))
+                    .line_height(self.settings_text(theme, 22.0))
+                    .text_color(theme.colors.foreground.secondary)
+                    .child(tr("Arguments")),
+            )
+            .child(
+                div()
+                    .px_2()
+                    .pb_1()
+                    .w_full()
+                    .min_w(px(0.0))
+                    .child(self.external_editor_custom_arguments_input.clone()),
+            ),
+        );
+        general_card
+    }
+
+    fn terminal_feedback(&self, theme: AppTheme) -> Option<gpui::Div> {
+        self.terminal_status.clone().map(|status| {
+            div()
+                .px_2()
+                .pt_1()
+                .text_size(self.settings_text(theme, 14.0))
+                .line_height(self.settings_text(theme, 22.0))
+                .text_color(if status.is_error {
+                    theme.colors.status.danger.foreground
+                } else {
+                    theme.colors.status.success.foreground
+                })
+                .child(status.text)
+        })
+    }
+
+    fn history_default_mode_note(&self, theme: AppTheme) -> gpui::Div {
+        div()
+            .px_2()
+            .pb_1()
+            .text_size(self.settings_text(theme, 14.0))
+            .line_height(self.settings_text(theme, 22.0))
+            .text_color(theme.colors.foreground.secondary)
+            .child(crate::i18n::tr(
+                "Applies when opening repositories that do not already have a saved history mode.",
+            ))
+    }
+
+    fn git_executable_scope_row(&self, theme: AppTheme) -> Stateful<gpui::Div> {
+        div()
+            .id("settings_window_git_executable_scope_note")
+            .px_2()
+            .pb_1()
+            .text_size(self.settings_text(theme, 14.0))
+            .line_height(self.settings_text(theme, 22.0))
+            .text_color(theme.colors.foreground.secondary)
+            .child(git_executable_scope_note())
+    }
 }

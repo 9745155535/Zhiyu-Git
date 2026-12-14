@@ -121,7 +121,7 @@ impl SidebarPaneView {
                 row.child(
                     components::Button::new(
                         format!("annex_placeholder_init_{}", repo_id.0),
-                        "Initialize",
+                        crate::i18n::tr("Initialize"),
                     )
                     .borderless()
                     .on_click(theme, cx, move |this, _e, _window, _cx| {
@@ -138,7 +138,7 @@ impl SidebarPaneView {
                 row.child(
                     components::Button::new(
                         format!("annex_placeholder_restage_{}", repo_id.0),
-                        "Refresh",
+                        crate::i18n::tr("Refresh"),
                     )
                     .borderless()
                     .on_click(theme, cx, move |this, _e, _window, _cx| {

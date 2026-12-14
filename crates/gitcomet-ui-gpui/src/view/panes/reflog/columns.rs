@@ -166,7 +166,7 @@ impl ReflogPaneView {
                     .pr(components::Scrollbar::gutter(
                         components::ScrollbarAxis::Vertical,
                     ))
-                    .child("Message"),
+                    .child(crate::i18n::tr("Message")),
             )
             .into_any()
     }

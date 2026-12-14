@@ -954,6 +954,62 @@ fn home_screen_renders_when_no_repositories_are_open(cx: &mut gpui::TestAppConte
 }
 
 #[gpui::test]
+fn deleted_workspace_is_not_recreated_by_a_stale_repository_snapshot(
+    cx: &mut gpui::TestAppContext,
+) {
+    let (store, events) = AppStore::new_test(Arc::new(TestBackend));
+    let state_store = store.clone();
+    let (view, cx) =
+        cx.add_window_view(|window, cx| GitCometView::new(store, events, None, window, cx));
+    cx.run_until_parked();
+    state_store
+        .barrier_for_test()
+        .recv_timeout(Duration::from_secs(3))
+        .unwrap();
+    let workspace = session::Workspace::native("准备删除的空间");
+    let mut stale = AppState {
+        active_repo: Some(RepoId(1)),
+        git_runtime: available_git_runtime_state(),
+        ..AppState::test_default()
+    };
+    stale.repos.push(open_repo_state_with_workdir(
+        "/tmp/deleted-workspace-stale-snapshot",
+    ));
+    let stale = Arc::new(stale);
+    cx.update(|_, app| {
+        crate::workspaces::initialize_for_test(app, vec![workspace.clone()]);
+        view.update(app, |view, cx| {
+            view.adopt_workspace(workspace, cx);
+            state_store.replace_snapshot_for_test(stale.clone());
+            view.apply_state_snapshot(stale.clone(), cx);
+            // The worker can already be empty while this window still has
+            // the previous publication on screen.
+            state_store.replace_snapshot_for_test(Arc::new(AppState {
+                git_runtime: available_git_runtime_state(),
+                ..AppState::test_default()
+            }));
+            view.reset_to_home_after_workspace_delete(cx);
+            view.sync_workspace_and_registry(cx);
+            assert!(crate::workspaces::workspaces(cx).is_empty());
+            assert_eq!(view.workspace_id, None);
+            // An unrelated event may repeat precisely the same snapshot.
+            view.apply_state_snapshot(stale.clone(), cx);
+            view.sync_workspace_and_registry(cx);
+            assert!(crate::workspaces::workspaces(cx).is_empty());
+            view.apply_state_snapshot(
+                Arc::new(AppState {
+                    git_runtime: available_git_runtime_state(),
+                    ..AppState::test_default()
+                }),
+                cx,
+            );
+            assert!(crate::workspaces::workspaces(cx).is_empty());
+            assert!(view.repositories.discarded_repo_ids.is_empty());
+        });
+    });
+}
+
+#[gpui::test]
 fn git_unavailable_splash_renders_open_settings_call_to_action(cx: &mut gpui::TestAppContext) {
     let (store, events) = AppStore::new_test(Arc::new(TestBackend));
     let (view, cx) =

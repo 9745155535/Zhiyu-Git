@@ -10,11 +10,11 @@ pub(super) fn panel(
     let theme = AppTheme::current(cx);
     let full = format!("{remote}/{branch}");
 
-    ConfirmDialog::new("Delete remote branch?", DIALOG_420_WIDTH)
+    ConfirmDialog::new(crate::i18n::tr("Delete remote branch?"), DIALOG_420_WIDTH)
         .mono_value(theme, full)
         .text(
             theme,
-            "This will permanently delete the branch from the remote.",
+            crate::i18n::tr("This will permanently delete the branch from the remote."),
         )
         .command(theme, format!("git push {remote} --delete {branch}"))
         .render(
@@ -25,7 +25,7 @@ pub(super) fn panel(
                 theme,
                 cx,
             ),
-            components::Button::new("delete_remote_branch_go", "Delete")
+            components::Button::new("delete_remote_branch_go", crate::i18n::tr("Delete"))
                 .style(components::ButtonStyle::Danger)
                 .on_click(theme, cx, move |this, _e, _w, cx| {
                     this.store.dispatch(Msg::DeleteRemoteBranch {

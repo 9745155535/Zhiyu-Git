@@ -1,1 +1,30 @@
-1 ICON "../../assets/gitcomet.ico"
+#pragma code_page(65001)
+1 ICON "../../assets/branding/zhiyu-git/icon.ico"
+
+1 VERSIONINFO
+FILEVERSION 0,4,0,0
+PRODUCTVERSION 0,4,0,0
+FILEFLAGSMASK 0x3fL
+FILEFLAGS 0x0L
+FILEOS 0x40004L
+FILETYPE 0x1L
+FILESUBTYPE 0x0L
+BEGIN
+ BLOCK "StringFileInfo"
+ BEGIN
+  BLOCK "080404b0"
+  BEGIN
+   VALUE "CompanyName", "GitComet contributors\0"
+   VALUE "FileDescription", "枝域 Git\0"
+   VALUE "FileVersion", "0.4.0\0"
+   VALUE "InternalName", "gitcomet\0"
+   VALUE "OriginalFilename", "枝域 Git.exe\0"
+   VALUE "ProductName", "枝域 Git\0"
+   VALUE "ProductVersion", "0.4.0\0"
+  END
+ END
+ BLOCK "VarFileInfo"
+ BEGIN
+  VALUE "Translation", 0x804, 1200
+ END
+END

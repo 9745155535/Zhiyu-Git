@@ -142,11 +142,11 @@ const ROW_PAD_Y_PX: f32 = 4.0;
 const ROW_ICON_GAP_PX: f32 = 10.0;
 /// Zed's rows are `rounded_sm` (`rems(0.25)`), tighter than `radii.row`, which
 /// stays as it is for the sidebar and history rows.
-const ROW_CORNER_PX: f32 = 4.0;
+const ROW_CORNER_PX: f32 = 6.0;
 /// Zed's picker query row is `h_9`.
-const QUERY_ROW_HEIGHT_PX: f32 = 36.0;
+const QUERY_ROW_HEIGHT_PX: f32 = 38.0;
 /// Zed's `ListSubHeader` label box.
-const SECTION_HEADER_HEIGHT_PX: f32 = 20.0;
+const SECTION_HEADER_HEIGHT_PX: f32 = 24.0;
 /// Air a section header adds around its label box: `pt_1p5` + `pb_1`.
 const SECTION_HEADER_PAD_TOP_PX: f32 = 6.0;
 const SECTION_HEADER_PAD_BOTTOM_PX: f32 = 4.0;
@@ -154,8 +154,8 @@ const SECTION_HEADER_PAD_BOTTOM_PX: f32 = 4.0;
 const SECTION_HEADER_MARGIN_PX: f32 = 4.0;
 /// Type sizes of a row's two lines, in rems — see [`picker_item_label`], which
 /// sets these on the lines themselves.
-const PRIMARY_TEXT_REMS: f32 = 0.875;
-const SECONDARY_TEXT_REMS: f32 = 0.75;
+const PRIMARY_TEXT_REMS: f32 = 1.0;
+const SECONDARY_TEXT_REMS: f32 = 0.875;
 /// GPUI's default text line height (`gpui::phi()`), which nothing in the popover
 /// tree overrides. `row_height_is_the_height_rows_actually_paint_at` pins this
 /// to what a drawn row really measures, so a future global override cannot
@@ -509,7 +509,7 @@ impl PickerPromptWindow {
 
 /// Height of one line of row text at `size_rems`.
 fn text_line_height(ui_scale: UiScale, size_rems: f32) -> Pixels {
-    let rem_size: f32 = crate::ui_scale::rem_size_for_percent(ui_scale.percent()).into();
+    let rem_size: f32 = ui_scale.design_text(16.0).into();
     // Matches `TextStyle::line_height_in_pixels`, which rounds.
     px((rem_size * size_rems * LINE_HEIGHT_RATIO).round())
 }
@@ -526,8 +526,10 @@ pub fn row_height(ui_scale: UiScale, has_secondary: bool) -> Pixels {
 }
 
 fn section_header_height(ui_scale: UiScale, is_first: bool) -> Pixels {
-    let mut height = ui_scale
-        .px(SECTION_HEADER_PAD_TOP_PX + SECTION_HEADER_PAD_BOTTOM_PX + SECTION_HEADER_HEIGHT_PX);
+    let mut height = ui_scale.px(SECTION_HEADER_PAD_TOP_PX + SECTION_HEADER_PAD_BOTTOM_PX)
+        + ui_scale
+            .px(SECTION_HEADER_HEIGHT_PX)
+            .max(text_line_height(ui_scale, SECONDARY_TEXT_REMS));
     if !is_first {
         // The rule itself is `border_t_1`, which is one physical pixel at any
         // scale, unlike the margin above it.
@@ -732,7 +734,7 @@ impl PickerPrompt {
         let selected_hint = self.selected_hint;
         let attached_list_surface = self.attached_list_surface;
         let padded_query_row = self.padded_query_row;
-        let ui_scale = ui_scale.into();
+        let ui_scale = ui_scale.into().with_appearance(theme.metrics);
         let scaled_px = crate::ui_scale::scaler(ui_scale);
 
         // Reuse the caller's layout when it supplied one; otherwise filter here.
@@ -783,7 +785,7 @@ impl PickerPrompt {
                     .min_w(px(0.0))
                     .when(attached_list_surface || padded_query_row, |query_row| {
                         query_row
-                            .h(scaled_px(QUERY_ROW_HEIGHT_PX))
+                            .h(scaled_px(QUERY_ROW_HEIGHT_PX).max(control_height_md(ui_scale)))
                             .items_center()
                             .px(scaled_px(10.0))
                     })
@@ -828,7 +830,7 @@ impl PickerPrompt {
                     .flex()
                     .items_center()
                     .px(scaled_px(ROW_PAD_X_PX))
-                    .text_size(theme.ui_text(14.0))
+                    .text_size(theme.design_text(16.0))
                     .line_height(scaled_px(theme.metrics.ui_text(18.0)))
                     .text_color(theme.colors.foreground.secondary)
                     .child(self.empty_text),
@@ -1556,17 +1558,19 @@ fn section_header_row(
     let label = header.label.clone();
     let collapsed = header.collapsed;
 
-    let mut label_row = div()
-        .h(scaled_px(SECTION_HEADER_HEIGHT_PX))
-        .w_full()
-        .flex()
-        .items_center()
-        .gap(scaled_px(4.0))
-        .px(scaled_px(ROW_PAD_X_PX))
-        .text_size(theme.ui_text(12.0))
-        .text_color(theme.colors.foreground.secondary)
-        .whitespace_nowrap()
-        .overflow_hidden();
+    let mut label_row =
+        div()
+            .h(scaled_px(SECTION_HEADER_HEIGHT_PX)
+                .max(text_line_height(ui_scale, SECONDARY_TEXT_REMS)))
+            .w_full()
+            .flex()
+            .items_center()
+            .gap(scaled_px(4.0))
+            .px(scaled_px(ROW_PAD_X_PX))
+            .text_size(theme.design_text(14.0))
+            .text_color(theme.colors.foreground.secondary)
+            .whitespace_nowrap()
+            .overflow_hidden();
 
     if on_toggle.is_some() {
         // Same disclosure treatment as the branch sidebar's section headers, in
@@ -1655,7 +1659,7 @@ fn picker_item_label<V: 'static>(
             base_color: theme.colors.foreground.primary,
             dim_color: theme.colors.foreground.secondary,
             path_folders_dim: true,
-            text_size: gpui::rems(0.875),
+            text_size: theme.design_text(16.0),
             weight: FontWeight::NORMAL,
         },
         range.clone(),
@@ -1679,7 +1683,7 @@ fn picker_item_label<V: 'static>(
             // The detail line is muted whole; a part there may also join
             // several paths, which have no single last component.
             path_folders_dim: false,
-            text_size: gpui::rems(0.75),
+            text_size: theme.design_text(14.0),
             weight: FontWeight::NORMAL,
         },
         range,
@@ -1813,7 +1817,7 @@ pub fn selected_hint_pill(theme: AppTheme, ui_scale: UiScale, hint: SharedString
             if theme.is_dark { 0.06 } else { 0.035 },
         ))
         .font_family(crate::font_preferences::EDITOR_MONOSPACE_FONT_FAMILY)
-        .text_size(theme.ui_text(12.0))
+        .text_size(theme.design_text(14.0))
         .text_color(theme.colors.foreground.secondary)
         .child(hint)
 }
@@ -1932,3 +1936,6 @@ fn find_ascii_case_insensitive_precomputed(
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(test)]
+mod render_tests;

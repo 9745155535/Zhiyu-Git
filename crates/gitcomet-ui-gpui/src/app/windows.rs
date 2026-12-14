@@ -12,15 +12,55 @@ pub(super) struct GitCometWindowEntry {
     pub(super) diff_fallback_enabled: bool,
     pub(super) workspace_id: Option<session::WorkspaceId>,
     pub(super) repo_paths: std::sync::Arc<[PathBuf]>,
+    pub(super) pending_repo_paths: std::sync::Arc<[PathBuf]>,
+    /// Original directories awaiting private copies, never checkout ownership.
+    pub(super) pending_source_paths: std::sync::Arc<[PathBuf]>,
 }
 
 #[derive(Default)]
 pub(super) struct GitCometWindowRegistry {
     pub(super) windows: FxHashMap<gpui::WindowId, GitCometWindowEntry>,
     pub(super) last_focused_normal_window: Option<gpui::WindowId>,
+    pending_repo_owners: FxHashMap<PathBuf, gpui::WindowId>,
 }
 
 impl gpui::Global for GitCometWindowRegistry {}
+
+/// Pending opens reserve routing too; a second workspace must not adopt their
+/// checkout while the first window is still validating it.
+pub(crate) fn checkout_reserved_by_other_window(
+    cx: &App,
+    workspace_id: session::WorkspaceId,
+    workdir: &Path,
+) -> bool {
+    pending_checkout_owner(cx, workdir)
+        .is_some_and(|entry| entry.workspace_id != Some(workspace_id))
+}
+
+pub(crate) fn checkout_reserved_by_other_window_id(
+    cx: &App,
+    window_id: gpui::WindowId,
+    workdir: &Path,
+) -> bool {
+    pending_checkout_owner(cx, workdir).is_some_and(|entry| entry.handle.window_id() != window_id)
+}
+
+fn pending_checkout_owner<'a>(cx: &'a App, workdir: &Path) -> Option<&'a GitCometWindowEntry> {
+    let registry = cx.try_global::<GitCometWindowRegistry>()?;
+    let valid = |entry: &&GitCometWindowEntry| {
+        entry.view_mode == GitCometViewMode::Normal
+            && entry.view.upgrade().is_some()
+            && entry.pending_repo_paths.iter().any(|path| path == workdir)
+    };
+    // The first reservation wins. A second temporary tab must not invalidate
+    // the first window's successful validation, including an anonymous window.
+    registry
+        .pending_repo_owners
+        .get(workdir)
+        .and_then(|window| registry.windows.get(window))
+        .filter(valid)
+        .or_else(|| registry.windows.values().find(valid))
+}
 
 pub(crate) fn route_document_to_existing_window(
     repository: &Path,
@@ -180,6 +220,14 @@ pub(super) fn run_process_startup_hooks_once(cx: &mut App, startup_window: Optio
     });
 }
 
+/// Pending sources may seed several spaces; only actual checkouts are reserved.
+#[derive(Default)]
+pub(crate) struct WindowRepositoryPaths {
+    pub(crate) opened: Arc<[PathBuf]>,
+    pub(crate) pending_checkouts: Arc<[PathBuf]>,
+    pub(crate) pending_sources: Arc<[PathBuf]>,
+}
+
 pub(crate) fn sync_gitcomet_window_registry<C>(
     cx: &mut C,
     handle: gpui::AnyWindowHandle,
@@ -188,7 +236,7 @@ pub(crate) fn sync_gitcomet_window_registry<C>(
     documents: gpui::WeakEntity<crate::view::documents::DocumentsView>,
     view_mode: GitCometViewMode,
     workspace_id: Option<session::WorkspaceId>,
-    repo_paths: Arc<[PathBuf]>,
+    paths: WindowRepositoryPaths,
 ) where
     C: std::borrow::BorrowMut<App>,
 {
@@ -206,7 +254,9 @@ pub(crate) fn sync_gitcomet_window_registry<C>(
         documents,
         view_mode,
         workspace_id,
-        repo_paths,
+        repo_paths: paths.opened,
+        pending_repo_paths: paths.pending_checkouts,
+        pending_source_paths: paths.pending_sources,
     };
     // Every store tick lands here; skip the lease when nothing moved.
     let unchanged = cx
@@ -216,7 +266,20 @@ pub(crate) fn sync_gitcomet_window_registry<C>(
         .is_some_and(|current| *current == entry);
     if !unchanged {
         cx.update_default_global::<GitCometWindowRegistry, _>(|registry, _cx| {
+            let pending = entry.pending_repo_paths.clone();
             registry.windows.insert(handle.window_id(), entry);
+            registry.pending_repo_owners.retain(|path, owner| {
+                registry
+                    .windows
+                    .get(owner)
+                    .is_some_and(|entry| entry.pending_repo_paths.contains(path))
+            });
+            for path in pending.iter() {
+                registry
+                    .pending_repo_owners
+                    .entry(path.clone())
+                    .or_insert(handle.window_id());
+            }
         });
     }
 }
@@ -257,6 +320,9 @@ pub(super) fn gitcomet_window_entries(cx: &mut App) -> Vec<GitCometWindowEntry> 
         registry
             .windows
             .retain(|window_id, _| live_window_ids.contains(window_id));
+        registry
+            .pending_repo_owners
+            .retain(|_, owner| live_window_ids.contains(owner));
         if registry
             .last_focused_normal_window
             .is_some_and(|window_id| !live_window_ids.contains(&window_id))
@@ -293,6 +359,14 @@ pub(super) fn active_gitcomet_window_entry(cx: &mut App) -> Option<GitCometWindo
 
 pub(super) fn entry_contains_repo_path(entry: &GitCometWindowEntry, path: &Path) -> bool {
     entry.repo_paths.iter().any(|repo_path| repo_path == path)
+}
+
+pub(super) fn entry_handles_repository_request(entry: &GitCometWindowEntry, path: &Path) -> bool {
+    entry_contains_repo_path(entry, path)
+        || entry
+            .pending_source_paths
+            .iter()
+            .any(|source| source == path)
 }
 
 /// Reject a missing destination or a move within the same workspace before
@@ -759,7 +833,7 @@ pub(super) fn find_normal_gitcomet_window_for_repo(
     let last_focused = last_focused_normal_window_id(cx);
     live_normal_windows(cx)
         .into_iter()
-        .filter(|entry| entry_contains_repo_path(entry, path))
+        .filter(|entry| entry_handles_repository_request(entry, path))
         .min_by_key(|entry| {
             let id = Some(entry.handle.window_id());
             (id != active_window_id, id != last_focused)

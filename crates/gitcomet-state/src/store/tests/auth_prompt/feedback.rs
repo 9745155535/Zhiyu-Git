@@ -40,6 +40,7 @@ fn windows_ssh_pull_retry_keeps_auth_attempts_out_of_terminal_failure_feedback()
         let (mut repos, mut state) = setup_open_repo(repo_id, "/tmp/repo");
         let id_alloc = AtomicU64::new(1);
         let command = RepoCommandKind::Pull {
+            checked: None,
             mode: PullMode::Default,
         };
         reduce(
@@ -47,6 +48,7 @@ fn windows_ssh_pull_retry_keeps_auth_attempts_out_of_terminal_failure_feedback()
             &id_alloc,
             &mut state,
             Msg::Pull {
+                checked: None,
                 repo_id,
                 mode: PullMode::Default,
             },
@@ -180,6 +182,7 @@ fn auth_prompt_does_not_clear_an_unrelated_existing_error() {
         Msg::Internal(InternalMsg::RepoCommandFinished {
             repo_id,
             command: RepoCommandKind::Pull {
+                checked: None,
                 mode: PullMode::Default,
             },
             result: Err(windows_ssh_error("git pull --prune")),
@@ -256,7 +259,7 @@ fn auth_recovery_marks_only_its_own_hook_operation() {
                 duration: Duration::from_millis(10),
                 message: Box::new(InternalMsg::RepoCommandFinished {
                     repo_id,
-                    command: RepoCommandKind::Push,
+                    command: RepoCommandKind::Push { checked: None },
                     result: Err(if operation_id == auth_id {
                         windows_ssh_error("git push")
                     } else {
@@ -505,6 +508,7 @@ fn closing_a_repository_discards_its_pending_auth_prompt() {
     let (mut repos, mut state) = setup_open_repo(repo_id, "/tmp/repo");
     let id_alloc = AtomicU64::new(1);
     let pull = RepoCommandKind::Pull {
+        checked: None,
         mode: PullMode::Default,
     };
     reduce(
@@ -534,6 +538,7 @@ fn a_command_that_succeeds_another_way_discards_only_its_own_prompt() {
     let (mut repos, mut state) = setup_open_repo(repo_id, "/tmp/repo");
     let id_alloc = AtomicU64::new(1);
     let pull = RepoCommandKind::Pull {
+        checked: None,
         mode: PullMode::Default,
     };
     reduce(
@@ -577,6 +582,7 @@ fn a_second_auth_failure_does_not_silently_discard_the_pending_prompt() {
     let (mut repos, mut state) = setup_open_repo(repo_id, "/tmp/repo");
     let id_alloc = AtomicU64::new(1);
     let pull = RepoCommandKind::Pull {
+        checked: None,
         mode: PullMode::Default,
     };
     reduce(
@@ -584,6 +590,7 @@ fn a_second_auth_failure_does_not_silently_discard_the_pending_prompt() {
         &id_alloc,
         &mut state,
         Msg::Pull {
+            checked: None,
             repo_id,
             mode: PullMode::Default,
         },
@@ -601,14 +608,22 @@ fn a_second_auth_failure_does_not_silently_discard_the_pending_prompt() {
     let pending = state.auth_prompt.clone().expect("pull prompt");
 
     // Another operation needs credentials while the pull's prompt is open.
-    reduce(&mut repos, &id_alloc, &mut state, Msg::Push { repo_id });
+    reduce(
+        &mut repos,
+        &id_alloc,
+        &mut state,
+        Msg::Push {
+            checked: None,
+            repo_id,
+        },
+    );
     reduce(
         &mut repos,
         &id_alloc,
         &mut state,
         Msg::Internal(InternalMsg::RepoCommandFinished {
             repo_id,
-            command: RepoCommandKind::Push,
+            command: RepoCommandKind::Push { checked: None },
             result: Err(windows_ssh_error("git push")),
         }),
     );

@@ -1140,7 +1140,7 @@ impl MainPaneView {
         }
 
         let Some(repo) = self.active_repo() else {
-            return div().child("No active repo");
+            return div().child(crate::i18n::tr("No active repo"));
         };
         let repo_id = repo.id;
         // Setups can outlive the state they were opened under (a merge or
@@ -1190,7 +1190,7 @@ impl MainPaneView {
                     entries,
                 )
             } else {
-                return div().child("No interactive commit setup");
+                return div().child(crate::i18n::tr("No interactive commit setup"));
             };
         let entry_content: gpui::AnyElement = match &loading_state {
             Loadable::NotLoaded => div()
@@ -1198,14 +1198,14 @@ impl MainPaneView {
                 .py_2()
                 .text_size(theme.ui_text(14.0))
                 .text_color(theme.colors.foreground.secondary)
-                .child("Preparing…")
+                .child(crate::i18n::tr("Preparing…"))
                 .into_any_element(),
             Loadable::Loading => div()
                 .px_2()
                 .py_2()
                 .text_size(theme.ui_text(14.0))
                 .text_color(theme.colors.foreground.secondary)
-                .child("Loading commits…")
+                .child(crate::i18n::tr("Loading commits…"))
                 .into_any_element(),
             Loadable::Error(e) => div()
                 .px_2()
@@ -1303,7 +1303,7 @@ impl MainPaneView {
                 .py_2()
                 .text_size(theme.ui_text(14.0))
                 .text_color(theme.colors.foreground.secondary)
-                .child("Loading commits…")
+                .child(crate::i18n::tr("Loading commits…"))
                 .into_any_element(),
         };
 
@@ -1376,12 +1376,12 @@ impl MainPaneView {
                                         div()
                                             .text_size(theme.ui_text(12.0))
                                             .text_color(theme.colors.foreground.secondary)
-                                            .child("Auto Squash"),
+                                            .child(crate::i18n::tr("Auto Squash")),
                                     )
                                     .child(
                                         components::Button::new(
                                             "irebase_autosquash",
-                                            "Auto Squash",
+                                            crate::i18n::tr("Auto Squash"),
                                         )
                                         .style(components::ButtonStyle::Outlined)
                                         .end_slot(crate::view::icons::svg_icon(
@@ -1418,7 +1418,7 @@ impl MainPaneView {
                             .flex()
                             .gap_1()
                             .when(!entries_empty, |row| row.child(
-                                components::Button::new("irebase_reset", "Reset All")
+                                components::Button::new("irebase_reset", crate::i18n::tr("Reset All"))
                                     .style(components::ButtonStyle::Outlined)
                                     .disabled(!is_modified)
                                     .on_click_handler(theme, ui_scale_percent, cx.listener(
@@ -1436,7 +1436,7 @@ impl MainPaneView {
                                     )),
                             ))
                             .child(
-                                components::Button::new("irebase_cancel", "Cancel")
+                                components::Button::new("irebase_cancel", crate::i18n::tr("Cancel"))
                                     .style(components::ButtonStyle::Outlined)
                                     .on_click_handler(theme, ui_scale_percent, cx.listener(
                                         move |this, _e: &gpui::ClickEvent, _w, cx| {

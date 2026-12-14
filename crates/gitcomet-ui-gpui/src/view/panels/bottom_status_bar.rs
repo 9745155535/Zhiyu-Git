@@ -1,5 +1,6 @@
 use super::bar_items::{self, BarItemOwner, BarItems, ExtensionBarItem, RelocatedBarItems};
 use super::*;
+use crate::i18n::tr;
 use crate::kit::interaction as controls;
 use crate::view::components::{ControlInteractionExt, InteractionState, InteractionStyle};
 use crate::view::gitcomet_view_requests::{RootRequest, RootRequests as _};
@@ -11,10 +12,18 @@ use gitcomet_extension_api::{BarItemLocation, BuiltinBarItem};
 const BOTTOM_STATUS_BAR_HEIGHT_PX: f32 = 26.0;
 /// The bar and its chips are chrome like the title bar, so they take the
 /// density ramp.
-const BOTTOM_STATUS_BAR_COMFORTABLE_HEIGHT_PX: f32 = 34.0;
+const BOTTOM_STATUS_BAR_COMFORTABLE_HEIGHT_PX: f32 = 38.0;
 const BOTTOM_STATUS_BAR_ITEM_HEIGHT_PX: f32 = 18.0;
 const BOTTOM_STATUS_BAR_ITEM_COMFORTABLE_HEIGHT_PX: f32 = 26.0;
 const PANE_TOGGLE_ICON_SIZE_PX: f32 = 16.0;
+
+fn editions_tooltip(name: &str, pro: bool) -> SharedString {
+    if pro {
+        crate::i18n::format!("See {name} Pro", "查看 {name} 专业版").into()
+    } else {
+        crate::i18n::format!("See {name} editions", "查看 {name} 的版本").into()
+    }
+}
 
 /// The bar's height. It is mounted behind a stable cache boundary, which needs
 /// the height before the bar renders; the bar draws itself at the same height.
@@ -22,10 +31,13 @@ pub(in super::super) fn bottom_status_bar_height<C>(cx: &mut C) -> Pixels
 where
     C: std::borrow::BorrowMut<gpui::App>,
 {
-    crate::ui_scale::UiScale::current(cx).row_height(
-        BOTTOM_STATUS_BAR_HEIGHT_PX,
-        BOTTOM_STATUS_BAR_COMFORTABLE_HEIGHT_PX,
-    )
+    {
+        let scale = crate::ui_scale::UiScale::current(cx);
+        scale.px(scale.appearance.ramp(
+            BOTTOM_STATUS_BAR_HEIGHT_PX,
+            BOTTOM_STATUS_BAR_COMFORTABLE_HEIGHT_PX,
+        ))
+    }
 }
 
 fn sidebar_toggle_icon_path(collapsed: bool) -> &'static str {
@@ -493,8 +505,8 @@ impl BarItemOwner for BottomStatusBarView {
                     crate::view::platform_open::open_url_later(url, cx);
                 }),
             )
-            .gitcomet_tooltip(theme, format!("See {name} editions").into())
-            .child("FREE")
+            .gitcomet_tooltip(theme, editions_tooltip(name, false))
+            .child(tr("FREE"))
         });
 
         let pro_link = editions.map(|url| {
@@ -515,8 +527,8 @@ impl BarItemOwner for BottomStatusBarView {
                     crate::view::platform_open::open_url_later(url, cx);
                 }),
             )
-            .gitcomet_tooltip(theme, format!("See {name} Pro").into())
-            .child("Get Pro!")
+            .gitcomet_tooltip(theme, editions_tooltip(name, true))
+            .child(tr("Get Pro!"))
         });
 
         // GPUI paints an SVG as a mask tinted by the text color, so the mark's

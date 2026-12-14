@@ -1,4 +1,6 @@
 use super::*;
+use crate::i18n::tr;
+use crate::view::components::app_empty_state;
 
 fn file_diff_ready_shows_processing(
     has_file: bool,
@@ -238,15 +240,18 @@ impl DiffRenderer {
             }
             any = true;
             buttons = buttons.child(
-                components::Button::new("large_file_card_annex_whereis", "Where is it?")
-                    .style(components::ButtonStyle::Outlined)
-                    .disabled(annex_missing_tool)
-                    .on_click(theme, cx, move |this, _e, _w, _cx| {
-                        this.store.dispatch(Msg::LoadAnnexWhereis {
-                            repo_id,
-                            keys: annex_keys.clone(),
-                        });
-                    }),
+                components::Button::new(
+                    "large_file_card_annex_whereis",
+                    crate::i18n::tr("Where is it?"),
+                )
+                .style(components::ButtonStyle::Outlined)
+                .disabled(annex_missing_tool)
+                .on_click(theme, cx, move |this, _e, _w, _cx| {
+                    this.store.dispatch(Msg::LoadAnnexWhereis {
+                        repo_id,
+                        keys: annex_keys.clone(),
+                    });
+                }),
             );
         }
         if !any {
@@ -260,7 +265,7 @@ impl DiffRenderer {
                 .flex_col()
                 .text_size(theme.ui_text(12.0))
                 .text_color(theme.colors.foreground.secondary)
-                .child("Copies git-annex knows about:");
+                .child(crate::i18n::tr("Copies git-annex knows about:"));
             for line in whereis_lines {
                 list = list.child(div().pl_2().child(line));
             }
@@ -312,8 +317,7 @@ impl DiffRenderer {
 
             let diff_file_state = match self.rendered_file_image_diff_loadable() {
                 None => {
-                    return components::empty_state(theme, "Diff", "No repository.")
-                        .into_any_element();
+                    return app_empty_state(theme, "Diff", "No repository.").into_any_element();
                 }
                 Some(Loadable::NotLoaded) => DiffFileImageState::NotLoaded,
                 Some(Loadable::Loading) => DiffFileImageState::Loading,
@@ -326,10 +330,10 @@ impl DiffRenderer {
             self.ensure_file_image_diff_cache(cx);
             match diff_file_state {
                 DiffFileImageState::NotLoaded => {
-                    components::empty_state(theme, "Diff", "Select a file.").into_any_element()
+                    app_empty_state(theme, "Diff", "Select a file.").into_any_element()
                 }
                 DiffFileImageState::Loading => {
-                    components::empty_state(theme, "Diff", "Loading").into_any_element()
+                    app_empty_state(theme, "Diff", "Loading").into_any_element()
                 }
                 DiffFileImageState::Error(e) => {
                     self.diff_raw_input.update(cx, |input, cx| {
@@ -351,17 +355,15 @@ impl DiffRenderer {
                 }
                 DiffFileImageState::Ready { has_file } => {
                     if !has_file {
-                        components::empty_state(theme, "Diff", "No image contents available.")
+                        app_empty_state(theme, "Diff", "No image contents available.")
                             .into_any_element()
                     } else if image_diff_ready_shows_processing(
                         has_file,
                         self.is_file_image_diff_view_active(),
                     ) {
-                        components::empty_state(theme, "Diff", "Processing image...")
-                            .into_any_element()
+                        app_empty_state(theme, "Diff", "Processing image...").into_any_element()
                     } else if self.file_image_diff_cache_failed {
-                        components::empty_state(theme, "Diff", "Preview unavailable.")
-                            .into_any_element()
+                        app_empty_state(theme, "Diff", "Preview unavailable.").into_any_element()
                     } else {
                         use crate::view::image_preview::Input;
                         let old_render = self.file_image_diff_cache_old.clone();
@@ -427,7 +429,7 @@ impl DiffRenderer {
                                         div()
                                             .text_size(theme.ui_text(14.0))
                                             .text_color(theme.colors.foreground.secondary)
-                                            .child("Processing image...")
+                                            .child(tr("Processing image..."))
                                             .into_any_element()
                                     })
                                     .with_fallback(move || {
@@ -435,7 +437,7 @@ impl DiffRenderer {
                                             .debug_selector(|| "image_preview_unavailable".into())
                                             .text_size(theme.ui_text(14.0))
                                             .text_color(theme.colors.foreground.secondary)
-                                            .child("Preview unavailable.")
+                                            .child(tr("Preview unavailable."))
                                             .into_any_element()
                                     })
                                     .into_any_element()
@@ -451,7 +453,7 @@ impl DiffRenderer {
                                 div()
                                     .text_size(theme.ui_text(14.0))
                                     .text_color(theme.colors.foreground.secondary)
-                                    .child("No image")
+                                    .child(crate::i18n::tr("No image"))
                                     .into_any_element()
                             }
                         };
@@ -482,8 +484,7 @@ impl DiffRenderer {
 
             let diff_file_state = match self.rendered_file_diff_loadable() {
                 None => {
-                    return components::empty_state(theme, "Diff", "No repository.")
-                        .into_any_element();
+                    return app_empty_state(theme, "Diff", "No repository.").into_any_element();
                 }
                 Some(Loadable::NotLoaded) => DiffFileState::NotLoaded,
                 Some(Loadable::Loading) => DiffFileState::Loading,
@@ -499,7 +500,7 @@ impl DiffRenderer {
 
             match diff_file_state {
                 DiffFileState::NotLoaded => {
-                    components::empty_state(theme, "Diff", "Select a file.").into_any_element()
+                    app_empty_state(theme, "Diff", "Select a file.").into_any_element()
                 }
                 DiffFileState::Loading => {
                     let label = if wants_markdown_preview || wants_diagram_preview {
@@ -507,11 +508,11 @@ impl DiffRenderer {
                     } else {
                         "Diff"
                     };
-                    components::empty_state(theme, label, "Loading").into_any_element()
+                    app_empty_state(theme, label, "Loading").into_any_element()
                 }
                 DiffFileState::Error(e) => {
                     if wants_markdown_preview || wants_diagram_preview {
-                        components::empty_state(theme, "Preview", e).into_any_element()
+                        components::empty_state(theme, tr("Preview"), e).into_any_element()
                     } else {
                         self.diff_raw_input.update(cx, |input, cx| {
                             input.set_text(e, cx);
@@ -535,23 +536,25 @@ impl DiffRenderer {
                     if has_file {
                         self.render_diagram_file(theme, ui_scale_percent)
                     } else {
-                        components::empty_state(theme, "Preview", "No file contents available.")
+                        app_empty_state(theme, "Preview", "No file contents available.")
                             .into_any_element()
                     }
                 }
                 DiffFileState::Ready { has_file } if wants_markdown_preview => {
                     if !has_file {
-                        components::empty_state(theme, "Preview", "No file contents available.")
+                        app_empty_state(theme, "Preview", "No file contents available.")
                             .into_any_element()
                     } else {
                         self.ensure_file_markdown_preview_cache(cx);
                         match &self.diff_markdown.preview {
-                            Loadable::NotLoaded | Loadable::Loading => {
-                                components::empty_state(theme, "Preview", "Processing preview...")
-                                    .into_any_element()
-                            }
+                            Loadable::NotLoaded | Loadable::Loading => components::empty_state(
+                                theme,
+                                tr("Preview"),
+                                crate::i18n::tr("Processing preview..."),
+                            )
+                            .into_any_element(),
                             Loadable::Error(e) => {
-                                components::empty_state(theme, "Preview", e.clone())
+                                components::empty_state(theme, tr("Preview"), e.clone())
                                     .into_any_element()
                             }
                             Loadable::Ready(preview) => {
@@ -567,7 +570,7 @@ impl DiffRenderer {
                         DiffContentMode::Collapsed => self.is_collapsed_diff_projection_active(),
                     };
                     if !has_file {
-                        components::empty_state(theme, "Diff", "No file contents available.")
+                        app_empty_state(theme, "Diff", "No file contents available.")
                             .into_any_element()
                     } else if let Some(
                         crate::view::panes::diff::diff_cache::FileDiffCacheError::NotText {
@@ -578,7 +581,7 @@ impl DiffRenderer {
                     {
                         components::empty_state(
                             theme,
-                            "Binary file",
+                            tr("Binary file"),
                             crate::view::diff_utils::binary_diff_placeholder_message(
                                 old_bytes, new_bytes,
                             ),
@@ -607,8 +610,7 @@ impl DiffRenderer {
                         self.file_diff_cache_inflight.is_some(),
                         self.file_diff_cache_content_signature.is_some(),
                     ) {
-                        components::empty_state(theme, "Diff", "Processing file...")
-                            .into_any_element()
+                        app_empty_state(theme, "Diff", "Processing file...").into_any_element()
                     } else {
                         self.render_text_diff(theme, window, cx)
                     }
@@ -668,7 +670,7 @@ impl DiffRenderer {
             return empty_diff_text_document(
                 cx.entity(),
                 DiffTextRegion::Inline,
-                components::empty_state(theme, "Preview", preview.empty_notice())
+                components::empty_state(theme, tr("Preview"), tr(preview.empty_notice()))
                     .into_any_element(),
             );
         }
@@ -789,7 +791,7 @@ impl DiffRenderer {
                                     .flex_grow(split_ratio)
                                     .min_w(px(0.0))
                                     .px_2()
-                                    .child("A (before)"),
+                                    .child(crate::i18n::tr("A (before)")),
                             )
                             .child(split_handle(
                                 self,
@@ -803,7 +805,7 @@ impl DiffRenderer {
                                     .flex_grow(1.0 - split_ratio)
                                     .min_w(px(0.0))
                                     .px_2()
-                                    .child("B (after)"),
+                                    .child(crate::i18n::tr("B (after)")),
                             ),
                     ),
                 )

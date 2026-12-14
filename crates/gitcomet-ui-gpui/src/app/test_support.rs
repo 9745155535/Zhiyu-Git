@@ -3,7 +3,7 @@ use super::bindings::{
     install_global_diff_navigation_actions,
 };
 use super::launch::GitCometBackendGlobal;
-use super::windows::{entry_contains_repo_path, gitcomet_window_entries};
+use super::windows::{entry_handles_repository_request, gitcomet_window_entries};
 use gitcomet_core::services::GitBackend;
 use gpui::App;
 use std::{path::Path, sync::Arc};
@@ -33,7 +33,7 @@ pub(crate) fn install_app_shortcuts_for_test(app: &mut App, backend: Arc<dyn Git
 pub(crate) fn windows_owning_repo_for_test(cx: &mut App, path: &Path) -> Vec<gpui::WindowId> {
     gitcomet_window_entries(cx)
         .into_iter()
-        .filter(|entry| entry_contains_repo_path(entry, path))
+        .filter(|entry| entry_handles_repository_request(entry, path))
         .map(|entry| entry.handle.window_id())
         .collect()
 }

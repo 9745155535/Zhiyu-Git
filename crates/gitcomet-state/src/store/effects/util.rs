@@ -158,6 +158,15 @@ impl GitOperationTask {
         self.context.cancellation()
     }
 
+    pub(super) fn id(&self) -> gitcomet_core::git_operation::GitOperationId {
+        self.context.id()
+    }
+
+    pub(super) fn command_started(&self) {
+        self.context
+            .emit(gitcomet_core::git_operation::GitOperationEvent::CommandStarted);
+    }
+
     pub(super) fn outcome<T>(result: &Result<T, Error>) -> GitOperationOuterOutcome {
         outer_outcome(result)
     }

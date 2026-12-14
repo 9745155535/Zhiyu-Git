@@ -62,6 +62,7 @@ pub struct TruncatedText {
     text_color: Option<Rgba>,
     leaf_color: Option<Rgba>,
     text_size: AbsoluteLength,
+    line_height: Option<gpui::DefiniteLength>,
     font_weight: Option<FontWeight>,
     font_family: Option<SharedString>,
     flex: TruncatedTextFlex,
@@ -83,6 +84,7 @@ impl TruncatedText {
             text_color: None,
             leaf_color: None,
             text_size: text_size.into(),
+            line_height: None,
             font_weight: None,
             font_family: None,
             flex: TruncatedTextFlex::default(),
@@ -95,6 +97,12 @@ impl TruncatedText {
 
     pub fn id(mut self, id: impl Into<ElementId>) -> Self {
         self.id = Some(id.into());
+        self
+    }
+
+    /// Deferred measurement needs the requested line box as well as its font.
+    pub fn line_height(mut self, height: impl Into<gpui::DefiniteLength>) -> Self {
+        self.line_height = Some(height.into());
         self
     }
 
@@ -209,6 +217,7 @@ impl TruncatedText {
             path_alignment_group: self.path_alignment_group,
             text_color: self.text_color,
             text_size: self.text_size,
+            line_height: self.line_height,
             font_weight: self.font_weight,
             font_family: self.font_family,
         };
@@ -284,6 +293,7 @@ struct TruncatedTextElement {
     path_alignment_group: Option<PathTruncationAlignmentGroup>,
     text_color: Option<Rgba>,
     text_size: AbsoluteLength,
+    line_height: Option<gpui::DefiniteLength>,
     font_weight: Option<FontWeight>,
     font_family: Option<SharedString>,
 }
@@ -352,6 +362,7 @@ impl Element for TruncatedTextElement {
         let path_alignment_group = self.path_alignment_group.clone();
         let text_color = self.text_color;
         let text_size = self.text_size;
+        let line_height = self.line_height;
         let font_weight = self.font_weight;
         let font_family = self.font_family.clone();
 
@@ -370,6 +381,9 @@ impl Element for TruncatedTextElement {
                     base_style.color = text_color.into_color();
                 }
                 base_style.font_size = text_size;
+                if let Some(line_height) = line_height {
+                    base_style.line_height = line_height;
+                }
                 if let Some(font_weight) = font_weight {
                     base_style.font_weight = font_weight;
                 }

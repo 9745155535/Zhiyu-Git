@@ -69,16 +69,16 @@ impl SidebarPaneView {
             tabs.push((
                 SidebarTabTarget::Branches,
                 "sidebar_tab_branches".into(),
-                "Branches".into(),
+                crate::i18n::tr("Branches").into(),
                 Some("icons/git_branch.svg".into()),
-                "Branches".into(),
+                crate::i18n::tr("Branches").into(),
             ));
             tabs.push((
                 SidebarTabTarget::Files,
                 "sidebar_tab_files".into(),
-                "Files".into(),
+                crate::i18n::tr("Files").into(),
                 Some("icons/folder.svg".into()),
-                "Files".into(),
+                crate::i18n::tr("Files").into(),
             ));
         }
         if let Some(pane) = self.visible_file_history(cx) {

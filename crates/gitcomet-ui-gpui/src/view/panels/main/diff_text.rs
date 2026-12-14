@@ -4,6 +4,7 @@ use super::{
     ResizeDividerDrag, components, diff_split_drag_params, empty_diff_text_document,
     next_diff_split_drag_ratio,
 };
+use crate::i18n::tr;
 use crate::view::panes::diff::ZeroRowNotice;
 use crate::view::panes::diff::helpers::state::DiffHorizontalScrollColumn;
 use gpui::{
@@ -11,6 +12,26 @@ use gpui::{
 };
 
 impl DiffRenderer {
+    pub(super) fn show_full_text_button(
+        theme: AppTheme,
+        cx: &mut gpui::Context<Self>,
+    ) -> AnyElement {
+        components::Button::new("difftastic_show_full", tr("Show full text"))
+            .on_click(theme, cx, |this, _, _, cx| {
+                this.set_diff_content_mode(DiffContentMode::Full, cx)
+            })
+            .into_any_element()
+    }
+
+    pub(super) fn show_line_changes_button(
+        theme: AppTheme,
+        cx: &mut gpui::Context<Self>,
+    ) -> AnyElement {
+        components::Button::new("difftastic_show_line_changes", tr("Show line changes"))
+            .on_click(theme, cx, |this, _, _, cx| this.show_line_changes(cx))
+            .into_any_element()
+    }
+
     pub(super) fn render_selected_patch_diff(
         &mut self,
         theme: AppTheme,
@@ -18,22 +39,25 @@ impl DiffRenderer {
         cx: &mut gpui::Context<Self>,
     ) -> AnyElement {
         match self.rendered_patch_diff_loadable().cloned() {
-            None => components::empty_state(theme, "Diff", "No repository.").into_any_element(),
+            None => {
+                components::empty_state(theme, tr("Diff"), tr("No repository.")).into_any_element()
+            }
             Some(Loadable::NotLoaded) => {
-                components::empty_state(theme, "Diff", "Select a file.").into_any_element()
+                components::empty_state(theme, tr("Diff"), tr("Select a file.")).into_any_element()
             }
             Some(Loadable::Loading) => {
-                components::empty_state(theme, "Diff", "Loading").into_any_element()
+                components::empty_state(theme, tr("Diff"), tr("Loading")).into_any_element()
             }
             Some(Loadable::Error(error)) => {
-                components::empty_state(theme, "Diff", error).into_any_element()
+                components::empty_state(theme, tr("Diff"), error).into_any_element()
             }
             Some(Loadable::Ready(_)) => {
                 self.ensure_rendered_patch_diff_cache(cx);
                 if self.rendered_patch_diff_cache_is_current() {
                     self.render_text_diff(theme, window, cx)
                 } else {
-                    components::empty_state(theme, "Diff", "Processing patch…").into_any_element()
+                    components::empty_state(theme, tr("Diff"), tr("Processing patch…"))
+                        .into_any_element()
                 }
             }
         }
@@ -53,7 +77,7 @@ impl DiffRenderer {
         self.maybe_advance_after_stage();
 
         if let Some(notice) = self.zero_row_notice() {
-            let state = components::empty_state(theme, notice.title(), notice.message())
+            let state = components::empty_state(theme, tr(notice.title()), notice.message())
                 .text_center()
                 .debug_selector(|| notice.debug_selector().to_string());
             match notice {
@@ -65,23 +89,8 @@ impl DiffRenderer {
                             .flex_wrap()
                             .justify_center()
                             .gap_2()
-                            .child(
-                                components::Button::new("difftastic_show_full", "Show full text")
-                                    .on_click(theme, cx, |this, _, _, cx| {
-                                        this.set_diff_content_mode(DiffContentMode::Full, cx)
-                                    }),
-                            )
-                            .child(
-                                components::Button::new(
-                                    "difftastic_show_line_changes",
-                                    "Show line changes",
-                                )
-                                .on_click(
-                                    theme,
-                                    cx,
-                                    |this, _, _, cx| this.show_line_changes(cx),
-                                ),
-                            ),
+                            .child(Self::show_full_text_button(theme, cx))
+                            .child(Self::show_line_changes_button(theme, cx)),
                     )
                     .into_any_element(),
                 ZeroRowNotice::NoChanges
@@ -93,7 +102,7 @@ impl DiffRenderer {
                 ),
             }
         } else if self.diff_visible_len() == 0 {
-            components::empty_state(theme, "Diff", "Nothing to render.").into_any_element()
+            components::empty_state(theme, tr("Diff"), tr("Nothing to render.")).into_any_element()
         } else {
             let markers = self.diff_scrollbar_markers_cache.clone();
             match self.diff_view {

@@ -606,6 +606,9 @@ fn yaml_commit_file_diff_keeps_consistent_highlighting_for_added_paths_and_keys(
     });
 
     let repo_id = gitcomet_state::model::RepoId(81);
+    // The assertions inspect paint caches through line 36, including the
+    // repeated top-level key at the bottom of the fixture.
+    cx.simulate_resize(gpui::size(px(1400.0), px(1400.0)));
     let workdir = std::env::temp_dir().join(format!(
         "gitcomet_ui_test_{}_yaml_commit_file_diff",
         std::process::id()

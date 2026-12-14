@@ -216,6 +216,20 @@ impl DiskVersion {
     }
 }
 
+/// Native directory identity without recursively reading project contents.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct DirectoryIdentity((u64, u64));
+
+impl DirectoryIdentity {
+    pub fn read(path: &Path) -> io::Result<Self> {
+        let metadata = fs::symlink_metadata(path)?;
+        if !metadata.is_dir() || metadata.file_type().is_symlink() {
+            return Err(invalid("The directory was replaced or is unavailable"));
+        }
+        entry_identity(path).map(Self)
+    }
+}
+
 pub(super) fn entry_identity(path: &Path) -> io::Result<(u64, u64)> {
     #[cfg(unix)]
     {

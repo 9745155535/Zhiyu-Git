@@ -29,6 +29,20 @@ fn sidebar_stash_row_click_reveals_the_stash_commit(cx: &mut gpui::TestAppContex
     });
     cx.simulate_resize(gpui::size(px(1100.0), px(1100.0)));
     test_support::redraw(cx);
+    cx.update(|_, app| {
+        test_support::dismiss_error_toasts(&view, app);
+        view.read(app).sidebar_pane.clone().update(app, |pane, cx| {
+            let ix = pane
+                .branch_sidebar_presentation_cached()
+                .unwrap()
+                .rows
+                .iter()
+                .position(|row| matches!(row, BranchSidebarRow::StashItem { .. }))
+                .unwrap();
+            pane.navigate_sidebar_row(ix, cx);
+        });
+    });
+    test_support::redraw(cx);
     let center = cx
         .debug_bounds("stash_sidebar_row_0")
         .expect("the stash row is painted")

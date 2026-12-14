@@ -547,7 +547,15 @@ fn rows_show_summary_monospace_sha_author_and_date(cx: &mut gpui::TestAppContext
                 .debug_secondary_text()
                 .contains("00000000  •  Alice  •  ")
         );
-        assert!(first.items[0].debug_secondary_text().ends_with("ago"));
+        assert!(
+            first.items[0]
+                .debug_secondary_text()
+                .ends_with(if crate::i18n::is_chinese() {
+                    "前"
+                } else {
+                    "ago"
+                })
+        );
         pane.set_relative_dates(false, cx);
         pane.set_date_settings(DateTimeFormat::YmdHm, Timezone::Utc, false, cx);
         assert!(

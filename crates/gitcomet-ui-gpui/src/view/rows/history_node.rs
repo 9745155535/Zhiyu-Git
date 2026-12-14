@@ -6,6 +6,24 @@ const AUTHOR_DIAMETER_PX: f32 = 20.0;
 const AUTHOR_DOT_DIAMETER_PX: f32 = 7.0;
 const RING_PX: f32 = 1.5;
 
+/// Keep the graph quiet when its adjacent column already names the author.
+/// Hidden-author layouts retain the original disc/reveal behavior.
+pub(super) fn author_initials_reveal(
+    show_author: bool,
+    repeated_author: bool,
+    has_labels: bool,
+    connects_from_top: bool,
+    selection: f32,
+) -> f32 {
+    if show_author {
+        0.0
+    } else if repeated_author && !has_labels && !connects_from_top {
+        selection
+    } else {
+        1.0
+    }
+}
+
 /// The node ring rounds half up (2px at 1x); chip borders keep gpui's
 /// half-toward-zero like every other 1px border.
 pub(super) fn ring_width(scale: ui_scale::UiScale, scale_factor: f32) -> Pixels {

@@ -1,5 +1,60 @@
 use super::*;
+use std::path::PathBuf;
 use std::time::Duration;
+
+pub(crate) fn workspace_manager_is_open(view: &GitCometView) -> bool {
+    view.repositories.manager.open && view.repositories.manager.view.is_some()
+}
+
+pub(crate) fn configure_workspace_storage_for_test(
+    view: &mut GitCometView,
+    root: PathBuf,
+    window: &mut Window,
+    cx: &mut gpui::Context<GitCometView>,
+) {
+    view.open_workspace_manager(window, cx);
+    view.repositories
+        .manager
+        .view
+        .as_ref()
+        .unwrap()
+        .update(cx, |manager, _| manager.set_managed_root_for_test(root));
+    view.repositories.manager.open = false;
+}
+
+pub(crate) fn entry_warnings_for_test(view: &GitCometView, cx: &App) -> Vec<String> {
+    view.toast_host
+        .read(cx)
+        .toasts_for_tests(cx)
+        .into_iter()
+        .filter(|(kind, _)| *kind != components::ToastKind::Success)
+        .map(|(_, text)| text)
+        .collect()
+}
+
+pub(crate) fn bind_prepared_repositories_for_test(
+    view: &mut GitCometView,
+    paths: Vec<PathBuf>,
+    cx: &mut gpui::Context<GitCometView>,
+) {
+    if view.workspace_id.is_some()
+        || !crate::workspaces::native_workspaces_enabled(cx)
+        || crate::workspaces::workspaces(cx)
+            .iter()
+            .any(|space| paths.iter().any(|path| space.repositories.contains(path)))
+    {
+        return;
+    }
+    let mut workspace = session::Workspace::new(paths.clone());
+    workspace.enable_project_catalog();
+    for project in workspace.projects.as_mut().unwrap() {
+        project.independent = true;
+    }
+    let id = workspace.id;
+    assert!(crate::workspaces::register_native_workspace(cx, workspace));
+    view.set_workspace_id(Some(id), cx);
+    view.persisted_workspace_repo_paths = paths;
+}
 
 /// Hides `remotes` from the history graph, as the repository's shared
 /// preferences would after the menu toggle.
@@ -96,6 +151,17 @@ pub(crate) fn push_test_state(
 
 pub(crate) fn sync_store_snapshot(view: &GitCometView, cx: &mut impl gpui::AppContext) {
     push_test_state(view, view.store.snapshot(), cx);
+}
+
+/// Drive real store notifications through the same publication batching as the
+/// live poller. Advance the test clock and draw frames to deliver queued updates.
+pub(crate) fn pump_store_events(
+    view: &GitCometView,
+    window: &mut Window,
+    cx: &mut impl gpui::AppContext,
+) {
+    view._poller
+        .drive_events_for_test(&view.store, &view.ui_model, window, cx);
 }
 
 pub(crate) fn startup_repository_state_for_test(

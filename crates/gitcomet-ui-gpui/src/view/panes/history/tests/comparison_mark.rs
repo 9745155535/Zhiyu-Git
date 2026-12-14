@@ -214,17 +214,46 @@ fn marking_a_commit_repaints_the_history() {
 fn a_narrow_message_cell_shows_the_chip_as_its_icon(cx: &mut gpui::TestAppContext) {
     let chip = |cx: &mut gpui::TestAppContext, width| {
         let mut cx = cx.clone();
-        let (view, cx) = mount(&mut cx, Some(mark("c00", "main")), Some(px(width)));
+        let (view, cx) = mount(&mut cx, Some(mark("c00", "main")), Some(px(1800.0)));
+        cx.update(|_, app| {
+            view.update(app, |root, cx| {
+                root.set_history_branch_names(HistoryBranchNamesMode::Inline, cx)
+            })
+        });
+        let history = cx.update(|_, app| view.read(app).main_pane.read(app).history_view.clone());
+        cx.update(|_, app| {
+            history.update(app, |history, cx| {
+                history.set_history_column_preferences(true, false, false, false, cx)
+            })
+        });
+        crate::view::test_support::redraw(cx);
+        let message = cx.debug_bounds("history_message_header_cell").unwrap();
+        cx.update(|_, app| {
+            history.update(app, |history, cx| {
+                history.history_col_graph += message.size.width - px(width);
+                cx.notify();
+            })
+        });
+        crate::view::test_support::redraw(cx);
+        assert!(
+            (cx.debug_bounds("history_message_header_cell")
+                .unwrap()
+                .size
+                .width
+                - px(width))
+            .abs()
+                <= px(1.0)
+        );
         find_chip(cx, &view)
             .map(|(on_chip, tooltip)| (*on_chip.last().unwrap() - on_chip[0], tooltip.is_some()))
     };
-    let (labelled, _) = chip(cx, 1400.0).expect("a wide cell shows the labelled chip");
-    let (icon, tooltip) = chip(cx, 1100.0).expect("a narrow cell keeps the icon");
+    let (labelled, _) = chip(cx, 360.0).expect("a wide cell shows the labelled chip");
+    let (icon, tooltip) = chip(cx, 110.0).expect("a narrow cell keeps the icon");
     assert!(labelled > px(60.0), "labelled chip spans {labelled:?}");
     assert!(icon < px(30.0), "icon-only chip spans {icon:?}");
     assert!(tooltip);
     // A ~45px cell: the icon fits half of it only without the gap after it.
-    assert_eq!(chip(cx, 1015.0), None);
+    assert_eq!(chip(cx, 45.0), None);
     // The message column is still there, about 30px wide.
-    assert_eq!(chip(cx, 1000.0), None);
+    assert_eq!(chip(cx, 30.0), None);
 }

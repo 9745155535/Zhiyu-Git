@@ -50,7 +50,7 @@ pub(super) fn panel(
                 theme,
                 cx,
             ),
-            components::Button::new("force_remove_worktree_go", "Delete anyway")
+            components::Button::new("force_remove_worktree_go", crate::i18n::tr("Delete anyway"))
                 .style(components::ButtonStyle::Danger)
                 .on_click(theme, cx, move |this, _e, _w, cx| {
                     this.store.dispatch(Msg::ForceRemoveWorktree {

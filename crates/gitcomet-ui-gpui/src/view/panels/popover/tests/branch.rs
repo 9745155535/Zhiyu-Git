@@ -2234,7 +2234,8 @@ mod checkout_picker {
         );
         // The fixture has metadata for `main` but not for `feat/badges`.
         assert_eq!(
-            without_metadata, "No commits found",
+            without_metadata,
+            crate::i18n::tr("No commits found"),
             "a branch with no metadata still gets a detail line"
         );
 
@@ -2471,9 +2472,10 @@ mod checkout_picker {
         redraw(cx);
 
         let geometry = cx.update(|_window, app| {
+            let scale = crate::ui_scale::UiScale::current(app);
             let host = view.read(app).popover_host.read(app);
             let rows = branch_picker::cached(host, "");
-            components::PickerPromptGeometry::new(&rows.items, &rows.layout, 100u32)
+            components::PickerPromptGeometry::new(&rows.items, &rows.layout, scale)
         });
 
         let first = cx

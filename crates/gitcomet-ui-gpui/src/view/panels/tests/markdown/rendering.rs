@@ -1642,17 +1642,31 @@ fn source_mode_word_wrap_columns_are_measured_in_the_editor_font(cx: &mut gpui::
 
         // And the projection has to have used that count, not merely reported it.
         let pane = diff_renderer.read(app);
-        let rows = (0..pane.worktree_preview_visible_len().unwrap_or(0))
+        let slices: Vec<_> = (0..pane.worktree_preview_visible_len().unwrap_or(0))
             .filter(|ix| pane.diff_source_visible_ix_for_visible_ix(*ix) == Some(0))
-            .count();
-        let expected = long.trim_end().len().div_ceil(columns);
-        assert_eq!(
-            rows,
-            expected,
-            "the long line should occupy ceil(len / columns) rows; \
-             columns={columns} len={}",
-            long.trim_end().len()
-        );
+            .map(|ix| {
+                pane.diff_text_line_for_region(ix, DiffTextRegion::Inline)
+                    .to_string()
+            })
+            .collect();
+        assert!(slices.len() > 1, "the source line must wrap");
+        assert_eq!(slices.concat().trim_end(), long.trim_end());
+        for (ix, text) in slices.iter().enumerate() {
+            assert!(text.len() <= columns, "row {ix} exceeds {columns} columns");
+            if let Some(next) = slices.get(ix + 1) {
+                let next_word = next.len() - next.trim_start().len()
+                    + next
+                        .trim_start()
+                        .split_whitespace()
+                        .next()
+                        .unwrap_or("")
+                        .len();
+                assert!(
+                    text.len() + next_word > columns,
+                    "row {ix} wrapped before the next word filled its {columns}-column budget"
+                );
+            }
+        }
     });
 
     fixture.cleanup();

@@ -1118,7 +1118,7 @@ fn remote_menu_disables_open_in_web_browser_without_a_web_page(cx: &mut gpui::Te
         );
         assert_eq!(
             model.entry_tooltips.get(&ix).map(|tip| tip.as_ref()),
-            Some(reason)
+            Some(crate::i18n::git_menus::text(reason))
         );
     }
 }

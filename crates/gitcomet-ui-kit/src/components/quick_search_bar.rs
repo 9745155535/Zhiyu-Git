@@ -196,7 +196,7 @@ fn widths(ui_scale: UiScale) -> Widths {
     Widths {
         icon_button: control_height(ui_scale),
         option_button: ui_scale.row_height(24.0, 32.0),
-        row: ui_scale.row_height(26.0, 32.0),
+        row: ui_scale.row_height(30.0, 34.0),
     }
 }
 
@@ -454,7 +454,7 @@ impl<V: 'static> QuickSearchBar<V> {
                     .overflow_hidden()
                     .whitespace_nowrap()
                     .text_ellipsis()
-                    .text_size(theme.ui_text(12.0))
+                    .text_size(theme.design_text(14.0))
                     .text_color(status_color(status, theme))
                     .debug_selector({
                         let prefix = prefix.clone();
@@ -656,7 +656,7 @@ impl<V: 'static> QuickSearchBar<V> {
                     .justify_end()
                     .overflow_hidden()
                     .whitespace_nowrap()
-                    .text_size(theme.ui_text(12.0))
+                    .text_size(theme.design_text(14.0))
                     .text_color(label_color)
                     .debug_selector(selector("match_label"))
                     .child(status.label()),

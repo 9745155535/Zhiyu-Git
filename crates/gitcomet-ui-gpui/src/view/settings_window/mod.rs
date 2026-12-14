@@ -1,5 +1,6 @@
 use super::*;
 use crate::appearance::{Appearance, FontRole, UiDensity};
+use crate::i18n::tr;
 use crate::preference_writer::PreferenceWriter;
 use crate::ui_scale;
 use crate::view::preference_change::PreferenceChange;
@@ -21,18 +22,18 @@ use std::sync::{Arc, OnceLock};
 
 const SETTINGS_WINDOW_MIN_WIDTH_PX: f32 = 620.0;
 const SETTINGS_WINDOW_MIN_HEIGHT_PX: f32 = 460.0;
-const SETTINGS_WINDOW_DEFAULT_WIDTH_PX: f32 = 880.0;
-const SETTINGS_WINDOW_DEFAULT_HEIGHT_PX: f32 = 720.0;
-const SETTINGS_DROPDOWN_LIST_MAX_HEIGHT_PX: f32 = 224.0;
-const SETTINGS_DROPDOWN_COMPACT_ROW_HEIGHT_PX: f32 = 28.0;
+const SETTINGS_WINDOW_DEFAULT_WIDTH_PX: f32 = 1120.0;
+const SETTINGS_WINDOW_DEFAULT_HEIGHT_PX: f32 = 820.0;
+const SETTINGS_DROPDOWN_LIST_MAX_HEIGHT_PX: f32 = 280.0;
+const SETTINGS_DROPDOWN_COMPACT_ROW_HEIGHT_PX: f32 = 44.0;
 const SETTINGS_DROPDOWN_COMPACT_LIST_EXTRA_HEIGHT_PX: f32 = 20.0;
-const SETTINGS_DROPDOWN_DETAIL_ROW_HEIGHT_PX: f32 = 42.0;
+const SETTINGS_DROPDOWN_DETAIL_ROW_HEIGHT_PX: f32 = 64.0;
 const SETTINGS_DROPDOWN_DETAIL_LIST_EXTRA_HEIGHT_PX: f32 = 24.0;
-const SETTINGS_DROPDOWN_DENSE_DETAIL_ROW_HEIGHT_PX: f32 = 28.0;
+const SETTINGS_DROPDOWN_DENSE_DETAIL_ROW_HEIGHT_PX: f32 = 44.0;
 const AUTO_FETCH_INTERVAL_INPUT_WIDTH_PX: f32 = 80.0;
 
 fn settings_window_title() -> String {
-    format!("Settings: {}", crate::view::product_name())
+    format!("{}: {}", tr("Settings"), crate::view::product_name())
 }
 
 fn repository_url() -> Option<&'static str> {
@@ -91,7 +92,7 @@ fn custom_external_editor_path_prompt_options(
         files: true,
         directories: true,
         multiple: false,
-        prompt: Some("Select external code editor".into()),
+        prompt: Some(crate::i18n::tr("Select external code editor").into()),
         directory,
     }
 }
@@ -301,10 +302,10 @@ fn remote_url_policy_settings_label(policy: RemoteUrlPolicy) -> String {
     let labels = REMOTE_PROTOCOL_OPTIONS
         .iter()
         .filter(|(_, protocol, _, _)| policy.allows(*protocol))
-        .map(|(_, _, label, _)| *label)
+        .map(|(_, _, label, _)| crate::i18n::tr(label))
         .collect::<Vec<_>>();
     if labels.is_empty() {
-        "No URL protocols".to_string()
+        crate::i18n::tr("No URL protocols").to_string()
     } else {
         labels.join(", ")
     }
@@ -572,7 +573,41 @@ impl SettingsCategory {
             return true;
         }
         self.search_haystack().contains(query.as_str())
+            || self.chinese_search_haystack().contains(query.as_str())
+            || crate::i18n::tr(self.label())
+                .to_lowercase()
+                .contains(query.as_str())
             || (matches!(self, Self::Appearance) && theme_names_match(&query))
+    }
+
+    fn chinese_search_haystack(self) -> &'static str {
+        match self {
+            Self::General => "常规 日期 时间格式 时区 外部编辑器 命令行 集成 图形渲染器 兼容性",
+            Self::Appearance => {
+                "外观 主题 颜色 深色 浅色 自动 界面 缩放 密度 紧凑 舒适 宽松 窗口 标题栏 字体 字号 回退字体 连字 标签页 关闭按钮"
+            }
+            Self::Workspaces => "工作空间 项目 分组 新建 创建 添加 导入 重命名 名称 颜色 主题 删除",
+            Self::SecurityPrivacy => "安全 隐私 远程协议 图片 跟踪像素 检查更新 启动 自动更新",
+            Self::Terminal => "终端 外部终端 状态栏 按钮",
+            Self::ChangeTracking => "变更跟踪 未跟踪文件 暂存 撤销暂存 回退更改 自动打开下一个文件",
+            Self::Diff => "差异 引擎 结构化 逐行 滚动 同步 空白字符 自动换行 行号 统一 并排",
+            Self::FileEditing => "文件编辑 编辑器 自动保存 保存文件",
+            Self::GitLog => {
+                "日志 历史 列 作者 提交日期 相对日期 标签 图 渐变 签名 验证 信任 隐藏引用 命名空间 检查点 拉取请求 注释"
+            }
+            Self::Remotes => {
+                "远程仓库 获取 拉取 清理 已删除分支 自动获取 后台 时间间隔 分钟 标签 所有分支"
+            }
+            Self::LargeFiles => "大文件 附件 同步 分支 拉取 推送 内容",
+            Self::Tags => "标签 默认类型 轻量 附注",
+            Self::Maintenance => "维护 仓库 垃圾回收 重新打包 松散对象 优化",
+            Self::GitActivity => "活动 输出 钩子 传输 进度 自动打开 失败 通知",
+            Self::GitExecutable => "可执行文件 自定义路径 系统路径 版本 签名 验证 密钥 信任 指南",
+            Self::Environment => {
+                "环境 构建 操作系统 应用版本 处理器 内存 显卡 图形 驱动 渲染器 硬件 软件 内核"
+            }
+            Self::Links => "链接 主题指南 开源 许可证 专业版 升级 候补名单",
+        }
     }
 }
 
@@ -640,6 +675,8 @@ pub(crate) struct SettingsWindowView {
     default_ui_scale_percent: u32,
     pub(super) window_controls_mode: crate::kit::window_chrome::controls::WindowControlsMode,
     pub(super) browser_open_target: crate::app::BrowserOpenTarget,
+    ui_language: String,
+    ui_keymap: crate::keymap::Keymap,
     appearance_metrics: Appearance,
     font_size_inputs: [Entity<components::TextInput>; 3],
     _font_size_subscriptions: Vec<gpui::Subscription>,
@@ -1038,20 +1075,20 @@ fn history_columns_settings_label(
 ) -> SharedString {
     let mut columns = Vec::new();
     if show_graph {
-        columns.push("Graph");
+        columns.push(crate::i18n::tr("Graph"));
     }
     if show_author {
-        columns.push("Author");
+        columns.push(crate::i18n::tr("Author"));
     }
     if show_date {
-        columns.push("Commit date");
+        columns.push(crate::i18n::tr("Commit date"));
     }
     if show_sha {
-        columns.push("SHA");
+        columns.push(crate::i18n::tr("SHA"));
     }
 
     if columns.is_empty() {
-        "None".into()
+        crate::i18n::tr("None").into()
     } else {
         columns.join(", ").into()
     }
@@ -1063,10 +1100,10 @@ fn hidden_refs_summary(
     fixed: &gitcomet_core::services::HistoryRefFilter,
 ) -> SharedString {
     match settings.hidden_count(presets, fixed) {
-        0 if !settings.enabled => "Off".into(),
-        0 => "None".into(),
-        1 => "1 namespace".into(),
-        count => format!("{count} namespaces").into(),
+        0 if !settings.enabled => crate::i18n::tr("Off").into(),
+        0 => crate::i18n::tr("None").into(),
+        1 => crate::i18n::tr("1 namespace").into(),
+        count => crate::i18n::format!("{count} namespaces", "{count} 个命名空间").into(),
     }
 }
 
@@ -1078,8 +1115,14 @@ fn applied_git_executable_path(runtime: &GitRuntimeState) -> Option<PathBuf> {
 }
 
 fn git_executable_scope_note() -> String {
-    format!(
+    git_executable_scope_note_for_language(crate::i18n::is_chinese())
+}
+
+fn git_executable_scope_note_for_language(chinese: bool) -> String {
+    crate::i18n::format_for!(
+        chinese,
         "Applies to the main {} browser window. Git-invoked command modes keep using git from System PATH. Helper tools such as gpg are resolved by Git from the app environment unless configured in Git.",
+        "适用于 {} 主浏览窗口。Git 调用的命令模式仍使用系统 PATH 中的 git。gpg 等辅助工具由 Git 从应用环境中解析，除非已在 Git 配置中另行指定。",
         crate::view::product_name()
     )
 }
@@ -1092,14 +1135,18 @@ fn initial_external_editor_setting(
 }
 
 impl SettingsWindowView {
-    pub(in crate::view) fn new(window: &mut Window, cx: &mut gpui::Context<Self>) -> Self {
-        crate::environment::track_window(window, cx);
+    fn observe_environment(cx: &mut gpui::Context<Self>) {
         cx.observe_global::<crate::environment::Environment>(|this, cx| {
             this.runtime_info.environment =
                 cx.global::<crate::environment::Environment>().0.clone();
             cx.notify();
         })
         .detach();
+    }
+
+    pub(in crate::view) fn new(window: &mut Window, cx: &mut gpui::Context<Self>) -> Self {
+        crate::environment::track_window(window, cx);
+        Self::observe_environment(cx);
         window.set_window_title(&settings_window_title());
 
         let ui_session = session::load();
@@ -1234,14 +1281,13 @@ impl SettingsWindowView {
         let terminal_external_args_input = cx.new(|cx| {
             let mut input = components::TextInput::new(
                 components::TextInputOptions {
-                    placeholder: "One argument per line".into(),
+                    placeholder: crate::i18n::tr("One argument per line").into(),
                     multiline: true,
                     ..Default::default()
                 },
                 window,
                 cx,
             );
-            input.set_line_height(Some(px(20.0)), cx);
             input.set_text(terminal_preferences.external_args_multiline(), cx);
             input
         });
@@ -1275,7 +1321,7 @@ impl SettingsWindowView {
         let workspace_name_input = cx.new(|cx| {
             components::TextInput::new(
                 components::TextInputOptions {
-                    placeholder: "Automatic name".into(),
+                    placeholder: crate::i18n::tr("Automatic name").into(),
                     ..Default::default()
                 },
                 window,
@@ -1341,7 +1387,7 @@ impl SettingsWindowView {
         let search_input = cx.new(|cx| {
             components::TextInput::new(
                 components::TextInputOptions {
-                    placeholder: "Search".into(),
+                    placeholder: tr("Search").into(),
                     leading_icon: Some("icons/zoom.svg"),
                     ..Default::default()
                 },
@@ -1470,15 +1516,7 @@ impl SettingsWindowView {
             }),
         ];
 
-        let selected_workspace = crate::workspaces::active_workspace_id(cx).or_else(|| {
-            crate::workspaces::workspaces(cx)
-                .first()
-                .map(|workspace| workspace.id)
-        });
-        let workspace_name_draft = selected_workspace
-            .and_then(|id| crate::workspaces::workspace(cx, id))
-            .and_then(|workspace| workspace.custom_name)
-            .unwrap_or_default();
+        let (selected_workspace, workspace_name_draft) = Self::initial_workspace_name(cx);
         workspace_name_input.update(cx, |input, cx| {
             input.set_text(workspace_name_draft.clone(), cx);
         });
@@ -1507,6 +1545,8 @@ impl SettingsWindowView {
             default_ui_scale_percent: ui_scale.percent,
             window_controls_mode: window_controls.mode,
             browser_open_target,
+            ui_language: crate::i18n::language_setting(ui_session.ui_language.as_deref()),
+            ui_keymap: crate::keymap::Keymap::from_setting(ui_session.ui_keymap.as_deref()),
             ui_font_family: font_preferences.ui_font_family,
             editor_font_family: font_preferences.editor_font_family,
             use_font_ligatures: font_preferences.use_font_ligatures,
@@ -1735,11 +1775,15 @@ mod extension_pages;
 mod fallback_fonts;
 #[cfg(target_os = "windows")]
 mod graphics_renderer;
+mod keymap;
+mod localization;
 mod prefs;
+mod presets;
 mod render;
 mod rows;
 mod runtime;
 mod theme_grid;
+mod visual;
 mod workspaces;
 
 use runtime::*;

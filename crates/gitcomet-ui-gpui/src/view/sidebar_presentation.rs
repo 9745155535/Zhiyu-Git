@@ -71,6 +71,8 @@ pub(in crate::view) struct SidebarPresentation {
 
 #[derive(Default)]
 pub(in crate::view) struct SidebarPresentationCache {
+    pub(in crate::view) hide_worktrees: bool,
+    hidden_worktree_rows: Option<WorktreeVisibilityRows>,
     branch_rows: Option<BranchSidebarCache>,
     tag_rows: branch_sidebar::SortedTagRows,
     worktree_badges: Option<WorktreeBadgeCache>,
@@ -79,6 +81,11 @@ pub(in crate::view) struct SidebarPresentationCache {
     // Comparing entire pin sets here would make every scroll frame O(pins).
     projection: Option<SidebarProjection>,
     contributed: Option<ContributedSplice>,
+}
+
+struct WorktreeVisibilityRows {
+    source: Rc<[BranchSidebarRow]>,
+    visible: Rc<[BranchSidebarRow]>,
 }
 
 /// Extension sections and changes for the active repository. `revision`
@@ -177,6 +184,50 @@ struct SidebarProjection {
 }
 
 impl SidebarPresentationCache {
+    fn search_for(&mut self, query: &str, options: TextSearchOptions) -> Rc<SidebarSearch> {
+        if !self.search.as_ref().is_some_and(|search| {
+            search.query == query.trim() && search.matcher.options() == options
+        }) {
+            let search = Rc::new(SidebarSearch::new(query, options));
+            if self
+                .search
+                .as_ref()
+                .is_none_or(|old| old.matcher.is_empty() != search.matcher.is_empty())
+            {
+                self.branch_rows = None;
+            }
+            self.search = Some(search);
+        }
+        Rc::clone(self.search.as_ref().unwrap())
+    }
+
+    fn visible_tree(&mut self, tree: Rc<[BranchSidebarRow]>) -> Rc<[BranchSidebarRow]> {
+        if !self.hide_worktrees {
+            return tree;
+        }
+        if let Some(cached) = &self.hidden_worktree_rows
+            && Rc::ptr_eq(&cached.source, &tree)
+        {
+            return Rc::clone(&cached.visible);
+        }
+        let mut in_worktrees = false;
+        let visible: Rc<[BranchSidebarRow]> = tree
+            .iter()
+            .filter(|row| {
+                if let Some(section) = builtin_section(row) {
+                    in_worktrees = section == BuiltinSection::Worktrees;
+                }
+                !in_worktrees
+            })
+            .cloned()
+            .collect();
+        self.hidden_worktree_rows = Some(WorktreeVisibilityRows {
+            source: tree,
+            visible: Rc::clone(&visible),
+        });
+        visible
+    }
+
     pub(in crate::view) fn active_worktree_badges_fingerprint(
         &mut self,
         repo: Option<&RepoState>,
@@ -344,20 +395,7 @@ pub(in crate::view) fn build_sidebar_presentation_scoped(
     scope: Option<&str>,
     contributed: Option<ContributedSections<'_>>,
 ) -> Option<SidebarPresentation> {
-    if !cache.search.as_ref().is_some_and(|search| {
-        search.query == branch_filter.trim() && search.matcher.options() == options
-    }) {
-        let search = Rc::new(SidebarSearch::new(branch_filter, options));
-        if cache
-            .search
-            .as_ref()
-            .is_none_or(|old| old.matcher.is_empty() != search.matcher.is_empty())
-        {
-            cache.branch_rows = None;
-        }
-        cache.search = Some(search);
-    }
-    let search = Rc::clone(cache.search.as_ref().unwrap());
+    let search = cache.search_for(branch_filter, options);
     let repo_id = state.active_repo?;
     let repo = state.repos.iter().find(|repo| repo.id == repo_id)?;
     let empty = BTreeSet::new();
@@ -380,6 +418,7 @@ pub(in crate::view) fn build_sidebar_presentation_scoped(
         repo,
         collapsed_items,
     );
+    let tree = cache.visible_tree(tree);
     let contributed = contributed.filter(|contributed| !contributed.is_empty());
     // The base tree already tracks content, including identical repo refreshes.
     // Its identity also tells us whether the unfiltered pinned rows can be reused.

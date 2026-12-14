@@ -8,6 +8,21 @@ use std::cell::{Ref, RefCell};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
+pub(crate) mod ai_context;
+mod context_texts;
+pub(crate) use context_texts::*;
+mod operation_leases;
+mod persistence;
+mod projects;
+pub(crate) use operation_leases::lease_project_changes;
+mod recovery;
+#[cfg(test)]
+pub(crate) use persistence::set_workspace_save_result_for_test;
+pub(crate) use persistence::{
+    retry_workspace_save, workspace_save_barrier, workspace_save_error, workspace_save_retrying,
+};
+pub(crate) use projects::*;
+pub(crate) use recovery::{ignore_workspace_recovery, pending_checkout_retirements};
 
 /// Durable workspaces and which live window holds each. State sits behind a
 /// `RefCell` so an edit leases the global (notifying its observers, such as an
@@ -23,14 +38,19 @@ impl gpui::Global for WorkspaceManager {}
 struct ManagerState {
     enabled: bool,
     writer: Option<Arc<WorkspaceWriter>>,
+    recovery: Arc<recovery::CheckoutRetirements>,
+    tracked_checkouts: std::collections::BTreeSet<PathBuf>,
+    save_error: Option<String>,
+    save_retrying: bool,
     workspaces: Vec<Workspace>,
     window_workspaces: FxHashMap<WindowId, WorkspaceId>,
     focused_window: Option<WindowId>,
     active_workspace: Option<WorkspaceId>,
     next_activation_order: u64,
     revision: u64,
-    /// Bounds recorded in memory since the last write.
-    placement_unsaved: bool,
+    /// Window placement or changes UI recorded in memory since the last write.
+    environment_unsaved: bool,
+    leases: operation_leases::LeaseBook,
     /// The workspace of a last window closed while the app kept running,
     /// still marked for restore (see `park_window_workspace`).
     parked_workspace: Option<WorkspaceId>,
@@ -68,6 +88,7 @@ impl ManagerState {
         Self {
             enabled: true,
             writer,
+            tracked_checkouts: recovery::tracked_checkouts(&workspaces),
             workspaces,
             next_activation_order,
             ..Self::default()
@@ -125,7 +146,8 @@ impl ManagerState {
     }
 
     fn pending_write(&mut self) -> Option<(Arc<WorkspaceWriter>, Vec<Workspace>)> {
-        self.placement_unsaved = false;
+        recovery::record_removed_checkouts(self);
+        self.environment_unsaved = false;
         Some((Arc::clone(self.writer.as_ref()?), self.workspaces.clone()))
     }
 }
@@ -145,6 +167,13 @@ where
         let (result, change) = edit(&mut state);
         if change != Change::None {
             state.revision = state.revision.wrapping_add(1);
+            let ManagerState {
+                leases,
+                workspaces,
+                window_workspaces,
+                ..
+            } = &mut *state;
+            leases.refresh(window_workspaces, workspaces);
         }
         let write = (change == Change::Persist)
             .then(|| state.pending_write())
@@ -212,6 +241,16 @@ impl WorkspaceWriter {
         (self.sink)(workspaces);
     }
 
+    /// A worker-side barrier: finish any in-flight write and drain the newest
+    /// queued snapshot without replaying an older captured catalog.
+    fn finish_pending(&self) {
+        let _writing = lock(&self.writing);
+        let pending = lock(&self.pending).take();
+        if let Some(workspaces) = pending {
+            (self.sink)(&workspaces);
+        }
+    }
+
     fn run(&self) {
         loop {
             {
@@ -232,30 +271,38 @@ impl WorkspaceWriter {
     }
 }
 
-fn persist_workspaces_to_session(workspaces: &[Workspace]) {
-    if let Err(error) = session::persist_workspaces(workspaces) {
-        eprintln!("Failed to persist workspaces: {error}");
+pub(crate) fn initialize(cx: &mut App, mut workspaces: Vec<Workspace>) {
+    let recovery = Arc::new(recovery::CheckoutRetirements::default());
+    let writer = persistence::spawn_writer(cx, recovery.clone());
+    let mut migrated = false;
+    for workspace in &mut workspaces {
+        migrated |= workspace.enable_project_catalog();
+        migrated |= workspace.resolve_checkout_paths();
     }
-}
-
-pub(crate) fn initialize(cx: &mut App, workspaces: Vec<Workspace>) {
-    let writer = WorkspaceWriter::spawn(Box::new(persist_workspaces_to_session));
+    if migrated {
+        writer.enqueue(workspaces.clone());
+    }
+    let mut state = ManagerState::enabled(workspaces, Some(writer));
+    state.recovery = recovery;
     cx.set_global(WorkspaceManager {
-        state: RefCell::new(ManagerState::enabled(workspaces, Some(writer))),
+        state: RefCell::new(state),
     });
 }
 
 #[cfg(test)]
-pub(crate) fn initialize_for_test(cx: &mut App, workspaces: Vec<Workspace>) {
+pub(crate) fn initialize_for_test(cx: &mut App, mut workspaces: Vec<Workspace>) {
+    for workspace in &mut workspaces {
+        workspace.resolve_checkout_paths();
+    }
     cx.set_global(WorkspaceManager {
         state: RefCell::new(ManagerState::enabled(workspaces, None)),
     });
 }
 
 /// Queue a write of bounds recorded since the last one.
-pub(crate) fn persist_unsaved_placement(cx: &mut App) {
+pub(crate) fn persist_unsaved_environment(cx: &mut App) {
     edit(cx, |manager| {
-        let unsaved = manager.enabled && manager.placement_unsaved;
+        let unsaved = manager.enabled && manager.environment_unsaved;
         ((), Change::of(unsaved, false))
     });
 }
@@ -288,6 +335,27 @@ where
     edit(cx, |manager| {
         if !manager.enabled {
             return (requested_workspace_id, Change::None);
+        }
+
+        let catalog_workspace = requested_workspace_id
+            .or_else(|| manager.window_workspaces.get(&window_id).copied())
+            .and_then(|id| manager.workspace_index(id))
+            .filter(|index| manager.workspaces[*index].projects.is_some());
+        if let Some(index) = catalog_workspace {
+            let workspace_id = manager.workspaces[index].id;
+            let remapped =
+                manager.window_workspaces.insert(window_id, workspace_id) != Some(workspace_id);
+            let workspace = &mut manager.workspaces[index];
+            let mut changed = !workspace.restore_on_launch;
+            workspace.restore_on_launch = true;
+            if let Some(active) =
+                active_repository.filter(|active| workspace.repositories.contains(active))
+            {
+                changed |= replace_if_changed(&mut workspace.active_repository, Some(active));
+            }
+            changed |= manager.replay_focus(window_id, workspace_id);
+            changed |= manager.settle_parked(workspace_id);
+            return (Some(workspace_id), Change::of(changed, remapped));
         }
 
         if repositories.is_empty() {
@@ -638,6 +706,36 @@ where
     })
 }
 
+/// Capture edits immediately so closing before the debounce still saves them.
+/// The component's timer, a bounds write, or quit flushes the shared writer.
+pub(crate) fn record_window_changes_ui<C>(
+    cx: &mut C,
+    window_id: WindowId,
+    changes_ui: session::WorkspaceChangesUiState,
+) -> bool
+where
+    C: BorrowMut<App>,
+{
+    let app = cx.borrow_mut();
+    let Some(manager) = app.try_global::<WorkspaceManager>() else {
+        return false;
+    };
+    let mut state = manager.state.borrow_mut();
+    let Some(index) = state
+        .window_workspaces
+        .get(&window_id)
+        .and_then(|id| state.workspace_index(*id))
+    else {
+        return false;
+    };
+    let changes_ui = changes_ui.retained_for(&state.workspaces[index].repositories);
+    if replace_if_changed(&mut state.workspaces[index].changes_ui, changes_ui) {
+        state.environment_unsaved = true;
+        return true;
+    }
+    false
+}
+
 /// Save a window's layout, plus any bounds recorded since the last write.
 pub(crate) fn update_window_environment<C>(
     cx: &mut C,
@@ -663,7 +761,10 @@ pub(crate) fn update_window_environment<C>(
         if let Some(placement) = placement {
             changed |= replace_if_changed(&mut workspace.placement, placement);
         }
-        ((), Change::of(changed || manager.placement_unsaved, false))
+        (
+            (),
+            Change::of(changed || manager.environment_unsaved, false),
+        )
     });
 }
 
@@ -688,7 +789,7 @@ pub(crate) fn record_window_placement<C>(
             return ((), Change::None);
         };
         if replace_if_changed(&mut manager.workspaces[index].placement, placement) {
-            manager.placement_unsaved = true;
+            manager.environment_unsaved = true;
         }
         ((), Change::None)
     });
@@ -804,6 +905,10 @@ fn manager(cx: &App) -> Option<Ref<'_, ManagerState>> {
 
 pub(crate) fn workspace_for_window(cx: &App, window_id: WindowId) -> Option<Workspace> {
     with_workspace_for_window(cx, window_id, Clone::clone)
+}
+
+pub(crate) fn native_workspaces_enabled(cx: &App) -> bool {
+    manager(cx).is_some_and(|manager| manager.enabled)
 }
 
 pub(crate) fn with_workspace_for_window<R>(

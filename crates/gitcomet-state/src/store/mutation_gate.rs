@@ -10,6 +10,10 @@ pub(super) fn for_repo(repo: &dyn GitRepository) -> Arc<RwLock<()>> {
     let path = repo
         .common_dir()
         .unwrap_or_else(|| repo.spec().workdir.clone());
+    for_common_dir(path)
+}
+
+pub(super) fn for_common_dir(path: PathBuf) -> Arc<RwLock<()>> {
     let path = gitcomet_core::path_utils::canonicalize_or_original(path);
     let mut gates = GATES.lock().unwrap_or_else(|error| error.into_inner());
     gates.retain(|_, gate| gate.strong_count() > 0);

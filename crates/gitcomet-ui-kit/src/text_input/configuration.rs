@@ -151,6 +151,12 @@ impl TextInput {
         cx.notify();
     }
 
+    pub(super) fn single_line_box_height(&self) -> f32 {
+        self.appearance_metrics
+            .ramp(34.0, 38.0)
+            .max(self.appearance_metrics.ui_font_size_px as f32 * 26.0 / 16.0 + 8.0)
+    }
+
     pub(super) fn effective_line_height(&self, window: &Window) -> Pixels {
         if let Some(size) = self.text_size {
             return self
@@ -167,7 +173,7 @@ impl TextInput {
             .line_height_override
             .unwrap_or_else(|| window.line_height());
         line_height.max(crate::ui_scale::design_px_from_window(
-            self.appearance_metrics.ui_text(20.0),
+            self.appearance_metrics.ui_font_size_px as f32 * 26.0 / 16.0,
             window,
         ))
     }

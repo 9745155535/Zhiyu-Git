@@ -3,6 +3,8 @@
 # and links read gitcomet_core::identity; the entries below are stable formats,
 # internal names, or GitComet's own identity. Never raise a count to admit new
 # product text: read it from the identity instead.
+crates/gitcomet/src/fork_identity.rs identifier 5 Fork product identity (definition site)
+crates/gitcomet/src/fork_identity.rs package-metadata 1 Fork product identity (definition site)
 crates/gitcomet-app/src/cli/compat.rs identifier 3 argv encoding markers and scratch directory shared with git tool shims
 crates/gitcomet-app/src/crashlog.rs identifier 3 crash diagnostics worker thread names
 crates/gitcomet-app/src/difftool_mode.rs identifier 1 temporary file prefix
@@ -48,5 +50,5 @@ crates/gitcomet-ui-gpui/src/view/settings_window/rows.rs display-name 1 layout-o
 crates/gitcomet-ui-gpui/src/view/settings_window/rows.rs vendor 1 layout-overflow fixture row
 crates/gitcomet-ui-gpui/src/workspaces.rs identifier 1 thread name
 crates/gitcomet-ui-kit/src/click.rs identifier 1 internal element id
-crates/gitcomet/build.rs identifier 3 GitComet executable's Windows resources
+crates/gitcomet/build.rs identifier 2 GitComet executable's Windows resources
 crates/gitcomet/src/bin/perf_app_launch.rs identifier 1 benchmark launches GitComet's own executable

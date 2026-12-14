@@ -24,12 +24,14 @@ pub mod gitignore;
 pub mod hex;
 pub mod history_find;
 pub mod history_index;
+pub mod idea_workspace;
 pub mod large_file_tools;
 pub mod large_files;
 pub mod lfs;
 pub mod merge;
 pub mod merge_extraction;
 pub mod mergetool_trace;
+pub mod network_target;
 pub mod partial_patch;
 pub mod patch_action;
 pub mod path_utils;
@@ -46,6 +48,8 @@ pub mod text_search;
 pub mod text_utils;
 pub mod url_encoding;
 pub mod word_diff;
+pub mod workspace_discovery;
+pub mod workspace_revert;
 
 #[cfg(any(test, feature = "test-support"))]
 pub mod test_support;

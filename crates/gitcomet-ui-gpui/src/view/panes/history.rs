@@ -138,6 +138,28 @@ struct PendingHistoryReveal {
     /// The tag the reveal is for. The log leaves tags out, so a tag on no
     /// branch is in no scope; the reveal then says so rather than nothing.
     missing_tag: Option<SharedString>,
+    /// A normal branch navigation keeps the existing filters and explains a miss.
+    missing_branch: Option<PendingBranchReveal>,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+struct PendingBranchReveal {
+    name: SharedString,
+    lifetime: u64,
+    owner: Option<(u128, u128)>,
+    scope: LogScope,
+    focus: gitcomet_core::domain::HistoryFocusSet,
+    author: Option<String>,
+}
+
+impl PendingBranchReveal {
+    fn is_current(&self, repo: &RepoState) -> bool {
+        self.lifetime == repo.lifetime()
+            && self.owner == repo.history_state.workspace_history_owner
+            && self.scope == repo.history_state.history_scope
+            && self.focus == repo.history_state.history_focus
+            && self.author == repo.history_state.history_author_filter
+    }
 }
 
 #[derive(Clone, Debug, Default, Eq, PartialEq)]
@@ -1298,6 +1320,42 @@ impl HistoryView {
         self.request_reveal_commit_inner(repo_id, commit_id, fallback_scope, None, None, cx);
     }
 
+    pub(in crate::view) fn request_reveal_branch(
+        &mut self,
+        repo_id: RepoId,
+        commit_id: CommitId,
+        name: SharedString,
+        fallback_scope: Option<LogScope>,
+        cx: &mut gpui::Context<Self>,
+    ) {
+        let missing_branch = if fallback_scope.is_none() {
+            let Some(repo) = self.active_repo().filter(|repo| repo.id == repo_id) else {
+                return;
+            };
+            Some(PendingBranchReveal {
+                name,
+                lifetime: repo.lifetime(),
+                owner: repo.history_state.workspace_history_owner,
+                scope: repo.history_state.history_scope,
+                focus: repo.history_state.history_focus.clone(),
+                author: repo.history_state.history_author_filter.clone(),
+            })
+        } else {
+            None
+        };
+        self.request_history_reveal(
+            PendingHistoryReveal {
+                repo_id,
+                commit_id,
+                fallback_scope,
+                worktree_path: None,
+                missing_tag: None,
+                missing_branch,
+            },
+            cx,
+        );
+    }
+
     /// Reveal tag `name`'s commit in any branch's history, and say so when no
     /// branch reaches it.
     pub(in crate::view) fn request_reveal_tag(
@@ -1427,7 +1485,12 @@ impl HistoryView {
             fallback_scope,
             worktree_path,
             missing_tag,
+            missing_branch: None,
         };
+        self.request_history_reveal(next, cx);
+    }
+
+    fn request_history_reveal(&mut self, next: PendingHistoryReveal, cx: &mut gpui::Context<Self>) {
         if self.pending_history_reveal.as_ref() != Some(&next) {
             self.pending_history_reveal = Some(next);
         }
@@ -1794,7 +1857,42 @@ impl HistoryView {
         });
     }
 
+    fn note_missing_history_target(
+        &self,
+        pending: &PendingHistoryReveal,
+        cx: &mut gpui::Context<Self>,
+    ) {
+        if let Some(branch) = &pending.missing_branch {
+            let branch = &branch.name;
+            let note = crate::i18n::format!(
+                "The latest commit of branch '{branch}' is outside the current history filters. Your filters were kept.",
+                "分支“{branch}”的最新提交不在当前筛选范围。已保留当前筛选。"
+            );
+            let root = self.root_view.clone();
+            cx.defer(move |cx| {
+                let _ = root.request(
+                    RootRequest::Toast(components::ToastKind::Warning, note),
+                    None,
+                    cx,
+                );
+            });
+        } else if let Some(tag) = &pending.missing_tag {
+            self.note_tag_not_in_log(tag, cx);
+        }
+    }
+
     pub(in crate::view) fn drive_pending_history_reveal(&mut self, cx: &mut gpui::Context<Self>) {
+        if let Some(branch) = self
+            .pending_history_reveal
+            .as_ref()
+            .and_then(|pending| pending.missing_branch.as_ref())
+            && self
+                .active_repo()
+                .is_none_or(|repo| !branch.is_current(repo))
+        {
+            self.cancel_history_scroll_reveal();
+            return;
+        }
         if self.reveal_indexed(cx) {
             return;
         }
@@ -1909,10 +2007,8 @@ impl HistoryView {
             });
             return;
         }
-        if decision.not_found
-            && let Some(tag) = &pending.missing_tag
-        {
-            self.note_tag_not_in_log(tag, cx);
+        if decision.not_found {
+            self.note_missing_history_target(&pending, cx);
         }
 
         match (&pending.worktree_path, decision.select_commit) {

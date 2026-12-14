@@ -1,5 +1,24 @@
 use super::*;
 
+/// These editor lifecycle fixtures represent projects already prepared in their
+/// own space; publishing a Ready repository no longer creates that catalog.
+fn push_prepared_editor_state(
+    view: &mut GitCometView,
+    state: Arc<AppState>,
+    cx: &mut gpui::Context<GitCometView>,
+) {
+    crate::view::test_support::bind_prepared_repositories_for_test(
+        view,
+        state
+            .repos
+            .iter()
+            .map(|repo| repo.spec.workdir.clone())
+            .collect(),
+        cx,
+    );
+    push_test_state(view, state, cx);
+}
+
 #[gpui::test]
 fn discarding_an_inactive_pending_save_never_restores_empty_edits(cx: &mut gpui::TestAppContext) {
     cx.skip_drawing();
@@ -251,7 +270,7 @@ async fn review_regression_confirmed_noop_move_skips_destructive_guards(
     });
     cx.update(|window, app| {
         view.update(app, |this, cx| {
-            push_test_state(this, editor_state(repo_id, &workdir, &file), cx);
+            push_prepared_editor_state(this, editor_state(repo_id, &workdir, &file), cx);
             this.diff_renderer.update(cx, |pane, cx| {
                 pane.auto_save_file_edits = false;
                 pane.ensure_file_editor_loaded(cx);
@@ -433,6 +452,22 @@ fn review_regression_failed_dispatched_auto_save_keeps_move_recovery(
     cx: &mut gpui::TestAppContext,
 ) {
     check_move_waits_for_existing_saves(cx, true, false);
+}
+
+#[gpui::test]
+fn workspace_project_removal_waits_for_dispatched_edits_after_save_timeout(
+    cx: &mut gpui::TestAppContext,
+) {
+    check_discard_after_save_timeout(cx, |window_id, repo_id, path, app| {
+        UnsavedFileEditsAction::RemoveWorkspaceProject {
+            window_id,
+            repo_id,
+            path: path.to_path_buf(),
+            workspace_id: crate::workspaces::workspace_for_window(app, window_id)
+                .unwrap()
+                .id,
+        }
+    });
 }
 
 #[gpui::test]
@@ -735,7 +770,7 @@ fn request_action_with_dirty_auto_saved_buffer(
 ) -> UnsavedFileEditsAction {
     let window_id = cx.update(|window, app| {
         view.update(app, |this, cx| {
-            push_test_state(this, state, cx);
+            push_prepared_editor_state(this, state, cx);
             this.diff_renderer.update(cx, |pane, cx| {
                 pane.auto_save_file_edits = true;
                 pane.ensure_file_editor_loaded(cx);
@@ -869,7 +904,7 @@ fn check_move_waits_for_existing_saves(
     let open = |cx: &mut gpui::VisualTestContext, path: &Path| {
         cx.update(|_, app| {
             view.update(app, |view, cx| {
-                push_test_state(view, editor_state(repo_id, &workdir, path), cx);
+                push_prepared_editor_state(view, editor_state(repo_id, &workdir, path), cx);
                 view.diff_renderer
                     .update(cx, |pane, cx| pane.ensure_file_editor_loaded(cx));
             })
@@ -1103,6 +1138,20 @@ fn check_discard_after_save_timeout(
     finish_editor_saves(&view, cx);
     advance_file_edit_drain(&view, cx, std::time::Duration::from_millis(100));
     cx.cx.update(|app| match action {
+        UnsavedFileEditsAction::RemoveWorkspaceProject { workspace_id, .. } => {
+            assert!(
+                app.windows()
+                    .iter()
+                    .any(|window| window.window_id() == window_id)
+            );
+            assert!(
+                crate::workspaces::workspace(app, workspace_id)
+                    .unwrap()
+                    .repositories
+                    .is_empty()
+            );
+            assert!(workdir.join("main.rs").is_file());
+        }
         UnsavedFileEditsAction::CloseWindow(_) => {
             assert!(
                 app.windows()

@@ -36,6 +36,7 @@ mod loads;
 pub(super) mod maintenance;
 #[cfg(test)]
 mod nav_history_tests;
+mod network;
 pub(super) mod prepared;
 mod repo_management;
 mod repo_watch;
@@ -1694,18 +1695,16 @@ fn reduce_inner(
         }
         Msg::StartRepoMaintenance { repo_id } => maintenance::start(state, repo_id),
         Msg::SnoozeRepoMaintenance { repo_id } => maintenance::snooze(state, repo_id),
-        Msg::Pull { repo_id, mode } => match annex_takeover(inputs, repos, state, repo_id, true) {
-            Some(effects) => effects,
-            None => actions_emit_effects::pull(repos, state, repo_id, mode),
-        },
+        Msg::Pull {
+            checked,
+            repo_id,
+            mode,
+        } => network::pull(inputs, repos, state, repo_id, mode, checked),
         Msg::PullBranch {
             repo_id,
             remote,
             branch,
-        } => match annex_adjusted_refusal(inputs, state, repo_id, "Pull from another branch") {
-            Some(effects) => effects,
-            None => actions_emit_effects::pull_branch(repos, state, repo_id, remote, branch),
-        },
+        } => network::pull_branch(inputs, repos, state, repo_id, remote, branch),
         Msg::MergeRef {
             repo_id,
             reference,
@@ -1742,10 +1741,7 @@ fn reduce_inner(
             request,
             cancellation,
         } => loads::preview_tag_push(state, repo_id, request, cancellation),
-        Msg::Push { repo_id } => match annex_takeover(inputs, repos, state, repo_id, false) {
-            Some(effects) => effects,
-            None => actions_emit_effects::push(repos, state, repo_id),
-        },
+        Msg::Push { checked, repo_id } => network::push(inputs, repos, state, repo_id, checked),
         Msg::PushAfterCommit {
             repo_id,
             target,

@@ -21,6 +21,7 @@ fn pull_and_push_mark_in_flight_until_command_finished() {
         &id_alloc,
         &mut state,
         Msg::Pull {
+            checked: None,
             repo_id,
             mode: PullMode::Default,
         },
@@ -51,7 +52,15 @@ fn pull_and_push_mark_in_flight_until_command_finished() {
     );
     assert_eq!(state.repos[0].pull_in_flight, 4);
 
-    reduce(&mut repos, &id_alloc, &mut state, Msg::Push { repo_id });
+    reduce(
+        &mut repos,
+        &id_alloc,
+        &mut state,
+        Msg::Push {
+            checked: None,
+            repo_id,
+        },
+    );
     assert_eq!(state.repos[0].push_in_flight, 1);
 
     reduce(
@@ -120,6 +129,7 @@ fn pull_and_push_mark_in_flight_until_command_finished() {
         Msg::Internal(crate::msg::InternalMsg::RepoCommandFinished {
             repo_id,
             command: RepoCommandKind::Pull {
+                checked: None,
                 mode: PullMode::Default,
             },
             result: Ok(CommandOutput::empty_success("git pull")),
@@ -157,7 +167,7 @@ fn pull_and_push_mark_in_flight_until_command_finished() {
         &mut state,
         Msg::Internal(crate::msg::InternalMsg::RepoCommandFinished {
             repo_id,
-            command: RepoCommandKind::Push,
+            command: RepoCommandKind::Push { checked: None },
             result: Ok(CommandOutput::empty_success("git push")),
         }),
     );
@@ -250,6 +260,7 @@ fn pull_and_push_do_not_mark_in_flight_before_repo_is_opened() {
         &id_alloc,
         &mut state,
         Msg::Pull {
+            checked: None,
             repo_id,
             mode: PullMode::Default,
         },
@@ -260,7 +271,15 @@ fn pull_and_push_do_not_mark_in_flight_before_repo_is_opened() {
         &mut state,
         Msg::Fetch(crate::msg::FetchMsg::All { repo_id }),
     );
-    reduce(&mut repos, &id_alloc, &mut state, Msg::Push { repo_id });
+    reduce(
+        &mut repos,
+        &id_alloc,
+        &mut state,
+        Msg::Push {
+            checked: None,
+            repo_id,
+        },
+    );
 
     assert_eq!(state.repos[0].pull_in_flight, 0);
     assert_eq!(state.repos[0].push_in_flight, 0);
@@ -392,6 +411,7 @@ fn pull_timeout_preserves_the_reason_command_and_output() {
         Msg::Internal(crate::msg::InternalMsg::RepoCommandFinished {
             repo_id,
             command: RepoCommandKind::Pull {
+                checked: None,
                 mode: PullMode::Rebase,
             },
             result: Err(error),
@@ -405,6 +425,7 @@ fn pull_timeout_preserves_the_reason_command_and_output() {
     );
     assert_eq!(entry.command, command);
     assert_eq!(entry.kind, crate::model::CommandLogKind::Pull);
+    assert!(!entry.reviewed_network);
     assert_eq!(entry.failure_id, Some(GitFailureId::Timeout));
     assert!(entry.summary.contains(reason));
     assert!(entry.summary.contains("Updating abc123..def456"));
@@ -431,6 +452,7 @@ fn pull_cancellation_is_distinct_from_failure_and_timeout() {
         Msg::Internal(crate::msg::InternalMsg::RepoCommandFinished {
             repo_id,
             command: RepoCommandKind::Pull {
+                checked: None,
                 mode: PullMode::Rebase,
             },
             result: Err(Error::new(ErrorKind::Cancelled)),
@@ -625,7 +647,11 @@ fn every_pull_mode_follows_the_pull_fetch_scope_setting() {
                 &mut repos,
                 &id_alloc,
                 &mut state,
-                Msg::Pull { repo_id, mode },
+                Msg::Pull {
+                    checked: None,
+                    repo_id,
+                    mode,
+                },
             );
             assert!(
                 matches!(
@@ -663,6 +689,7 @@ fn pull_variants_are_independent_of_the_fetch_prune_setting() {
         &id_alloc,
         &mut state,
         Msg::Pull {
+            checked: None,
             repo_id,
             mode: PullMode::Rebase,
         },
@@ -719,6 +746,7 @@ fn pull_push_bump_ops_rev() {
         &id_alloc,
         &mut state,
         Msg::Pull {
+            checked: None,
             repo_id,
             mode: PullMode::Default,
         },
@@ -729,7 +757,15 @@ fn pull_push_bump_ops_rev() {
     );
     let ops_after_pull = state.repos[0].ops_rev;
 
-    reduce(&mut repos, &id_alloc, &mut state, Msg::Push { repo_id });
+    reduce(
+        &mut repos,
+        &id_alloc,
+        &mut state,
+        Msg::Push {
+            checked: None,
+            repo_id,
+        },
+    );
     assert!(
         state.repos[0].ops_rev > ops_after_pull,
         "ops_rev should bump after Push"
@@ -743,6 +779,7 @@ fn pull_push_bump_ops_rev() {
         Msg::Internal(crate::msg::InternalMsg::RepoCommandFinished {
             repo_id,
             command: RepoCommandKind::Pull {
+                checked: None,
                 mode: PullMode::Default,
             },
             result: Ok(CommandOutput::empty_success("git pull")),
@@ -873,6 +910,7 @@ fn pull_push_do_not_bump_unrelated_revs() {
         &id_alloc,
         &mut state,
         Msg::Pull {
+            checked: None,
             repo_id,
             mode: PullMode::Default,
         },

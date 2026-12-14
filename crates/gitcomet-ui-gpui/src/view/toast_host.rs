@@ -309,6 +309,21 @@ impl ToastHost {
         );
     }
 
+    pub(in crate::view) fn push_short_success(
+        &mut self,
+        message: String,
+        cx: &mut gpui::Context<Self>,
+    ) {
+        let _ = self.push_toast_inner(
+            components::ToastKind::Success,
+            message,
+            Vec::new(),
+            ToastDismissBehavior::Remove,
+            Some(Duration::from_secs(3)),
+            cx,
+        );
+    }
+
     /// Show `report` until the user closes it. The same message again bumps
     /// the toast already showing it instead of stacking a copy.
     pub(super) fn push_error(&mut self, report: ErrorReport, cx: &mut gpui::Context<Self>) {
@@ -633,6 +648,15 @@ impl ToastHost {
     #[cfg(test)]
     pub(super) fn toast_count_for_tests(&self) -> usize {
         self.toasts.len()
+    }
+
+    #[cfg(test)]
+    pub(super) fn toast_ids_for_tests(&self) -> Vec<u64> {
+        self.toasts
+            .iter()
+            .filter(|toast| !toast.leaving)
+            .map(|toast| toast.id)
+            .collect()
     }
 
     /// The kind and wording of every toast on screen, oldest first.
@@ -1062,7 +1086,7 @@ impl ToastHost {
                         .child(
                             div()
                                 .font_weight(FontWeight::BOLD)
-                                .child("Adding submodule…"),
+                                .child(crate::i18n::tr("Adding submodule…")),
                         )
                         .child(
                             div()
@@ -1098,17 +1122,20 @@ impl ToastHost {
                 let _ = root_view.request(RootRequest::dispatch(msg(repo_id)), None, cx);
             }
         };
-        let start = components::Button::new(format!("maintenance_start_{}", repo_id.0), "Start")
-            .style(components::ButtonStyle::Outlined)
-            .on_click(
-                theme,
-                cx,
-                dispatch(|repo_id| Msg::StartRepoMaintenance { repo_id }),
-            )
-            .debug_selector(move || format!("maintenance_start_{}", repo_id.0));
+        let start = components::Button::new(
+            format!("maintenance_start_{}", repo_id.0),
+            crate::i18n::tr("Start"),
+        )
+        .style(components::ButtonStyle::Outlined)
+        .on_click(
+            theme,
+            cx,
+            dispatch(|repo_id| Msg::StartRepoMaintenance { repo_id }),
+        )
+        .debug_selector(move || format!("maintenance_start_{}", repo_id.0));
         let later = components::Button::new(
             format!("maintenance_later_{}", repo_id.0),
-            "Remind me later",
+            crate::i18n::tr("Remind me later"),
         )
         .style(components::ButtonStyle::Transparent)
         .borderless()
@@ -1133,7 +1160,7 @@ impl ToastHost {
                     .child(
                         div()
                             .font_weight(FontWeight::BOLD)
-                            .child("Maintenance recommended"),
+                            .child(crate::i18n::tr("Maintenance recommended")),
                     )
                     .child(
                         div()
@@ -1380,7 +1407,7 @@ impl ToastHost {
         let repo_id = progress.repo_id;
         let details_button = components::Button::new(
             format!("operation_progress_details_{}", operation_id.0),
-            "Details",
+            crate::i18n::tr("Details"),
         )
         .style(components::ButtonStyle::Outlined)
         .disabled(progress.command.is_none())
@@ -1524,26 +1551,28 @@ impl ToastHost {
         let ui_scale_percent = crate::ui_scale::current(cx).percent;
         let scaled_px = crate::ui_scale::scaler(ui_scale_percent);
 
-        let open_button =
-            components::Button::new(format!("hook_progress_open_{}", operation_id.0), "Open")
-                .style(components::ButtonStyle::Outlined)
-                .on_click(theme, cx, move |this, _e, window, cx| {
-                    let root_view = this.root_view.clone();
-                    let window_handle = window.window_handle();
-                    cx.defer(move |cx| {
-                        let _ = window_handle.update(cx, |_, window, cx| {
-                            let _ = root_view.request(
-                                RootRequest::open_centered(PopoverKind::HookActivity {
-                                    repo_id,
-                                    operation_id: Some(operation_id),
-                                }),
-                                Some(window),
-                                cx,
-                            );
-                        });
-                    });
-                })
-                .debug_selector(|| "hook_progress_open".to_string());
+        let open_button = components::Button::new(
+            format!("hook_progress_open_{}", operation_id.0),
+            crate::i18n::tr("Open"),
+        )
+        .style(components::ButtonStyle::Outlined)
+        .on_click(theme, cx, move |this, _e, window, cx| {
+            let root_view = this.root_view.clone();
+            let window_handle = window.window_handle();
+            cx.defer(move |cx| {
+                let _ = window_handle.update(cx, |_, window, cx| {
+                    let _ = root_view.request(
+                        RootRequest::open_centered(PopoverKind::HookActivity {
+                            repo_id,
+                            operation_id: Some(operation_id),
+                        }),
+                        Some(window),
+                        cx,
+                    );
+                });
+            });
+        })
+        .debug_selector(|| "hook_progress_open".to_string());
 
         let shell_bg = with_alpha(
             theme.colors.surface.raised,
@@ -1649,12 +1678,13 @@ impl ToastHost {
         } else {
             notice.text.summary.clone().into()
         };
-        let show = components::Button::new(format!("toast_error_show_{id}"), "Show")
-            .style(components::ButtonStyle::Outlined)
-            .on_click(theme, cx, move |this, _e, window, cx| {
-                this.open_error_details(id, window, cx);
-            })
-            .debug_selector(move || format!("toast_error_show_{id}"));
+        let show =
+            components::Button::new(format!("toast_error_show_{id}"), crate::i18n::tr("Show"))
+                .style(components::ButtonStyle::Outlined)
+                .on_click(theme, cx, move |this, _e, window, cx| {
+                    this.open_error_details(id, window, cx);
+                })
+                .debug_selector(move || format!("toast_error_show_{id}"));
         let review = notice
             .actions
             .iter()
@@ -1663,20 +1693,23 @@ impl ToastHost {
                 _ => None,
             })
             .map(|repo_id| {
-                components::Button::new(format!("toast_error_review_{id}"), "Review local changes")
-                    .style(components::ButtonStyle::Filled)
-                    .on_click(theme, cx, move |this, _e, window, cx| {
-                        let root = this.root_view.clone();
-                        let window_handle = window.window_handle();
-                        cx.defer(move |cx| {
-                            let _ = window_handle.update(cx, |_root, window, cx| {
-                                let _ = root.update(cx, |root, cx| {
-                                    root.review_local_changes(repo_id, window, cx);
-                                });
+                components::Button::new(
+                    format!("toast_error_review_{id}"),
+                    crate::i18n::tr("Review local changes"),
+                )
+                .style(components::ButtonStyle::Filled)
+                .on_click(theme, cx, move |this, _e, window, cx| {
+                    let root = this.root_view.clone();
+                    let window_handle = window.window_handle();
+                    cx.defer(move |cx| {
+                        let _ = window_handle.update(cx, |_root, window, cx| {
+                            let _ = root.update(cx, |root, cx| {
+                                root.review_local_changes(repo_id, window, cx);
                             });
                         });
-                    })
-                    .debug_selector(move || format!("toast_error_review_{id}"))
+                    });
+                })
+                .debug_selector(move || format!("toast_error_review_{id}"))
             });
         div()
             .flex()

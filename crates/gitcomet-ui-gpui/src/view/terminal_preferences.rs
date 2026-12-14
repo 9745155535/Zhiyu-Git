@@ -141,13 +141,15 @@ impl TerminalPreferences {
 
     pub(in crate::view) fn external_summary(&self) -> String {
         match self.external_terminal_mode {
-            ExternalTerminalMode::SystemDefault => "System default (best effort)".to_string(),
+            ExternalTerminalMode::SystemDefault => {
+                crate::i18n::tr("System default (best effort)").to_string()
+            }
             ExternalTerminalMode::CustomProgram => {
                 let program = self.external_terminal_program.trim();
                 if program.is_empty() {
-                    "Custom launcher (not set)".to_string()
+                    crate::i18n::tr("Custom launcher (not set)").to_string()
                 } else {
-                    format!("Custom: {program}")
+                    crate::i18n::format!("Custom: {program}", "自定义：{program}")
                 }
             }
         }
@@ -328,7 +330,7 @@ where
         }
 
         Err(
-            "No supported terminal launcher was found on PATH. Configure a custom launcher in Settings > Terminal."
+            crate::i18n::tr("No supported terminal launcher was found on PATH. Configure a custom launcher in Settings > Terminal.")
                 .to_string(),
         )
     }
@@ -342,7 +344,7 @@ where
     {
         let _ = &mut find_executable;
         let _ = context;
-        Err("Terminal launching is not supported on this platform.".to_string())
+        Err(crate::i18n::tr("Terminal launching is not supported on this platform.").to_string())
     }
 }
 
@@ -352,7 +354,10 @@ fn resolve_custom_external_terminal_launch_spec(
 ) -> Result<ExternalTerminalLaunchSpec, String> {
     let program = preferences.external_terminal_program.trim();
     if program.is_empty() {
-        return Err("Set a custom terminal launcher program in Settings > Terminal.".to_string());
+        return Err(crate::i18n::tr(
+            "Set a custom terminal launcher program in Settings > Terminal.",
+        )
+        .to_string());
     }
 
     let substituted_args = preferences
@@ -702,12 +707,19 @@ mod tests {
 
     #[test]
     fn terminal_preference_summaries_report_custom_missing_values() {
-        let preferences = TerminalPreferences {
+        let mut preferences = TerminalPreferences {
             external_terminal_mode: ExternalTerminalMode::CustomProgram,
             ..TerminalPreferences::default()
         };
 
-        assert_eq!(preferences.external_summary(), "Custom launcher (not set)");
+        assert_eq!(preferences.external_summary(), "自定义启动程序（未设置）");
+        preferences.external_terminal_program = "D:/Automatic/Custom 工具🙂.exe".into();
+        assert_eq!(
+            preferences.external_summary(),
+            "自定义：D:/Automatic/Custom 工具🙂.exe"
+        );
+        preferences.external_terminal_mode = ExternalTerminalMode::SystemDefault;
+        assert_eq!(preferences.external_summary(), "系统默认（尽可能使用）");
     }
 
     #[test]
@@ -905,10 +917,7 @@ mod tests {
 
         let err = resolve_custom_external_terminal_launch_spec(&preferences, &context)
             .expect_err("blank external launcher program");
-        assert_eq!(
-            err,
-            "Set a custom terminal launcher program in Settings > Terminal."
-        );
+        assert_eq!(err, "请在“设置 → 终端”中配置自定义终端启动程序。");
     }
 
     #[cfg(any(target_os = "linux", target_os = "freebsd"))]
@@ -1009,7 +1018,7 @@ mod tests {
         .expect_err("missing launcher should error");
         assert_eq!(
             err,
-            "No supported terminal launcher was found on PATH. Configure a custom launcher in Settings > Terminal."
+            "PATH 中未找到支持的终端启动程序。请在“设置 → 终端”中配置自定义启动程序。"
         );
 
         let _ = fs::remove_dir_all(&dir);

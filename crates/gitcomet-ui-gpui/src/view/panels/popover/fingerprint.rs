@@ -183,6 +183,9 @@ fn repo_for_popover<'a>(
         | PopoverKind::FilesystemUnsavedEditsConfirm(_) => None,
 
         // Popovers that implicitly use the currently active repo.
+        PopoverKind::BranchPicker {
+            purpose: BranchPickerPurpose::WorkspaceCheckout(scope),
+        } => Some(scope.repo_id),
         PopoverKind::BranchPicker { .. }
         | PopoverKind::StashPrompt
         | PopoverKind::PullPicker

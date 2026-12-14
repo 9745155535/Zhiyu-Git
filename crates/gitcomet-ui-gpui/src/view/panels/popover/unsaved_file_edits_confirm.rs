@@ -15,6 +15,10 @@ pub(super) fn panel(
         ("Waiting for saves", "Wait for saves")
     } else {
         match &prompt.action {
+            UnsavedFileEditsAction::RemoveWorkspaceProject { .. } => (
+                crate::i18n::tr("Remove project from workspace?"),
+                crate::i18n::tr("Discard edits and remove"),
+            ),
             UnsavedFileEditsAction::CloseWindow(_) => ("Close window?", "Discard and close"),
             UnsavedFileEditsAction::DeleteWorkspace { .. } => {
                 ("Delete workspace?", "Discard and delete")
@@ -84,7 +88,7 @@ pub(super) fn panel(
             )
             .when(!waiting_for_writes, |buttons| {
                 buttons.child(
-                    components::Button::new("unsaved_file_edits_save", "Save all")
+                    components::Button::new("unsaved_file_edits_save", crate::i18n::tr("Save all"))
                         .style(components::ButtonStyle::Filled)
                         .on_click(theme, cx, move |this, _e, _window, cx| {
                             let root_view = this.root_view.clone();

@@ -302,15 +302,14 @@ impl Render for TextInput {
                     crate::appearance::editor_size(window, cx)
                 } else {
                     crate::ui_scale::design_px_from_window(
-                        crate::appearance::current(cx).ui_text(13.0),
+                        crate::appearance::current(cx).ui_font_size_px as f32,
                         window,
                     )
                 })
             })
             .when(!multiline && !chromeless, |d| {
                 d.h(crate::ui_scale::design_px_from_window(
-                    self.appearance_metrics
-                        .row_height(SINGLE_LINE_INPUT_HEIGHT_PX, 32.0),
+                    self.single_line_box_height(),
                     window,
                 ))
             })

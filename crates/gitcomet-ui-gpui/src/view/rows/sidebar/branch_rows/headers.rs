@@ -28,8 +28,11 @@ impl SidebarPaneView {
         let repo_id = ctx.repo_id;
         let is_collapsed_popover = ctx.is_collapsed_popover;
         let (icon_path, label): (&'static str, SharedString) = match section {
-            BranchSection::Local => ("icons/computer.svg", "Local Branches".into()),
-            BranchSection::Remote => ("icons/cloud.svg", "Remote Branches".into()),
+            BranchSection::Local => (
+                "icons/computer.svg",
+                crate::i18n::tr("Local Branches").into(),
+            ),
+            BranchSection::Remote => ("icons/cloud.svg", crate::i18n::tr("Remote Branches").into()),
         };
         let tooltip = label.clone();
         let section_key = match section {
@@ -160,7 +163,7 @@ impl SidebarPaneView {
                     .whitespace_nowrap()
                     .font_weight(FontWeight::MEDIUM)
                     .text_color(theme.colors.foreground.primary)
-                    .child("Stashes"),
+                    .child(crate::i18n::tr("Stashes")),
             )
             .when(show_stash_spinner, |d| {
                 d.child(
@@ -253,7 +256,7 @@ impl SidebarPaneView {
                     .whitespace_nowrap()
                     .font_weight(FontWeight::MEDIUM)
                     .text_color(theme.colors.foreground.primary)
-                    .child("Tags"),
+                    .child(crate::i18n::tr("Tags")),
             )
             .when(show_tags_spinner, |d| {
                 d.child(
@@ -349,7 +352,7 @@ impl SidebarPaneView {
                     .whitespace_nowrap()
                     .font_weight(FontWeight::MEDIUM)
                     .text_color(theme.colors.foreground.primary)
-                    .child("Worktrees"),
+                    .child(crate::i18n::tr("Related Git worktrees (advanced)")),
             )
             .when(show_worktrees_spinner, |d| {
                 d.child(
@@ -447,7 +450,7 @@ impl SidebarPaneView {
                     .whitespace_nowrap()
                     .font_weight(FontWeight::MEDIUM)
                     .text_color(theme.colors.foreground.primary)
-                    .child("Submodules"),
+                    .child(crate::i18n::tr("Submodules")),
             )
             .when(show_submodules_spinner, |d| {
                 d.child(

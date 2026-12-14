@@ -55,6 +55,6 @@ pub(crate) fn history_mode_label(mode: HistoryMode) -> &'static str {
     history_mode_ui_specs()
         .iter()
         .find(|spec| spec.mode == mode)
-        .map(|spec| spec.label)
-        .unwrap_or("Unknown")
+        .map(|spec| crate::i18n::tr(spec.label))
+        .unwrap_or(crate::i18n::tr("Unknown"))
 }

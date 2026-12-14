@@ -322,7 +322,7 @@ fn terminal_external_draft_save_trims_multiline_args_before_persistence(
         );
         assert_eq!(program_input, "  wezterm  ");
         assert_eq!(args_input, "  start  \n\n  --cwd  \n  {cwd}  \n");
-        assert_eq!(status.as_deref(), Some("External terminal settings saved."));
+        assert_eq!(status.as_deref(), Some("外部终端设置已保存。"));
     });
 }
 
@@ -421,6 +421,43 @@ fn terminal_external_draft_save_and_reset(cx: &mut gpui::TestAppContext) {
         );
         assert_eq!(external_program_input, "wezterm");
         assert_eq!(external_args_input, "start\n--cwd\n{cwd}");
-        assert_eq!(status.as_deref(), Some("External terminal draft reset."));
+        assert_eq!(status.as_deref(), Some("外部终端草稿已重置。"));
     });
+}
+
+#[gpui::test]
+fn settings_terminal_validation_and_picker_localize_before_launch(cx: &mut gpui::TestAppContext) {
+    let (view, cx) = cx.add_window_view(SettingsWindowView::new);
+    view.update(cx, |settings, cx| {
+        settings.set_external_terminal_mode(ExternalTerminalMode::CustomProgram, cx);
+        settings
+            .terminal_external_program_input
+            .update(cx, |input, cx| input.set_text("", cx));
+        settings.test_terminal_launch_from_draft(cx);
+        let status = settings
+            .terminal_status
+            .as_ref()
+            .expect("validation feedback");
+        assert!(status.is_error);
+        assert_eq!(
+            status.text.as_ref(),
+            "测试启动失败：请在“设置 → 终端”中配置自定义终端启动程序。"
+        );
+    });
+    cx.update(|window, app| {
+        view.update(app, |settings, cx| {
+            settings.browse_terminal_program_input(
+                TerminalProgramInputTarget::ExternalTerminal,
+                window,
+                cx,
+            );
+        });
+    });
+    assert!(cx.did_prompt_for_paths());
+    cx.simulate_path_prompt_response(|options| {
+        assert_eq!(options.prompt.as_deref(), Some("选择终端启动程序"));
+        assert!(options.files && !options.multiple);
+        None
+    });
+    cx.run_until_parked();
 }

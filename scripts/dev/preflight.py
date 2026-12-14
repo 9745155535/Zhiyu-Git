@@ -12,7 +12,7 @@ import time
 ROOT = Path(__file__).resolve().parents[2]
 CHECKS = (
     ("formatting", ["cargo", "fmt", "--all", "--check"]),
-    ("source layout", ["bash", "scripts/check-rust-source-size.sh"]),
+    ("source layout", [sys.executable, "scripts/ci/source_layout.py"]),
     ("identity literals", [sys.executable, "scripts/ci/identity_literals.py"]),
     ("scorecard", [sys.executable, "scripts/ci/scorecard.py", "check"]),
     ("documentation links", [sys.executable, "scripts/ci/doc_links.py"]),

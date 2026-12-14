@@ -31,9 +31,10 @@ impl From<HistoryScopeSetting> for LogScope {
 /// The stored form of [`HistoryFocus`]. Spelled out here rather than derived on
 /// the domain type so the on-disk shape stays independent of the `Arc<str>`
 /// fields the walk uses.
-#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[derive(Clone, Debug, Deserialize, Eq, Hash, PartialEq, Serialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub(super) enum HistoryFocusSetting {
+    AllBranches,
     LocalBranch { name: String },
     RemoteBranch { remote: String, branch: String },
     Remote { name: String },
@@ -74,6 +75,7 @@ where
 impl From<&HistoryFocus> for HistoryFocusSetting {
     fn from(value: &HistoryFocus) -> Self {
         match value {
+            HistoryFocus::AllBranches => Self::AllBranches,
             HistoryFocus::LocalBranch { name } => Self::LocalBranch {
                 name: name.to_string(),
             },
@@ -94,6 +96,7 @@ impl From<&HistoryFocus> for HistoryFocusSetting {
 impl From<HistoryFocusSetting> for HistoryFocus {
     fn from(value: HistoryFocusSetting) -> Self {
         match value {
+            HistoryFocusSetting::AllBranches => Self::AllBranches,
             HistoryFocusSetting::LocalBranch { name } => Self::local_branch(name),
             HistoryFocusSetting::RemoteBranch { remote, branch } => {
                 Self::remote_branch(remote, branch)
@@ -104,7 +107,7 @@ impl From<HistoryFocusSetting> for HistoryFocus {
     }
 }
 
-#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[derive(Clone, Copy, Debug, Deserialize, Eq, Hash, PartialEq, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub(super) enum HistoryModeSetting {
     FullReachable,

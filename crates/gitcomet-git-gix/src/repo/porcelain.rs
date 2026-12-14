@@ -2,8 +2,8 @@ use super::GixRepo;
 use super::remotes::tracking_refs_for_remote_branch;
 use crate::util::{
     bytes_to_text_preserving_utf8, git_command_failed_error, git_command_failed_error_with_id,
-    git_workdir_cmd_for, path_buf_from_git_bytes, run_git_raw_output, run_git_simple,
-    run_git_simple_with_paths, validate_hex_commit_id, validate_ref_like_arg,
+    path_buf_from_git_bytes, run_git_raw_output, run_git_simple, run_git_simple_with_paths,
+    validate_hex_commit_id, validate_ref_like_arg,
 };
 use gitcomet_core::domain::{CommitId, FileStatusKind, StashEntry, Upstream};
 use gitcomet_core::error::{Error, ErrorKind, GitFailure, GitFailureId};
@@ -555,6 +555,7 @@ impl GixRepo {
     pub(super) fn rename_branch_impl(&self, old_name: &str, new_name: &str) -> Result<()> {
         validate_ref_like_arg(old_name, "branch name")?;
         validate_ref_like_arg(new_name, "branch name")?;
+        self.ensure_rename_source_is_local(old_name, "git branch -m")?;
         if self.local_branch_exists(new_name)? {
             return Err(branch_already_exists_error("git branch -m", new_name));
         }
@@ -633,6 +634,15 @@ impl GixRepo {
         Ok((!self.is_own_workdir(&path)).then_some(path))
     }
 
+    fn ensure_rename_source_is_local(&self, name: &str, command: &str) -> Result<()> {
+        if let Some(path) = self.branch_checked_out_in_other_worktree_impl(name)? {
+            return Err(Error::new(ErrorKind::Git(
+                GitFailure::branch_checked_out_elsewhere(command, name, &path),
+            )));
+        }
+        Ok(())
+    }
+
     pub(super) fn rename_branch_force_impl(&self, old_name: &str, new_name: &str) -> Result<()> {
         validate_ref_like_arg(old_name, "branch name")?;
         validate_ref_like_arg(new_name, "branch name")?;
@@ -641,6 +651,7 @@ impl GixRepo {
                 "invalid branch rename: old and new names are the same".to_string(),
             )));
         }
+        self.ensure_rename_source_is_local(old_name, "git branch -M")?;
 
         let repo = self.reopen_repo()?;
         let Some(worktree) = branch_in_use_worktree_path(&repo, new_name)? else {
@@ -674,18 +685,8 @@ impl GixRepo {
             .arg(old_name);
         run_git_simple(cmd, "git checkout -B")?;
 
-        let repo = self.reopen_repo()?;
-        if let Some(worktree) = branch_in_use_worktree_path(&repo, old_name)? {
-            let path = self.validated_worktree_workdir(&repo, worktree, old_name)?;
-            if self.is_own_workdir(&path) {
-                return Err(Error::new(ErrorKind::Backend(format!(
-                    "branch '{old_name}' is unexpectedly still checked out here"
-                ))));
-            }
-            let mut cmd = git_workdir_cmd_for(&path);
-            cmd.arg("checkout").arg("--detach");
-            run_git_simple(cmd, "git checkout --detach")?;
-        }
+        // Recheck before removing the old ref; never detach another checkout.
+        self.ensure_rename_source_is_local(old_name, "git branch -M")?;
         delete_local_branch_ref_and_config(&self.reopen_repo()?, old_name)
     }
 
@@ -763,8 +764,18 @@ impl GixRepo {
         delete_local_branch_ref_and_config(&repo, name)
     }
 
+    fn ensure_branch_checkout_ready(&self) -> Result<()> {
+        if self.operation_state_on_disk()? {
+            return Err(Error::new(ErrorKind::Backend(
+                "Finish the current Git operation before switching branches".into(),
+            )));
+        }
+        Ok(())
+    }
+
     pub(super) fn checkout_branch_impl(&self, name: &str) -> Result<()> {
         validate_ref_like_arg(name, "branch name")?;
+        self.ensure_branch_checkout_ready()?;
 
         let mut cmd = self.git_workdir_cmd();
         // The trailing `--` makes `name` a branch or nothing: without it a
@@ -787,6 +798,7 @@ impl GixRepo {
     ) -> Result<()> {
         validate_ref_like_arg(name, "branch name")?;
         validate_ref_like_arg(target.as_ref(), "branch target")?;
+        self.ensure_branch_checkout_ready()?;
 
         let mut cmd = self.git_workdir_cmd();
         cmd.arg("checkout")
@@ -808,6 +820,7 @@ impl GixRepo {
         validate_ref_like_arg(remote, "remote name")?;
         validate_ref_like_arg(branch, "branch name")?;
         validate_ref_like_arg(local_branch, "branch name")?;
+        self.ensure_branch_checkout_ready()?;
 
         let upstream = Upstream {
             remote: remote.to_string(),

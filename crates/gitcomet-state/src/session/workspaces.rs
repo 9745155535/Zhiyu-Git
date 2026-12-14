@@ -111,10 +111,35 @@ pub struct Workspace {
     pub custom_name: Option<String>,
     pub color: Option<WorkspaceColor>,
     pub repositories: Vec<PathBuf>,
+    /// Some, including an empty catalog, marks an explicitly managed workspace.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub projects: Option<Vec<super::WorkspaceProject>>,
+    /// User-authored texts belong to this workspace independently of its projects.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub contexts: Vec<super::WorkspaceContextText>,
+    /// A destination preference for future copies, never a request to move existing ones.
+    #[serde(
+        default,
+        deserialize_with = "lenient",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub copy_root: Option<PathBuf>,
+    /// The folder opened to assemble this workspace; future default copies live here.
+    #[serde(
+        default,
+        deserialize_with = "lenient",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub directory: Option<PathBuf>,
     pub active_repository: Option<PathBuf>,
     pub restore_on_launch: bool,
     pub last_activation_order: u64,
     pub layout: WorkspaceLayout,
+    #[serde(
+        default,
+        skip_serializing_if = "super::WorkspaceChangesUiState::is_default"
+    )]
+    pub changes_ui: super::WorkspaceChangesUiState,
     pub placement: PortableWindowPlacement,
     /// Theme override in the global `theme_mode` key space; None follows the app.
     pub theme_mode: Option<String>,
@@ -151,10 +176,15 @@ impl Workspace {
             custom_name: None,
             color: None,
             repositories,
+            projects: None,
+            contexts: Vec::new(),
+            copy_root: None,
+            directory: None,
             active_repository,
             restore_on_launch: true,
             last_activation_order: 0,
             layout: WorkspaceLayout::default(),
+            changes_ui: super::WorkspaceChangesUiState::default(),
             placement: PortableWindowPlacement::default(),
             theme_mode: None,
             created_at: Some(unix_time_now()),
@@ -166,11 +196,44 @@ impl Workspace {
     /// Personalized workspaces outlive their last repository; anonymous ones
     /// are deleted with it.
     pub fn is_customized(&self) -> bool {
-        is_customized_parts(
-            self.custom_name.as_deref(),
-            self.color,
-            self.theme_mode.as_deref(),
-        )
+        self.projects.is_some()
+            || !self.contexts.is_empty()
+            || self.copy_root.is_some()
+            || self.directory.is_some()
+            || is_customized_parts(
+                self.custom_name.as_deref(),
+                self.color,
+                self.theme_mode.as_deref(),
+            )
+    }
+
+    pub fn native(name: impl Into<String>) -> Self {
+        let mut workspace = Self::new(Vec::new());
+        workspace.custom_name = Some(name.into());
+        workspace.projects = Some(Vec::new());
+        workspace
+    }
+
+    pub fn enable_project_catalog(&mut self) -> bool {
+        if self.projects.is_some() {
+            return false;
+        }
+        let mut projects = super::workspace_projects::retained_projects(&[], &self.repositories);
+        // This converts an existing repository session rather than adding new
+        // projects. Let each live repository supply its previous viewing choice.
+        for project in &mut projects {
+            project.history = None;
+        }
+        self.projects = Some(projects);
+        true
+    }
+
+    pub fn project_name(&self, workdir: &Path) -> Option<&str> {
+        self.projects
+            .as_ref()?
+            .iter()
+            .find(|project| project.workdir == workdir)
+            .map(|project| project.name.as_str())
     }
 
     pub fn display_name(&self) -> String {
@@ -214,6 +277,26 @@ pub(super) struct WorkspaceFile {
     pub(super) color: Option<WorkspaceColor>,
     #[serde(default)]
     pub(super) repositories: Vec<String>,
+    #[serde(
+        default,
+        deserialize_with = "super::workspace_projects::lenient_project_catalog",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub(super) projects: Option<Vec<super::WorkspaceProject>>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub(super) contexts: Vec<super::WorkspaceContextText>,
+    #[serde(
+        default,
+        deserialize_with = "lenient",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub(super) copy_root: Option<PathBuf>,
+    #[serde(
+        default,
+        deserialize_with = "lenient",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub(super) directory: Option<PathBuf>,
     #[serde(default)]
     pub(super) active_repository: Option<String>,
     #[serde(default = "restore_on_launch_default")]
@@ -222,6 +305,12 @@ pub(super) struct WorkspaceFile {
     pub(super) last_activation_order: u64,
     #[serde(default, deserialize_with = "lenient")]
     pub(super) layout: WorkspaceLayout,
+    #[serde(
+        default,
+        deserialize_with = "lenient",
+        skip_serializing_if = "super::WorkspaceChangesUiState::is_default"
+    )]
+    pub(super) changes_ui: super::WorkspaceChangesUiState,
     #[serde(default, deserialize_with = "lenient")]
     pub(super) placement: PortableWindowPlacement,
     #[serde(default)]
@@ -258,11 +347,15 @@ where
 
 impl WorkspaceFile {
     fn is_customized(&self) -> bool {
-        is_customized_parts(
-            self.custom_name.as_deref(),
-            self.color,
-            self.theme_mode.as_deref(),
-        )
+        self.projects.is_some()
+            || !self.contexts.is_empty()
+            || self.copy_root.is_some()
+            || self.directory.is_some()
+            || is_customized_parts(
+                self.custom_name.as_deref(),
+                self.color,
+                self.theme_mode.as_deref(),
+            )
     }
 }
 
@@ -274,38 +367,43 @@ pub fn persist_workspaces(workspaces: &[Workspace]) -> io::Result<()> {
 }
 
 pub fn persist_workspaces_to_path(workspaces: &[Workspace], path: &Path) -> io::Result<()> {
-    update_session_file(path, |file| {
-        let stored_workspaces = workspaces_to_file(workspaces);
+    super::workspace_recovery::persist_workspaces_with_retirements_to_path(
+        workspaces,
+        &BTreeSet::new(),
+        path,
+    )
+    .map(|_| ())
+}
 
-        // Keep the legacy projection coherent while the UI transition is in
-        // progress and for diagnostics/performance tooling that still reads
-        // the old single-window fields. Closed workspaces must not leak into this
-        // projection or they would be restored by an older launch path.
-        // An empty (customized) workspace must not blank the projection.
-        let projected = stored_workspaces
-            .iter()
-            .filter(|workspace| workspace.restore_on_launch && !workspace.repositories.is_empty())
-            .max_by_key(|workspace| workspace.last_activation_order);
-        if let Some(workspace) = projected {
-            file.open_repos.clone_from(&workspace.repositories);
-            file.active_repo.clone_from(&workspace.active_repository);
-            file.sidebar_width = workspace.layout.sidebar_width;
-            file.details_width = workspace.layout.details_width;
-            file.sidebar_collapsed = Some(workspace.layout.sidebar_collapsed);
-            file.change_tracking_height = workspace.layout.change_tracking_height;
-            file.untracked_height = workspace.layout.untracked_height;
-            if let Some(frame) = workspace.placement.normal_frame {
-                file.window_width = Some(frame.width);
-                file.window_height = Some(frame.height);
-            }
-        } else {
-            file.open_repos.clear();
-            file.active_repo = None;
+pub(super) fn apply_workspaces(file: &mut UiSessionFile, workspaces: &[Workspace]) {
+    let stored_workspaces = workspaces_to_file(workspaces);
+
+    // Keep the legacy projection coherent while the UI transition is in
+    // progress and for diagnostics/performance tooling that still reads
+    // the old single-window fields. Closed workspaces must not leak into this
+    // projection or they would be restored by an older launch path.
+    // An empty (customized) workspace must not blank the projection.
+    let projected = stored_workspaces
+        .iter()
+        .filter(|workspace| workspace.restore_on_launch && !workspace.repositories.is_empty())
+        .max_by_key(|workspace| workspace.last_activation_order);
+    if let Some(workspace) = projected {
+        file.open_repos.clone_from(&workspace.repositories);
+        file.active_repo.clone_from(&workspace.active_repository);
+        file.sidebar_width = workspace.layout.sidebar_width;
+        file.details_width = workspace.layout.details_width;
+        file.sidebar_collapsed = Some(workspace.layout.sidebar_collapsed);
+        file.change_tracking_height = workspace.layout.change_tracking_height;
+        file.untracked_height = workspace.layout.untracked_height;
+        if let Some(frame) = workspace.placement.normal_frame {
+            file.window_width = Some(frame.width);
+            file.window_height = Some(frame.height);
         }
-        file.workspaces = Some(stored_workspaces);
-
-        SessionUpdate::Write
-    })
+    } else {
+        file.open_repos.clear();
+        file.active_repo = None;
+    }
+    file.workspaces = Some(stored_workspaces);
 }
 
 pub(super) fn parse_workspaces(workspaces: Vec<WorkspaceFile>) -> Vec<Workspace> {
@@ -327,15 +425,25 @@ pub(super) fn parse_workspaces(workspaces: Vec<WorkspaceFile>) -> Vec<Workspace>
             .filter(|path| !path.is_empty())
             .map(path_from_storage_key)
             .filter(|path| repositories.contains(path));
+        let changes_ui = workspace.changes_ui.retained_for(&repositories);
+        let projects = workspace
+            .projects
+            .as_deref()
+            .map(|projects| super::workspace_projects::retained_projects(projects, &repositories));
         parsed.push(Workspace {
             id: workspace.id,
             custom_name: workspace.custom_name.and_then(non_empty_string),
             color: workspace.color,
             repositories,
+            projects,
+            contexts: workspace.contexts,
+            copy_root: workspace.copy_root,
+            directory: workspace.directory.filter(|path| path.is_absolute()),
             active_repository,
             restore_on_launch: workspace.restore_on_launch,
             last_activation_order: workspace.last_activation_order,
             layout: workspace.layout,
+            changes_ui,
             placement: workspace.placement,
             theme_mode: workspace.theme_mode.and_then(non_empty_string),
             created_at: workspace.created_at,
@@ -376,10 +484,17 @@ pub(super) fn workspaces_to_file(workspaces: &[Workspace]) -> Vec<WorkspaceFile>
                 .iter()
                 .map(|path| path_storage_key(path))
                 .collect(),
+            copy_root: workspace.copy_root.clone(),
+            directory: workspace.directory.clone(),
+            projects: workspace.projects.as_deref().map(|projects| {
+                super::workspace_projects::retained_projects(projects, &repositories)
+            }),
+            contexts: workspace.contexts.clone(),
             active_repository,
             restore_on_launch: workspace.restore_on_launch,
             last_activation_order: workspace.last_activation_order,
             layout: workspace.layout.clone(),
+            changes_ui: workspace.changes_ui.retained_for(&repositories),
             placement: workspace.placement.clone(),
             theme_mode: workspace.theme_mode.clone().and_then(non_empty_string),
             created_at: workspace.created_at,
@@ -402,6 +517,10 @@ pub(super) fn legacy_workspace_from_projection(file: &UiSessionFile) -> Option<W
         custom_name: None,
         color: None,
         repositories: file.open_repos.clone(),
+        projects: None,
+        contexts: Vec::new(),
+        copy_root: None,
+        directory: None,
         active_repository: file.active_repo.clone(),
         restore_on_launch: true,
         last_activation_order: 1,
@@ -413,6 +532,7 @@ pub(super) fn legacy_workspace_from_projection(file: &UiSessionFile) -> Option<W
             untracked_height: file.untracked_height,
         },
         placement: PortableWindowPlacement::default(),
+        changes_ui: super::WorkspaceChangesUiState::default(),
         theme_mode: None,
         created_at: None,
         last_opened_at: None,

@@ -1,0 +1,24 @@
+{
+  "product": "枝域 Git",
+  "status": "UI 设计提案，尚待用户选择，非已实现软件截图",
+  "mode": "内置 image_gen",
+  "screens": [
+    {
+      "title": "Git 日志",
+      "file": "01-git-log-v2.png"
+    },
+    {
+      "title": "工作空间变更",
+      "file": "02-workspace-changes.png"
+    },
+    {
+      "title": "工作空间管理与批量导入",
+      "file": "03-workspace-manager-v2.png"
+    }
+  ],
+  "prompt_files": [
+    "prompts.json",
+    "retry-prompts.json",
+    "refinement-prompts.json"
+  ]
+}

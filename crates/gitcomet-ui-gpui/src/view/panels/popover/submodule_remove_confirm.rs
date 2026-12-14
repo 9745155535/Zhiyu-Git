@@ -8,7 +8,7 @@ pub(super) fn panel(
 ) -> gpui::Div {
     let theme = AppTheme::current(cx);
 
-    ConfirmDialog::new("Remove submodule", DIALOG_420_WIDTH)
+    ConfirmDialog::new(crate::i18n::tr("Remove submodule"), DIALOG_420_WIDTH)
         .text(theme, path.display().to_string())
         .render(
             theme,
@@ -18,7 +18,7 @@ pub(super) fn panel(
                 theme,
                 cx,
             ),
-            components::Button::new("submodule_remove_go", "Remove")
+            components::Button::new("submodule_remove_go", crate::i18n::tr("Remove"))
                 .style(components::ButtonStyle::Danger)
                 .on_click(theme, cx, move |this, _e, _w, cx| {
                     this.store.dispatch(Msg::RemoveSubmodule {

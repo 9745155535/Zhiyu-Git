@@ -1,3 +1,4 @@
+use crate::i18n::tr;
 use crate::kit::click::PointerClickExt as _;
 use crate::kit::focus_order::{TabScope, TabScopeExt as _};
 use crate::kit::interaction::{self as controls, ControlInteractionExt as _};
@@ -33,12 +34,24 @@ pub(crate) struct CommandEntry {
 }
 
 impl CommandEntry {
+    pub(crate) fn effective_shortcut(&self, cx: &gpui::App) -> Shortcut {
+        crate::keymap::Keymap::current(cx).shortcut(self.id, self.shortcut)
+    }
+
+    fn display_label(&self, bare: bool) -> String {
+        if bare && self.id == Command::AnnexGetAll.id() {
+            format!("{} (all versions)", self.label())
+        } else {
+            self.label().into_owned()
+        }
+    }
     /// The label as shown and matched, naming the product for `{app}`.
     pub(crate) fn label(&self) -> std::borrow::Cow<'static, str> {
-        if self.label.contains("{app}") {
-            std::borrow::Cow::Owned(self.label.replace("{app}", crate::view::product_name()))
+        let label = crate::i18n::tr(self.label);
+        if label.contains("{app}") {
+            std::borrow::Cow::Owned(label.replace("{app}", crate::view::product_name()))
         } else {
-            std::borrow::Cow::Borrowed(self.label)
+            std::borrow::Cow::Borrowed(label)
         }
     }
 }
@@ -1038,6 +1051,42 @@ pub(crate) const COMMANDS: &[CommandEntry] = &[
         requires_repo: true,
         needs: Needs::GitAnnexRepo,
     },
+    CommandEntry {
+        id: Command::WorkspaceCommit.id(),
+        label: "Workspace changes",
+        shortcut: Shortcut::None,
+        category: "Workspace",
+        keywords: "commit idea 提交 工作空间",
+        requires_repo: false,
+        needs: Needs::Nothing,
+    },
+    CommandEntry {
+        id: Command::WorkspaceLog.id(),
+        label: "Git Log",
+        shortcut: Shortcut::None,
+        category: "Workspace",
+        keywords: "history idea 日志 工作空间",
+        requires_repo: false,
+        needs: Needs::Nothing,
+    },
+    CommandEntry {
+        id: Command::WorkspaceUpdate.id(),
+        label: "Update projects",
+        shortcut: Shortcut::None,
+        category: "Workspace",
+        keywords: "pull sync idea 更新 拉取 工作空间",
+        requires_repo: false,
+        needs: Needs::Nothing,
+    },
+    CommandEntry {
+        id: Command::WorkspacePush.id(),
+        label: "Push projects",
+        shortcut: Shortcut::None,
+        category: "Workspace",
+        keywords: "push sync idea 推送 工作空间",
+        requires_repo: false,
+        needs: Needs::Nothing,
+    },
 ];
 
 /// A palette entry that survived filtering, plus the label byte positions the
@@ -1094,16 +1143,24 @@ pub(crate) fn filtered_commands_with(
                 .or_else(|| {
                     // Keyword hits carry no highlight positions and sort behind
                     // every label hit.
-                    fuzzy_subsequence_match(entry.keywords, query).map(|(score, _)| {
-                        (
-                            score + KEYWORD_MATCH_PENALTY,
-                            order,
-                            CommandMatch {
-                                entry,
-                                positions: Vec::new(),
-                            },
-                        )
-                    })
+                    fuzzy_subsequence_match(entry.label, query)
+                        .or_else(|| {
+                            fuzzy_subsequence_match(
+                                crate::i18n::translate(true, entry.label),
+                                query,
+                            )
+                        })
+                        .or_else(|| fuzzy_subsequence_match(entry.keywords, query))
+                        .map(|(score, _)| {
+                            (
+                                score + KEYWORD_MATCH_PENALTY,
+                                order,
+                                CommandMatch {
+                                    entry,
+                                    positions: Vec::new(),
+                                },
+                            )
+                        })
                 })
         })
         .collect();
@@ -1175,7 +1232,7 @@ impl CommandPaletteView {
         let query_input = cx.new(|cx| {
             components::TextInput::new(
                 components::TextInputOptions {
-                    placeholder: "Search commands…".into(),
+                    placeholder: tr("Search commands…").into(),
                     chromeless: true,
                     // Tab walks the command list.
                     tab: components::TextInputTab::Report,
@@ -1445,13 +1502,10 @@ impl CommandPaletteView {
             font_weight: Some(FontWeight::BOLD),
             ..gpui::HighlightStyle::default()
         };
-        let mut ranges: Vec<(std::ops::Range<usize>, gpui::HighlightStyle)> = Vec::new();
-        for &position in positions {
-            match ranges.last_mut() {
-                Some((range, _)) if range.end == position => range.end = position + 1,
-                _ => ranges.push((position..position + 1, highlight)),
-            }
-        }
+        let ranges: Vec<_> = command_highlight_ranges(label, positions)
+            .into_iter()
+            .map(|range| (range, highlight))
+            .collect();
         let focus_range = ranges.first().map(|(range, _)| range.clone());
         let mut text = components::TruncatedText::new(label.to_owned(), theme.ui_text(14.0))
             .profile(components::TextTruncationProfile::End)
@@ -1491,7 +1545,7 @@ impl CommandPaletteView {
                             .text_size(theme.ui_text(12.0))
                             .font_weight(FontWeight::MEDIUM)
                             .text_color(theme.colors.foreground.secondary)
-                            .child(title)
+                            .child(crate::i18n::tr(title))
                             .into_any_element(),
                         false,
                     ),
@@ -1544,12 +1598,7 @@ impl CommandPaletteView {
                         } else {
                             theme.colors.foreground.primary
                         };
-                        let display_label =
-                            if self.context.is_bare && command.id == Command::AnnexGetAll.id() {
-                                format!("{} (all versions)", command.label())
-                            } else {
-                                command.label().into_owned()
-                            };
+                        let display_label = command.display_label(self.context.is_bare);
                         let label = div()
                             .flex()
                             .items_center()
@@ -1583,7 +1632,8 @@ impl CommandPaletteView {
                             }
                             Some(_) => {}
                             None => {
-                                if let Some(shortcut_text) = command.shortcut.label() {
+                                if let Some(shortcut_text) = command.effective_shortcut(cx).label()
+                                {
                                     content = content.child(components::shortcut_keys(
                                         &shortcut_text,
                                         theme,
@@ -1654,7 +1704,7 @@ impl Render for CommandPaletteView {
                 .px(scaled_px(12.0))
                 .text_size(theme.ui_text(14.0))
                 .text_color(theme.colors.foreground.secondary)
-                .child("No matching commands")
+                .child(crate::i18n::tr("No matching commands"))
                 .into_any_element()
         } else {
             let scrollbar_gutter =
@@ -1730,35 +1780,51 @@ impl Render for CommandPaletteView {
     }
 }
 
-/// Case-insensitive subsequence match of `query` inside `label` (both ASCII).
+fn command_highlight_ranges(label: &str, positions: &[usize]) -> Vec<std::ops::Range<usize>> {
+    let mut ranges: Vec<std::ops::Range<usize>> = Vec::new();
+    for &position in positions {
+        let Some(character) = label.get(position..).and_then(|text| text.chars().next()) else {
+            continue;
+        };
+        let end = position + character.len_utf8();
+        match ranges.last_mut() {
+            Some(range) if range.end == position => range.end = end,
+            _ => ranges.push(position..end),
+        }
+    }
+    ranges
+}
+
+/// Case-insensitive subsequence match, preserving UTF-8 character boundaries.
 /// Returns `(score, matched byte positions)`; lower scores are better.
 /// Contiguous matches beat gapped ones, word-boundary hits beat mid-word hits,
 /// and earlier matches beat later ones — so "push" ranks "Push" over
 /// "Force Push", and "cb" still finds "Create Branch".
 fn fuzzy_subsequence_match(label: &str, query: &str) -> Option<(i32, Vec<usize>)> {
-    let label_bytes = label.as_bytes();
     let mut positions = Vec::with_capacity(query.len());
     let mut gaps: i32 = 0;
     let mut boundary_hits: i32 = 0;
-    let mut search_from = 0usize;
+    let mut characters = label.char_indices().enumerate();
+    let mut previous_character: Option<char> = None;
+    let mut previous_match = None;
 
-    for query_byte in query.bytes() {
-        let target = query_byte.to_ascii_lowercase();
-        let found = label_bytes
-            .iter()
-            .enumerate()
-            .skip(search_from)
-            .find(|(_, label_byte)| label_byte.to_ascii_lowercase() == target)
-            .map(|(ix, _)| ix)?;
-
-        if positions.last().is_some_and(|&prev| found > prev + 1) {
+    for target in query.chars() {
+        let (found, byte, boundary) = loop {
+            let (index, (byte, character)) = characters.next()?;
+            let boundary = previous_character.is_none_or(|previous| !previous.is_alphanumeric());
+            previous_character = Some(character);
+            if character.to_lowercase().eq(target.to_lowercase()) {
+                break (index, byte, boundary);
+            }
+        };
+        if previous_match.is_some_and(|previous| found > previous + 1) {
             gaps += 1;
         }
-        if found == 0 || !label_bytes[found - 1].is_ascii_alphanumeric() {
+        if boundary {
             boundary_hits += 1;
         }
-        positions.push(found);
-        search_from = found + 1;
+        positions.push(byte);
+        previous_match = Some(found);
     }
 
     let first = positions.first().copied().unwrap_or(0) as i32;
@@ -1767,6 +1833,29 @@ fn fuzzy_subsequence_match(label: &str, query: &str) -> Option<(i32, Vec<usize>)
 
 #[cfg(test)]
 mod tests {
+
+    #[test]
+    fn unicode_command_matching_and_highlights_keep_character_boundaries() {
+        let (_, positions) = fuzzy_subsequence_match("暂存所有变更", "存变").unwrap();
+        assert_eq!(positions, vec![3, 12]);
+        assert_eq!(
+            command_highlight_ranges("暂存所有变更", &positions),
+            vec![3..6, 12..15]
+        );
+        assert_eq!(command_highlight_ranges("修复🐛", &[3, 6]), vec![3..10]);
+        assert!(fuzzy_subsequence_match("Änderung", "änder").is_some());
+    }
+
+    #[test]
+    fn commands_are_searchable_in_chinese_and_english() {
+        for query in ["提交", "commit"] {
+            assert!(
+                filtered_commands(true, query)
+                    .iter()
+                    .any(|entry| entry.id == "commit")
+            );
+        }
+    }
 
     #[test]
     fn git_annex_commands_explain_each_missing_precondition() {
@@ -1885,9 +1974,29 @@ mod tests {
 
     #[test]
     fn label_matches_outrank_keyword_matches() {
-        let matches = filtered_commands(true, "re");
+        static ENTRIES: [CommandEntry; 2] = [
+            CommandEntry {
+                id: "test-label-match",
+                label: "Foobar action",
+                shortcut: Shortcut::None,
+                category: "Test",
+                requires_repo: false,
+                keywords: "",
+                needs: Needs::Nothing,
+            },
+            CommandEntry {
+                id: "test-keyword-match",
+                label: "Another action",
+                shortcut: Shortcut::None,
+                category: "Test",
+                requires_repo: false,
+                keywords: "foobar",
+                needs: Needs::Nothing,
+            },
+        ];
+        let matches = filtered_commands_with(&ENTRIES, true, "foobar");
         let first = matches.first().expect("at least one match");
-
+        assert_eq!(first.id, "test-label-match");
         assert!(
             !first.positions.is_empty(),
             "expected a label match to lead, got the keyword hit {}",
@@ -1917,7 +2026,14 @@ mod tests {
         let matches = filtered_commands(true, "push");
         let first = matches.first().expect("at least one match");
         assert_eq!(first.label, "Push");
-        assert_eq!(first.positions, vec![0, 1, 2, 3]);
+        assert_eq!(
+            first.positions,
+            if crate::i18n::is_chinese() {
+                vec![]
+            } else {
+                vec![0, 1, 2, 3]
+            }
+        );
         assert!(
             matches.iter().any(|m| m.label == "Force Push"),
             "substring hits elsewhere in the label must still be included"

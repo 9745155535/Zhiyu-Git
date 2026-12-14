@@ -62,22 +62,17 @@ fn fallback_font_picker_searches_adds_reorders_and_removes_fonts(cx: &mut gpui::
 }
 
 #[test]
-fn settings_dropdown_background_is_darker_than_card_surface() {
-    fn brightness(color: gpui::Rgba) -> f32 {
-        color.red + color.green + color.blue
+fn settings_dropdown_background_uses_the_v3_input_surface() {
+    for theme in [AppTheme::gitcomet_dark(), AppTheme::gitcomet_light()] {
+        assert_eq!(
+            settings_dropdown_background(theme),
+            theme.colors.surface.canvas
+        );
+        assert_ne!(
+            components::settings_dropdown_border_color(theme),
+            settings_dropdown_background(theme)
+        );
     }
-
-    let dark = AppTheme::gitcomet_dark();
-    assert!(
-        brightness(settings_dropdown_background(dark)) < brightness(dark.colors.surface.raised),
-        "dark dropdown surface should be darker than the card surface"
-    );
-
-    let light = AppTheme::gitcomet_light();
-    assert!(
-        brightness(settings_dropdown_background(light)) < brightness(light.colors.surface.raised),
-        "light dropdown surface should still read darker than the card surface"
-    );
 }
 
 #[gpui::test]
@@ -1467,7 +1462,7 @@ fn history_branch_names_options_update_every_main_window(cx: &mut gpui::TestAppC
         .update(&mut settings_cx, |settings, _, cx| {
             assert_eq!(
                 settings.history_branch_names,
-                HistoryBranchNamesMode::SeparateColumn
+                HistoryBranchNamesMode::Inline
             );
             settings.set_expanded_section(Some(SettingsSection::GitLogBranchNames), cx);
         })
@@ -1486,6 +1481,10 @@ fn history_branch_names_options_update_every_main_window(cx: &mut gpui::TestAppC
         settings_cx.update(|window, app| {
             let _ = window.draw(app);
         });
+        let settings_entity = settings_window
+            .update(&mut settings_cx, |_, _, cx| cx.entity())
+            .unwrap();
+        reveal_settings_control(&settings_entity, &mut settings_cx, selector);
         let option = settings_cx
             .debug_bounds(selector)
             .expect("branch names option");

@@ -48,11 +48,11 @@ impl SettingsWindowView {
         let parent = cx.weak_entity();
         let theme = self.theme;
         let _ = extension.host().open_dialog(
-            if scope == CloseScope::Application {
-                "Quit application?"
+            crate::i18n::tr(if scope == CloseScope::Application {
+                crate::i18n::tr("Quit application?")
             } else {
                 "Close Settings?"
-            },
+            }),
             move |_, cx| {
                 cx.new(|_| SettingsClosePrompt {
                     scope,
@@ -94,23 +94,20 @@ impl Render for SettingsClosePrompt {
                     .justify_end()
                     .gap_2()
                     .child(
-                        components::Button::new("settings_close_cancel", "Cancel").on_click(
-                            self.theme,
-                            cx,
-                            move |_, _, window, cx| {
+                        components::Button::new("settings_close_cancel", crate::i18n::tr("Cancel"))
+                            .on_click(self.theme, cx, move |_, _, window, cx| {
                                 let _ = cancel
                                     .update(cx, |view, cx| view.close_hosted_dialog(window, cx));
-                            },
-                        ),
+                            }),
                     )
                     .child(
                         components::Button::new(
                             "settings_close_confirm",
-                            if scope == CloseScope::Application {
+                            crate::i18n::tr(if scope == CloseScope::Application {
                                 "Quit"
                             } else {
                                 "Close"
-                            },
+                            }),
                         )
                         .on_click(
                             self.theme,
@@ -228,7 +225,7 @@ mod tests {
         cx.update(|_, app| {
             assert_eq!(
                 view.read(app).extension_dialog.as_ref().unwrap().title,
-                "Quit application?"
+                crate::i18n::tr("Quit application?")
             )
         });
     }

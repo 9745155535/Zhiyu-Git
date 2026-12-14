@@ -459,6 +459,9 @@ fn yaml_file_diff_keeps_consistent_highlighting_for_added_paths_and_keys(
     });
 
     let repo_id = gitcomet_state::model::RepoId(80);
+    // The regression compares painted syntax through line 36. Keep that
+    // entire small fixture visible at the current editor line height.
+    cx.simulate_resize(gpui::size(px(1400.0), px(1400.0)));
     let workdir = std::env::temp_dir().join(format!(
         "gitcomet_ui_test_{}_yaml_file_diff",
         std::process::id()
@@ -1210,6 +1213,7 @@ fn yaml_file_diff_fallback_matches_prepared_document_for_deployment_ci(
     let theme = cx.update(|_window, app| view.read(app).diff_renderer.read(app).theme);
 
     let repo_id = gitcomet_state::model::RepoId(180);
+    cx.simulate_resize(gpui::size(px(1400.0), px(1400.0)));
     let workdir = std::env::temp_dir().join(format!(
         "gitcomet_ui_test_{}_yaml_fallback_prepared_baseline",
         std::process::id()

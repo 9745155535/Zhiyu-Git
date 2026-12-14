@@ -1,4 +1,40 @@
 use super::*;
+
+fn reveal_settings_control(
+    view: &Entity<SettingsWindowView>,
+    cx: &mut gpui::VisualTestContext,
+    selector: &'static str,
+) {
+    let target = cx.debug_bounds(selector).expect(selector);
+    let viewport = cx
+        .debug_bounds("settings_window_scroll")
+        .expect("settings viewport");
+    let delta = if target.bottom() > viewport.bottom() {
+        target.bottom() - viewport.bottom() + px(12.0)
+    } else if target.top() < viewport.top() {
+        target.top() - viewport.top() - px(12.0)
+    } else {
+        px(0.0)
+    };
+    if delta != px(0.0) {
+        view.update(cx, |settings, cx| {
+            let offset = settings.settings_window_scroll.offset();
+            settings
+                .settings_window_scroll
+                .set_offset(point(offset.x, offset.y - delta));
+            cx.notify();
+        });
+        cx.run_until_parked();
+        cx.update(|window, app| {
+            let _ = window.draw(app);
+        });
+    }
+    let target = cx.debug_bounds(selector).expect(selector);
+    assert!(
+        target.top() >= viewport.top() && target.bottom() <= viewport.bottom(),
+        "{selector} must be exposed before interacting"
+    );
+}
 use crate::view::test_support::TestBackend;
 use gitcomet_core::process::{GitExecutableAvailability, GitExecutablePreference, GitRuntimeState};
 use gpui::{Modifiers, ScrollDelta, ScrollWheelEvent};
@@ -34,10 +70,12 @@ mod chrome_and_layout;
 mod executables;
 mod extensions;
 mod hidden_refs;
+mod keymap;
 mod large_file_tools_lifecycle;
 mod preferences;
 mod restoration;
 mod terminal;
+mod v3_layout;
 mod workspaces;
 
 fn unique_session_file(label: &str) -> PathBuf {

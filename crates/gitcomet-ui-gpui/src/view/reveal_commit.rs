@@ -5,6 +5,7 @@
 //! row — but it resolves one reference rather than filtering a fixed list, so
 //! the "list" below the input is at most a single row.
 
+use crate::i18n::tr;
 use crate::kit::click::PointerClickExt as _;
 use crate::kit::focus_order::{TabScope, TabScopeExt as _};
 use crate::kit::interaction::{self as controls, ControlInteractionExt as _};
@@ -127,7 +128,8 @@ impl RevealCommitView {
         let query_input = cx.new(|cx| {
             components::TextInput::new(
                 components::TextInputOptions {
-                    placeholder: "Paste a commit SHA, or type a branch, tag, or revision…".into(),
+                    placeholder: tr("Paste a commit SHA, or type a branch, tag, or revision…")
+                        .into(),
                     chromeless: true,
                     ..Default::default()
                 },
@@ -418,7 +420,7 @@ impl RevealCommitView {
                     .text_size(theme.ui_text(12.0))
                     .font_weight(FontWeight::MEDIUM)
                     .text_color(theme.colors.foreground.secondary)
-                    .child("Examples"),
+                    .child(crate::i18n::tr("Examples")),
             )
             .children(rows)
             .child(
@@ -562,7 +564,7 @@ impl Render for RevealCommitView {
                     .text_size(theme.ui_text(14.0))
                     .font_weight(FontWeight::BOLD)
                     .text_color(theme.colors.foreground.primary)
-                    .child("Go to"),
+                    .child(crate::i18n::tr("Go to")),
             )
             .child(
                 div()

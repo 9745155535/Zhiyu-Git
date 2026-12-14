@@ -269,7 +269,8 @@ pub(crate) use gitcomet_conflict_resolver as conflict_resolver;
 mod conflict_style_cache;
 #[cfg(feature = "benchmarks")]
 pub use diagram_preview::benchmarks::MermaidPreviewFixture;
-use gitcomet_text::{date_time, path_display};
+mod date_time;
+use gitcomet_text::path_display;
 use gitcomet_ui_media::rendered_preview::{
     RenderedPreviewKind, RenderedPreviewMode, RenderedPreviewModes,
 };
@@ -355,8 +356,18 @@ pub(crate) mod window_bootstrap;
 mod window_gates;
 use gitcomet_ui_kit::zoom_wheel;
 pub(crate) use gitcomet_ui_kit::{file_icons, icons, tooltip, tooltip_host};
+mod history_branch_filter;
 mod update_check;
+mod workspace_ai;
+mod workspace_branches;
+mod workspace_changes;
+mod workspace_history;
+mod workspace_import;
+mod workspace_import_entry;
+mod workspace_manager;
 mod workspace_picker;
+mod workspace_preview_header;
+mod workspace_sync;
 pub(crate) use update_check::{
     manual_update_check_unavailable, update_checks_available, update_checks_disabled_by_environment,
 };
@@ -443,13 +454,13 @@ pub(crate) use icons::svg_icon;
 use icons::svg_spinner;
 
 const HISTORY_COL_BRANCH_PX: f32 = 130.0;
-const HISTORY_COL_GRAPH_PX: f32 = 104.0;
+const HISTORY_COL_GRAPH_PX: f32 = 172.0;
 const HISTORY_GRAPH_FULL_WIDTH_LANES: usize = 14;
 const HISTORY_COL_GRAPH_MAX_PX: f32 = HISTORY_GRAPH_MARGIN_X_PX
     + HISTORY_GRAPH_COL_GAP_PX * (HISTORY_GRAPH_FULL_WIDTH_LANES - 1) as f32
     + HISTORY_GRAPH_MARGIN_RIGHT_PX;
-const HISTORY_COL_AUTHOR_PX: f32 = 140.0;
-const HISTORY_COL_DATE_PX: f32 = 160.0;
+const HISTORY_COL_AUTHOR_PX: f32 = 120.0;
+const HISTORY_COL_DATE_PX: f32 = 110.0;
 const HISTORY_COL_SHA_PX: f32 = 88.0;
 const HISTORY_COL_HANDLE_PX: f32 = 8.0;
 

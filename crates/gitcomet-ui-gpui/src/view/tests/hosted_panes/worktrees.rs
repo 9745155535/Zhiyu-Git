@@ -525,7 +525,7 @@ fn clicking_linked_worktree_files_renders_staged_and_unstaged_diffs(cx: &mut gpu
     crate::view::test_support::wait_for_native_tooltip(cx);
     assert_eq!(
         crate::view::test_support::tooltip_text(cx, &view).as_deref(),
-        Some("Close diff (Esc)"),
+        Some(format!("{} (Esc)", crate::i18n::tr("Close diff")).as_str()),
     );
     cx.simulate_keystrokes("escape");
     settle(cx, &view, &store, "return to worktree history", |cx| {

@@ -368,6 +368,7 @@ fn a_running_pull_refuses_a_reviewed_apply_but_a_fetch_does_not() {
     for (remote, refused) in [
         (
             crate::msg::RepoCommandEffect::Pull {
+                checked: None,
                 repo_id,
                 mode: PullMode::Default,
                 scope: gitcomet_core::services::PullFetchScope::UpstreamBranch,

@@ -3,6 +3,8 @@
 
 mod app;
 mod browser_requests;
+pub(crate) mod i18n;
+pub(crate) mod keymap;
 pub use browser_requests::{
     BrowserRequestClosed, BrowserRequestReceiver, BrowserRequestSender, browser_request_channel,
 };

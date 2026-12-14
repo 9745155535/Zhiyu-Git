@@ -2,6 +2,7 @@
 //! documentation and the live commands, searchable and grouped by where they work.
 
 use super::*;
+use crate::i18n::tr;
 use crate::kit::components::Shortcut;
 use crate::kit::{Scrollbar, ScrollbarAxis};
 use crate::view::command_palette::{self, CommandEntry};
@@ -80,8 +81,8 @@ impl State {
         }
     }
 
-    fn reset(&mut self, extensions: &[CommandEntry]) {
-        self.entries = catalog(cfg!(target_os = "macos"), extensions);
+    fn reset(&mut self, extensions: &[CommandEntry], scheme: crate::keymap::Keymap) {
+        self.entries = catalog_for_scheme(cfg!(target_os = "macos"), extensions, scheme);
         self.categories.clear();
         for entry in &self.entries {
             if !self.categories.contains(&entry.category) {
@@ -128,8 +129,10 @@ pub(super) fn open(
     window: &mut Window,
     cx: &mut gpui::Context<PopoverHost>,
 ) {
-    this.keyboard_shortcuts
-        .reset(crate::view::extension_host::palette_entries(cx));
+    this.keyboard_shortcuts.reset(
+        crate::view::extension_host::palette_entries(cx),
+        crate::keymap::Keymap::current(cx),
+    );
     let input = search_input(this, window, cx);
     input.update(cx, |input, cx| {
         input.clear_transient_key_presses();
@@ -150,7 +153,7 @@ fn search_input(
     let input = cx.new(|cx| {
         components::TextInput::new(
             components::TextInputOptions {
-                placeholder: "Search actions or keys…".into(),
+                placeholder: tr("Search actions or keys…").into(),
                 ..Default::default()
             },
             window,
@@ -295,7 +298,16 @@ fn documented(source: &str, is_macos: bool, explorer_only: bool) -> Vec<Entry> {
     result
 }
 
+#[cfg(test)]
 fn catalog(is_macos: bool, extensions: &[CommandEntry]) -> Vec<Entry> {
+    catalog_for_scheme(is_macos, extensions, crate::keymap::Keymap::Original)
+}
+
+fn catalog_for_scheme(
+    is_macos: bool,
+    extensions: &[CommandEntry],
+    scheme: crate::keymap::Keymap,
+) -> Vec<Entry> {
     static DOCUMENTED: [OnceLock<Vec<Entry>>; 2] = [OnceLock::new(), OnceLock::new()];
     let mut entries = DOCUMENTED[usize::from(is_macos)]
         .get_or_init(|| {
@@ -304,8 +316,20 @@ fn catalog(is_macos: bool, extensions: &[CommandEntry]) -> Vec<Entry> {
             entries
         })
         .clone();
+    if scheme == crate::keymap::Keymap::Idea {
+        let modifier = if is_macos { "Cmd" } else { "Ctrl" };
+        let removed = [
+            format!("{modifier}+K"),
+            format!("{modifier}+Shift+A"),
+            components::keystrokes_label_for("secondary-alt-s", is_macos),
+        ];
+        for entry in &mut entries {
+            entry.keys.retain(|key| !removed.contains(key));
+        }
+        entries.retain(|entry| !entry.keys.is_empty());
+    }
     for command in command_palette::COMMANDS.iter().chain(extensions) {
-        let key = match command.shortcut {
+        let key = match scheme.shortcut(command.id, command.shortcut) {
             Shortcut::None => continue,
             Shortcut::Secondary(suffix) => {
                 format!("{}+{suffix}", if is_macos { "Cmd" } else { "Ctrl" })
@@ -327,6 +351,15 @@ fn catalog(is_macos: bool, extensions: &[CommandEntry]) -> Vec<Entry> {
         if entries.iter().any(|entry| entry.keys.contains(&key)) {
             continue;
         }
+        let mut keys = vec![key];
+        keys.extend(
+            scheme
+                .keys(command.id)
+                .into_iter()
+                .flatten()
+                .skip(1)
+                .map(|key| components::keystrokes_label_for(key, is_macos)),
+        );
         entries.push(Entry {
             category: if command.id.starts_with("extension:") {
                 "Extensions"
@@ -335,8 +368,25 @@ fn catalog(is_macos: bool, extensions: &[CommandEntry]) -> Vec<Entry> {
             }
             .to_owned(),
             action: command.label().into_owned(),
-            keys: vec![key],
+            keys,
             note: String::new(),
+        });
+    }
+    if let Some(keys) = scheme.keys("command-palette") {
+        entries.push(Entry {
+            category: "Workspace".into(),
+            action: crate::i18n::tr("Find actions").into(),
+            keys: keys
+                .iter()
+                .map(|key| components::keystrokes_label_for(key, is_macos))
+                .collect(),
+            note: crate::i18n::tr("Outside text inputs, terminals and dialogs").into(),
+        });
+        entries.push(Entry {
+            category: "Workspace".into(),
+            action: crate::i18n::tr("Show diff in workspace tree").into(),
+            keys: vec!["Ctrl+D".into()],
+            note: crate::i18n::tr("Focus a changed file in the workspace tree first").into(),
         });
     }
     entries
@@ -432,12 +482,12 @@ fn rows(
             .child(
                 div()
                     .font_weight(FontWeight::BOLD)
-                    .child("No shortcuts found"),
+                    .child(crate::i18n::tr("No shortcuts found")),
             )
             .child(
                 div()
                     .text_color(theme.colors.foreground.secondary)
-                    .child("Try an action, a view, or a key name."),
+                    .child(crate::i18n::tr("Try an action, a view, or a key name.")),
             )
             .into_any_element();
     }
@@ -615,7 +665,7 @@ pub(super) fn panel(
     })
     .debug_selector(|| "shortcut_help_close".to_string());
 
-    ConfirmDialog::new("Keyboard shortcuts", WIDTH)
+    ConfirmDialog::new(crate::i18n::tr("Keyboard shortcuts"), WIDTH)
         .section(search)
         .divider(theme)
         .section(body)
@@ -643,6 +693,48 @@ impl PopoverHost {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn idea_keymap_reference_replaces_conflicting_chords_and_lists_commit_aliases() {
+        let entries = catalog_for_scheme(false, &[], crate::keymap::Keymap::Idea);
+        let commit = entries
+            .iter()
+            .find(|entry| entry.keys.iter().any(|key| key == "Ctrl+K"))
+            .unwrap();
+        assert_eq!(commit.action, crate::i18n::tr("Workspace changes"));
+        assert!(commit.keys.iter().any(|key| key == "Alt+0"));
+        assert_eq!(
+            entries
+                .iter()
+                .filter(|entry| entry.keys.iter().any(|key| key == "Ctrl+K"))
+                .count(),
+            1
+        );
+        let find = entries
+            .iter()
+            .find(|entry| entry.keys.iter().any(|key| key == "Ctrl+Shift+A"))
+            .unwrap();
+        assert_eq!(find.action, crate::i18n::tr("Find actions"));
+        let settings = entries
+            .iter()
+            .find(|entry| entry.keys.iter().any(|key| key == "Ctrl+Alt+S"))
+            .unwrap();
+        assert_eq!(settings.action, crate::i18n::tr("Open Settings"));
+        assert_eq!(
+            entries
+                .iter()
+                .filter(|entry| entry.keys.iter().any(|key| key == "Ctrl+Alt+S"))
+                .count(),
+            1
+        );
+        let original = catalog(false, &[]);
+        assert!(
+            original
+                .iter()
+                .any(|entry| entry.keys.iter().any(|key| key == "Ctrl+K")
+                    && entry.action != commit.action)
+        );
+    }
 
     #[test]
     fn reference_covers_documented_contexts_and_live_commands_on_both_platforms() {

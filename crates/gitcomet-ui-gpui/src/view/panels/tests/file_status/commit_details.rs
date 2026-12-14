@@ -2,6 +2,8 @@
 
 use super::*;
 
+#[path = "commit_details_outline.rs"]
+mod outline_alignment;
 #[path = "commit_reword_lifecycle.rs"]
 mod reword_lifecycle;
 
@@ -654,6 +656,7 @@ fn commit_details_message_sha_click_menu_navigate_reveals_referenced_commit(
 /// popover host alone, otherwise every caret placement would raise a menu.
 #[gpui::test]
 fn commit_details_message_click_beside_a_sha_opens_no_menu(cx: &mut gpui::TestAppContext) {
+    gitcomet_ui_kit::test_support::use_real_text_backend(cx);
     let (store, events) = AppStore::new_test(Arc::new(TestBackend));
     let (view, cx) = cx.add_window_view(|window, cx| {
         super::super::super::GitCometView::new(store, events, None, window, cx)
@@ -662,9 +665,13 @@ fn commit_details_message_click_beside_a_sha_opens_no_menu(cx: &mut gpui::TestAp
     let repo_id = gitcomet_state::model::RepoId(36);
     let current_sha = "0123456789abcdef0123456789abcdef01234567";
     let target_sha = "89abcdef0123456789abcdef0123456789abcdef";
+    // This regression targets prose beside a complete SHA on one visible
+    // line; wrapping and multi-line hotspot anchoring have separate coverage.
+    cx.simulate_resize(gpui::size(px(1900.0), px(900.0)));
 
     cx.update(|_window, app| {
         view.update(app, |this, cx| {
+            this.set_details_width_from_pixels(px(1000.0));
             let mut repo = opening_repo_state(repo_id, Path::new("/tmp/repo-message-hover-close"));
             repo.open = Loadable::Ready(());
             repo.repository_mode = Some(gitcomet_core::domain::RepositoryMode::WorkingTree);
@@ -711,18 +718,47 @@ fn commit_details_message_click_beside_a_sha_opens_no_menu(cx: &mut gpui::TestAp
         });
     });
 
-    cx.update(|window, app| {
-        let _ = window.draw(app);
-    });
+    draw_and_drain_test_window(cx);
+    crate::test_support::refresh_and_draw(cx);
     let bounds = cx
         .debug_bounds("commit_details_message_scroll_surface")
         .expect("expected commit details message bounds");
     // The SHA occupies the head of the line; " fixes the regression" follows it.
-    let link = commit_details_message_link_point(cx);
-    let beside_link = point(link.x + px(320.0), link.y);
+    let (beside_link, link_bounds) = cx.update(|_, app| {
+        let input = view
+            .read(app)
+            .details_pane
+            .read(app)
+            .commit_details_message_input
+            .read(app);
+        let mut y = bounds.top() + px(2.0);
+        while y < bounds.bottom() {
+            let mut x = bounds.left() + px(2.0);
+            while x < bounds.right() {
+                let position = point(x, y);
+                let offset = input.offset_for_position(position);
+                if offset > target_sha.len() + 1 && offset < input.text().len() {
+                    return (
+                        position,
+                        input
+                            .hotspot_bounds(&(0..target_sha.len()))
+                            .expect("the full SHA has a drawn hotspot"),
+                    );
+                }
+                x += px(2.0);
+            }
+            y += px(2.0);
+        }
+        panic!("the fixture must expose plain message text beside its SHA");
+    });
     assert!(
         beside_link.x < bounds.right(),
         "the point past the SHA has to stay inside the message"
+    );
+    assert!(bounds.contains(&beside_link));
+    assert!(
+        beside_link.y >= link_bounds.top() && beside_link.y < link_bounds.bottom(),
+        "the plain-text click must share the SHA's actual visible line"
     );
 
     let popover = click_commit_details_link(cx, &view, beside_link, 1);
@@ -733,6 +769,8 @@ fn commit_details_message_click_beside_a_sha_opens_no_menu(cx: &mut gpui::TestAp
 
     // …and the link itself still does, so the point above was not simply outside
     // the input.
+    let link = link_bounds.center();
+    assert!(bounds.contains(&link));
     let popover = click_commit_details_link(cx, &view, link, 1);
     assert!(
         matches!(popover, Some(PopoverKind::CommitShaLinkMenu { ref commit_id, .. })
@@ -1081,6 +1119,7 @@ fn commit_card_parent_click_selects_and_scrolls_to_the_parent(cx: &mut gpui::Tes
     cx.update(|window, app| {
         let _ = window.draw(app);
     });
+    click_selector(cx, "commit_card_more");
     let parent_bounds = cx
         .debug_bounds("commit_card_parent")
         .expect("expected the parent chip in the commit card");
@@ -1176,6 +1215,7 @@ fn commit_card_fixture_with_parents<'a>(
         });
     });
     draw_and_drain_test_window(cx);
+    click_selector(cx, "commit_card_more");
     (view, cx)
 }
 
@@ -1209,7 +1249,7 @@ fn commit_card_octopus_merge_shows_every_parent_in_order(cx: &mut gpui::TestAppC
     }
     assert!(cx.debug_bounds("commit_card_parent_4").is_none());
 
-    for (chip, tooltip) in [
+    for (chip, _tooltip) in [
         ("commit_card_parent", "Go to parent commit"),
         ("commit_card_parent_2", "Go to parent 2"),
         ("commit_card_parent_3", "Go to parent 3"),
@@ -1219,7 +1259,15 @@ fn commit_card_octopus_merge_shows_every_parent_in_order(cx: &mut gpui::TestAppC
         crate::view::test_support::wait_for_native_tooltip(cx);
         assert_eq!(
             crate::view::test_support::tooltip_text(cx, &view).map(|text| text.to_string()),
-            Some(tooltip.to_string()),
+            Some(if chip == "commit_card_parent" {
+                crate::i18n::format!("Go to parent commit", "前往父提交")
+            } else {
+                crate::i18n::format!(
+                    "Go to parent {}",
+                    "前往父提交 {}",
+                    if chip.ends_with('2') { 2 } else { 3 }
+                )
+            }),
             "{chip}"
         );
     }
@@ -1414,6 +1462,7 @@ fn commit_card_root_commit_has_no_parent_chip(cx: &mut gpui::TestAppContext) {
     cx.update(|window, app| {
         let _ = window.draw(app);
     });
+    click_selector(cx, "commit_card_more");
     assert!(
         cx.debug_bounds("commit_card_parent").is_none(),
         "a root commit has no parent chip to click"
@@ -2507,10 +2556,10 @@ fn a_submitted_message_edit_waits_for_its_retry_and_not_for_a_paused_rebase(
     );
 }
 
-/// A narrow pane moves the badges under the author rather than squeezing
-/// the name and date out of view; a wide one keeps them on one row.
+/// Author and commit are separate metadata rows at every pane width. A
+/// narrow pane must keep the SHA and its action inside the card too.
 #[gpui::test]
-fn commit_card_badges_wrap_below_the_author_when_narrow(cx: &mut gpui::TestAppContext) {
+fn commit_card_metadata_rows_keep_sha_below_author_at_each_width(cx: &mut gpui::TestAppContext) {
     let (view, cx) = commit_card_chip_fixture(cx);
     let mut layout_at = |width: f32| {
         cx.update(|_window, app| {
@@ -2531,15 +2580,18 @@ fn commit_card_badges_wrap_below_the_author_when_narrow(cx: &mut gpui::TestAppCo
 
     let (author, sha) = layout_at(700.0);
     assert!(
-        sha.top() < author.bottom(),
-        "wide: the SHA chip shares the author's row, author {author:?}, sha {sha:?}"
+        sha.top() >= author.bottom(),
+        "wide: the SHA keeps its own metadata row, author {author:?}, sha {sha:?}"
     );
 
     let (author, sha) = layout_at(260.0);
     assert!(
         sha.top() >= author.bottom(),
-        "narrow: the SHA chip moves below the author, author {author:?}, sha {sha:?}"
+        "narrow: the SHA keeps its own metadata row, author {author:?}, sha {sha:?}"
     );
+    let card = cx.debug_bounds("commit_details_card").unwrap();
+    let menu = cx.debug_bounds("commit_card_sha_menu").unwrap();
+    assert!(sha.left() >= card.left() && menu.right() <= card.right());
 }
 
 /// A branch badge's chevron opens the sidebar's menu for that branch; a tag
@@ -2752,15 +2804,16 @@ fn commit_card_branch_badges_pack_onto_lines_and_grow_into_the_rest(cx: &mut gpu
         let lines: Vec<_> = badges
             .chunk_by(|a, b| (a.2 - b.2).abs() < px(1.0))
             .collect();
-        assert!(
-            lines.len() <= 2,
-            "{width}px pane: four long badges pack two to a line, badges {badges:?}"
+        let values = cx.debug_bounds("commit_card_branch_values").unwrap();
+        let capacity = ((f32::from(values.size.width) + 8.0) / 108.0)
+            .floor()
+            .max(1.0) as usize;
+        assert_eq!(
+            lines.len(),
+            branches.len().div_ceil(capacity),
+            "{width}px pane: refs must pack within their value column, card {card:?}, values {values:?}, badges {badges:?}"
         );
-
-        // The parent SHA starts the first line, so a wrapped line's first
-        // badge marks the card's inset, the same on both sides.
-        let inset = lines.last().expect("a line")[0].0 - card.left();
-        let row_right = card.right() - inset;
+        let row_right = values.right();
         for line in &lines {
             let right = line.iter().map(|badge| badge.1).fold(px(0.0), Pixels::max);
             assert!(
@@ -2806,7 +2859,7 @@ fn commit_card_branch_badge_shows_its_whole_name_when_the_line_has_room(
 ) {
     let (view, cx) = commit_card_chip_fixture(cx);
     let name = "feature/ref-badges-grow";
-    show_card_branches(cx, &view, &[name], 420.0);
+    show_card_branches(cx, &view, &[name], 700.0);
 
     let label: &'static str = Box::leak(format!("commit_card_ref_{name}").into_boxed_str());
     let bounds = cx.debug_bounds(label).expect(label);
@@ -2884,17 +2937,19 @@ fn a_selected_stash_reads_stash_details_with_its_pill(cx: &mut gpui::TestAppCont
     let repo_id = gitcomet_state::model::RepoId(41);
     assert_eq!(
         close_details_tooltip(&view, cx),
-        Some("Close commit details".into())
+        Some(crate::i18n::format!("Close commit details", "关闭提交详情").into())
     );
-    assert!(cx.debug_bounds("commit_card_ref_badge_Stash").is_none());
+    let stash_badge: &'static str =
+        Box::leak(format!("commit_card_ref_badge_{}", crate::i18n::tr("Stash")).into_boxed_str());
+    assert!(cx.debug_bounds(stash_badge).is_none());
     assert!(cx.debug_bounds("commit_card_stash_menu_0").is_none());
 
     list_chip_commit_as_stash(&view, cx, 1);
     assert_eq!(
         close_details_tooltip(&view, cx),
-        Some("Close stash details".into())
+        Some(crate::i18n::format!("Close stash details", "关闭储藏详情").into())
     );
-    assert!(cx.debug_bounds("commit_card_ref_badge_Stash").is_some());
+    assert!(cx.debug_bounds(stash_badge).is_some());
 
     let chevron = cx
         .debug_bounds("commit_card_stash_menu_1")

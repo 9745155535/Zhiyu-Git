@@ -16,13 +16,16 @@ pub(super) fn panel(
         .flex()
         .flex_col()
         .w(scaled_px(540.0))
-        .child(popover_title(theme, "Checkout remote branch"))
+        .child(popover_title(
+            theme,
+            crate::i18n::tr("Checkout remote branch"),
+        ))
         .child(super::popover_rule(theme))
         .child(super::popover_detail(
             theme,
             format!("Remote branch: {upstream}"),
         ))
-        .child(input_label(theme, "Local branch name"))
+        .child(input_label(theme, crate::i18n::tr("Local branch name")))
         .child(
             div()
                 .px_2()
@@ -46,18 +49,21 @@ pub(super) fn panel(
                     }),
                 )
                 .child(
-                    components::Button::new("checkout_remote_branch_go", "Checkout")
-                        .focus_handle(this.checkout_remote_branch_focus.submit.clone())
-                        .disabled(!can_submit)
-                        .separated_end_slot(super::hotkey_hint(
-                            theme,
-                            "checkout_remote_branch_go_hint",
-                            "Enter",
-                        ))
-                        .style(components::ButtonStyle::Filled)
-                        .on_click(theme, cx, |this, _e, _window, cx| {
-                            this.submit_checkout_remote_branch(cx);
-                        }),
+                    components::Button::new(
+                        "checkout_remote_branch_go",
+                        crate::i18n::tr("Checkout"),
+                    )
+                    .focus_handle(this.checkout_remote_branch_focus.submit.clone())
+                    .disabled(!can_submit)
+                    .separated_end_slot(super::hotkey_hint(
+                        theme,
+                        "checkout_remote_branch_go_hint",
+                        "Enter",
+                    ))
+                    .style(components::ButtonStyle::Filled)
+                    .on_click(theme, cx, |this, _e, _window, cx| {
+                        this.submit_checkout_remote_branch(cx);
+                    }),
                 ),
         )
 }

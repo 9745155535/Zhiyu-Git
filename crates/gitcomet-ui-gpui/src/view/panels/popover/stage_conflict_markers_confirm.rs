@@ -33,41 +33,46 @@ pub(super) fn panel(
         )
     };
 
-    ConfirmDialog::new("Stage unresolved conflicts", DIALOG_420_WIDTH)
-        .text(theme, lead)
-        .text(theme, detail)
-        .text(
-            theme,
-            "Staging marks a conflict resolved, so the markers would be committed as file content."
-                .to_string(),
+    ConfirmDialog::new(
+        crate::i18n::tr("Stage unresolved conflicts"),
+        DIALOG_420_WIDTH,
+    )
+    .text(theme, lead)
+    .text(theme, detail)
+    .text(
+        theme,
+        crate::i18n::tr(
+            "Staging marks a conflict resolved, so the markers would be committed as file content.",
         )
-        .render(
+        .to_string(),
+    )
+    .render(
+        theme,
+        cancel_button(
+            "stage_conflict_markers_cancel",
+            "stage_conflict_markers_cancel_hint",
             theme,
-            cancel_button(
-                "stage_conflict_markers_cancel",
-                "stage_conflict_markers_cancel_hint",
-                theme,
-            )
-            .on_click(theme, cx, |this, _event, window, cx| {
-                this.close_popover_and_restore_focus(window, cx);
+        )
+        .on_click(theme, cx, |this, _event, window, cx| {
+            this.close_popover_and_restore_focus(window, cx);
+        }),
+        components::Button::new("stage_conflict_markers_go", crate::i18n::tr("Stage anyway"))
+            .style(components::ButtonStyle::Danger)
+            .on_click(theme, cx, move |this, _e, _w, cx| {
+                // The stage is going ahead, so the row selection it came out
+                // of has been spent. Cancelling reaches none of this and
+                // leaves the selection exactly as the user built it.
+                if clear_selection {
+                    this.clear_status_multi_selection(repo_id, cx);
+                }
+                crate::view::status_actions::stage_or_unstage_paths(
+                    &this.store,
+                    repo_id,
+                    DiffArea::Unstaged,
+                    paths.clone(),
+                );
+                this.close_popover(cx);
             }),
-            components::Button::new("stage_conflict_markers_go", "Stage anyway")
-                .style(components::ButtonStyle::Danger)
-                .on_click(theme, cx, move |this, _e, _w, cx| {
-                    // The stage is going ahead, so the row selection it came out
-                    // of has been spent. Cancelling reaches none of this and
-                    // leaves the selection exactly as the user built it.
-                    if clear_selection {
-                        this.clear_status_multi_selection(repo_id, cx);
-                    }
-                    crate::view::status_actions::stage_or_unstage_paths(
-                        &this.store,
-                        repo_id,
-                        DiffArea::Unstaged,
-                        paths.clone(),
-                    );
-                    this.close_popover(cx);
-                }),
-            cx,
-        )
+        cx,
+    )
 }

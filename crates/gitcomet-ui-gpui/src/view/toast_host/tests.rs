@@ -1,5 +1,70 @@
 use super::*;
 
+#[gpui::test]
+fn short_success_expiry_keeps_a_newer_success_and_a_persistent_error(
+    cx: &mut gpui::TestAppContext,
+) {
+    let host = cx.update(|app| {
+        app.new(|cx| {
+            let mut host = ToastHost::new(gpui::WeakEntity::new_invalid());
+            crate::ui_runtime::with_override(crate::ui_runtime::UiRuntime::live(), || {
+                host.push_short_success("项目甲：已回退".into(), cx);
+            });
+            host.push_error(ErrorReport::message(None, "项目乙：需要处理"), cx);
+            host
+        })
+    });
+    cx.run_until_parked();
+    let first = cx.update(|app| host.read(app).toasts[0].id);
+    cx.executor().advance_clock(Duration::from_secs(1));
+    cx.run_until_parked();
+    cx.update(|app| {
+        host.update(app, |host, cx| {
+            crate::ui_runtime::with_override(crate::ui_runtime::UiRuntime::live(), || {
+                host.push_short_success("项目丙：已回退".into(), cx);
+            });
+        })
+    });
+    cx.run_until_parked();
+    cx.executor()
+        .advance_clock(toast_fade_in_duration() + Duration::from_secs(2));
+    cx.run_until_parked();
+    cx.update(|app| {
+        let state = host.read(app);
+        assert!(
+            state
+                .toasts
+                .iter()
+                .find(|toast| toast.id == first)
+                .unwrap()
+                .leaving
+        );
+        assert_eq!(
+            state.toasts.iter().filter(|toast| !toast.leaving).count(),
+            2
+        );
+    });
+    cx.executor().advance_clock(toast_fade_out_duration());
+    cx.run_until_parked();
+    cx.update(|app| {
+        let state = host.read(app);
+        assert!(!state.toasts.iter().any(|toast| toast.id == first));
+        assert_eq!(state.toasts.len(), 2);
+        assert!(
+            state
+                .toasts
+                .iter()
+                .any(|toast| toast.kind == components::ToastKind::Error)
+        );
+        assert!(
+            state
+                .toasts
+                .iter()
+                .any(|toast| toast.kind == components::ToastKind::Success)
+        );
+    });
+}
+
 #[test]
 fn errors_stay_until_closed_and_other_toasts_expire() {
     assert_eq!(toast_ttl(components::ToastKind::Error), None);

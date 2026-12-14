@@ -976,6 +976,27 @@ pub(super) struct FocusedDiffPane {
 pub(super) struct WindowRepositories {
     pub(super) active: ActiveRepoIndex,
     pub(super) registered_workdirs: Arc<[std::path::PathBuf]>,
+    pub(super) changes: super::workspace_changes::WorkspaceChangesState,
+    pub(super) manager: super::workspace_manager::WorkspaceManagementState,
+    pub(super) pending_branch_picker: Option<super::workspace_branches::PendingProjectBranchPicker>,
+    pub(super) discarded_repo_ids: FxHashSet<RepoId>,
+    pub(super) imported_project_names: FxHashMap<std::path::PathBuf, String>,
+    pub(super) rejected_project_paths: FxHashSet<std::path::PathBuf>,
+}
+
+impl WindowRepositories {
+    pub(super) fn new(active: ActiveRepoIndex) -> Self {
+        Self {
+            active,
+            registered_workdirs: Default::default(),
+            changes: Default::default(),
+            manager: Default::default(),
+            pending_branch_picker: None,
+            discarded_repo_ids: Default::default(),
+            imported_project_names: Default::default(),
+            rejected_project_paths: Default::default(),
+        }
+    }
 }
 
 #[derive(Default)]
@@ -993,7 +1014,7 @@ pub struct GitCometView {
     pub(super) window_handle: gpui::AnyWindowHandle,
     pub(super) ui_model: Entity<AppUiModel>,
     pub(super) _poller: Poller,
-    pub(super) _ui_model_subscription: gpui::Subscription,
+    pub(super) _ui_model_subscription: [gpui::Subscription; 2],
     pub(super) _activation_subscription: gpui::Subscription,
     pub(super) _window_bounds_subscription: gpui::Subscription,
     pub(super) _appearance_subscription: gpui::Subscription,

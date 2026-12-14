@@ -57,12 +57,19 @@ pub(crate) enum ExternalEditorError {
 impl fmt::Display for ExternalEditorError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Self::NotConfigured => write!(f, "External code editor is not configured"),
-            Self::EmptyCustomExecutable => write!(f, "Custom editor executable is empty"),
-            Self::InvalidCustomArguments(err) => {
-                write!(f, "Invalid custom editor arguments: {err}")
+            Self::NotConfigured => {
+                f.write_str(crate::i18n::tr("External code editor is not configured"))
             }
-            Self::NoTerminalLauncher => write!(f, "No supported terminal launcher was found"),
+            Self::EmptyCustomExecutable => {
+                f.write_str(crate::i18n::tr("Custom editor executable is empty"))
+            }
+            Self::InvalidCustomArguments(err) => f.write_str(&crate::i18n::format!(
+                "Invalid custom editor arguments: {err}",
+                "自定义编辑器参数无效：{err}"
+            )),
+            Self::NoTerminalLauncher => {
+                f.write_str(crate::i18n::tr("No supported terminal launcher was found"))
+            }
             Self::Spawn(err) => write!(f, "{err}"),
         }
     }

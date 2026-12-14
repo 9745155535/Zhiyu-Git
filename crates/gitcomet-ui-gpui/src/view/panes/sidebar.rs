@@ -11,6 +11,7 @@ use super::super::sidebar_presentation::{
     SidebarPresentation, SidebarPresentationCache, SidebarRequestFingerprint,
 };
 use super::super::*;
+use crate::i18n::tr;
 use crate::kit::interaction::{self as controls, ControlInteractionExt as _};
 use crate::kit::variable_height_list::{VariableHeightListDecoration, variable_height_list};
 use crate::view::gitcomet_view_requests::{RootRequest, RootRequests as _};
@@ -223,7 +224,7 @@ impl CollapsedSidebarSection {
     }
 
     pub(in crate::view) fn title(self) -> &'static str {
-        match self {
+        crate::i18n::tr(match self {
             Self::Local => "Local Branches",
             Self::Remote => "Remote Branches",
             Self::Worktrees => "Worktrees",
@@ -232,7 +233,7 @@ impl CollapsedSidebarSection {
             Self::Stashes => "Stashes",
             Self::Tags => "Tags",
             Self::Files => "Files",
-        }
+        })
     }
 
     pub(in crate::view) fn element_id(self) -> &'static str {
@@ -418,6 +419,7 @@ pub(in super::super) struct SidebarPaneView {
     file_match_count_cache: std::cell::RefCell<Option<FileSearchMatchRows>>,
     section_locator_cache: std::cell::RefCell<Option<search::SectionLocatorCache>>,
     sidebar_presentation_cache: SidebarPresentationCache,
+    workspace_project_mode: bool,
     /// The active repository's branch colours, rebuilt when its branch lists
     /// or current branch change.
     branch_lane_colors: Option<(
@@ -562,65 +564,13 @@ impl SidebarPaneView {
             ui_model.read(cx).active_repo_index.get(&state),
             &mut sidebar_presentation_cache,
         );
-        let subscription = cx.observe(&ui_model, |this, model, cx| {
-            let next = Arc::clone(&model.read(cx).state);
-            let next_fingerprint = SidebarNotifyFingerprint::from_state_with_cache(
-                &next,
-                this.active_repo_index.get(&next),
-                &mut this.sidebar_presentation_cache,
-            );
-            let should_notify = next_fingerprint != this.notify_fingerprint;
-            let repo_changed =
-                this.notify_fingerprint.active_repo_id != next_fingerprint.active_repo_id;
-
-            this.notify_fingerprint = next_fingerprint;
-            if this.state.sidebar_mode != next.sidebar_mode {
-                this.sidebar_scroll_animation = None;
-                this.pending_sidebar_navigation = None;
-            }
-            this.sync_shared_sidebar_preferences(&next, cx);
-            this.state = next;
-            if this
-                .explorer_pending_focus
-                .as_ref()
-                .is_some_and(|(id, path)| {
-                    this.active_repo_id() != Some(*id)
-                        || this.active_repo().is_some_and(|repo| {
-                            repo.file_browser.selection.focused.as_ref() == Some(path)
-                        })
-                })
-            {
-                this.explorer_pending_focus = None;
-            }
-            if selected_remote_branch_is_missing(&this.state, this.selected_branch.as_ref()) {
-                this.selected_branch = None;
-                this.selected_branch_pin_key = None;
-            }
-            this.dispatch_sidebar_data_request_if_needed(cx);
-
-            // Reflect the newly-active repo's stored search query in the input.
-            // Guarded by repo change so it never fights per-keystroke edits.
-            if repo_changed {
-                this.sticky_context = None;
-                this.pending_sidebar_navigation = None;
-                this.sidebar_scroll_animation = None;
-                this.branches_scroll
-                    .scroll_to_item_strict(0, gpui::ScrollStrategy::Top);
-                this.inactive_branches_scroll
-                    .scroll_to_item_strict(0, gpui::ScrollStrategy::Top);
-                this.sync_search_input_with_state(cx);
-            }
-
-            if should_notify {
-                cx.notify();
-            }
-        });
+        let subscription = cx.observe(&ui_model, |this, model, cx| this.apply_ui_model(model, cx));
 
         let file_search_scroll = ScrollHandle::new();
         let file_browser_search_input = cx.new(|cx| {
             let mut input = TextInput::new_inert(
                 TextInputOptions {
-                    placeholder: "Search files".into(),
+                    placeholder: tr("Search files").into(),
                     chromeless: true,
                     multiline: true,
                     ..Default::default()
@@ -662,7 +612,7 @@ impl SidebarPaneView {
         let branch_filter_input = cx.new(|cx| {
             TextInput::new_inert(
                 TextInputOptions {
-                    placeholder: "Search branches".into(),
+                    placeholder: tr("Search branches").into(),
                     chromeless: true,
                     ..Default::default()
                 },
@@ -695,7 +645,7 @@ impl SidebarPaneView {
             explorer_name_input: cx.new(|cx| {
                 TextInput::new_inert(
                     TextInputOptions {
-                        placeholder: "Name".into(),
+                        placeholder: crate::i18n::tr("Name").into(),
                         chromeless: true,
                         ..Default::default()
                     },
@@ -743,6 +693,7 @@ impl SidebarPaneView {
             file_match_count_cache: Default::default(),
             section_locator_cache: Default::default(),
             sidebar_presentation_cache,
+            workspace_project_mode: false,
             branch_lane_colors: None,
             path_display_cache: std::cell::RefCell::new(path_display::PathDisplayCache::default()),
             sidebar_collapsed_items_by_repo,
@@ -1467,9 +1418,64 @@ impl SidebarPaneView {
         cx.defer(move |_cx| store.dispatch(Msg::EnsureSidebarData { repo_id, request }));
     }
 
+    fn apply_ui_model(&mut self, model: Entity<AppUiModel>, cx: &mut gpui::Context<Self>) {
+        let next = Arc::clone(&model.read(cx).state);
+        let next_fingerprint = SidebarNotifyFingerprint::from_state_with_cache(
+            &next,
+            self.active_repo_index.get(&next),
+            &mut self.sidebar_presentation_cache,
+        );
+        let should_notify = next_fingerprint != self.notify_fingerprint;
+        let repo_changed =
+            self.notify_fingerprint.active_repo_id != next_fingerprint.active_repo_id;
+
+        self.notify_fingerprint = next_fingerprint;
+        if self.state.sidebar_mode != next.sidebar_mode {
+            self.sidebar_scroll_animation = None;
+            self.pending_sidebar_navigation = None;
+        }
+        self.sync_shared_sidebar_preferences(&next, cx);
+        self.state = next;
+        if self
+            .explorer_pending_focus
+            .as_ref()
+            .is_some_and(|(id, path)| {
+                self.active_repo_id() != Some(*id)
+                    || self.active_repo().is_some_and(|repo| {
+                        repo.file_browser.selection.focused.as_ref() == Some(path)
+                    })
+            })
+        {
+            self.explorer_pending_focus = None;
+        }
+        if selected_remote_branch_is_missing(&self.state, self.selected_branch.as_ref()) {
+            self.selected_branch = None;
+            self.selected_branch_pin_key = None;
+        }
+        self.dispatch_sidebar_data_request_if_needed(cx);
+
+        // Reflect the newly-active repo's stored search query in the input.
+        // Guarded by repo change so it never fights per-keystroke edits.
+        if repo_changed {
+            self.sticky_context = None;
+            self.pending_sidebar_navigation = None;
+            self.sidebar_scroll_animation = None;
+            self.branches_scroll
+                .scroll_to_item_strict(0, gpui::ScrollStrategy::Top);
+            self.inactive_branches_scroll
+                .scroll_to_item_strict(0, gpui::ScrollStrategy::Top);
+            self.sync_search_input_with_state(cx);
+        }
+
+        if should_notify {
+            cx.notify();
+        }
+    }
+
     pub(in super::super) fn branch_sidebar_presentation_cached(
         &mut self,
     ) -> Option<SidebarPresentation> {
+        self.sidebar_presentation_cache.hide_worktrees = self.workspace_project_mode;
         let presentation = sidebar_presentation::build_sidebar_presentation_scoped(
             &mut self.sidebar_presentation_cache,
             self.state.as_ref(),
@@ -1485,6 +1491,22 @@ impl SidebarPaneView {
         )?;
         self.update_sticky_context(&presentation);
         Some(presentation)
+    }
+
+    pub(in crate::view) fn is_workspace_project_mode(&self) -> bool {
+        self.workspace_project_mode
+    }
+
+    pub(in crate::view) fn set_workspace_project_mode(
+        &mut self,
+        enabled: bool,
+        cx: &mut gpui::Context<Self>,
+    ) {
+        if self.workspace_project_mode != enabled {
+            self.workspace_project_mode = enabled;
+            self.sidebar_presentation_cache = SidebarPresentationCache::default();
+            cx.notify();
+        }
     }
 
     /// Shows Branches or Files (`None`) or contributed tab `index`.
@@ -2042,7 +2064,9 @@ impl SidebarPaneView {
         let scaled_px = ui_scale::scaler(ui_scale_percent);
         let repo = self.active_repo()?;
         let repo_id = repo.id;
-        if repo.history_state.history_focus.is_empty() {
+        if repo.history_state.history_focus.is_empty()
+            || repo.history_state.history_focus.is_all_branches()
+        {
             return None;
         }
         // Both sides count every focusable ref -- local and remote branches
@@ -2076,18 +2100,26 @@ impl SidebarPaneView {
                             .whitespace_nowrap()
                             .overflow_hidden()
                             .debug_selector(|| "branch_sidebar_focus_banner_count".to_string())
-                            .child(format!("Focusing {}/{}", count.focused, count.total)),
+                            .child(crate::i18n::format!(
+                                "Focusing {}/{}",
+                                "已筛选 {}/{}",
+                                count.focused,
+                                count.total
+                            )),
                     )
                     .child(
-                        components::Button::new("branch_sidebar_focus_banner_stop", "Stop focus")
-                            .borderless()
-                            .style(components::ButtonStyle::Subtle)
-                            .on_click(theme, cx, move |_this, _e, _w, _cx| {
-                                store.dispatch(HistoryFilterMsg::SetFocus {
-                                    repo_id,
-                                    focus: gitcomet_core::domain::HistoryFocusSet::default(),
-                                });
-                            }),
+                        components::Button::new(
+                            "branch_sidebar_focus_banner_stop",
+                            crate::i18n::tr("Stop focus"),
+                        )
+                        .borderless()
+                        .style(components::ButtonStyle::Subtle)
+                        .on_click(theme, cx, move |_this, _e, _w, _cx| {
+                            store.dispatch(HistoryFilterMsg::SetFocus {
+                                repo_id,
+                                focus: gitcomet_core::domain::HistoryFocusSet::default(),
+                            });
+                        }),
                     ),
             ),
         )
@@ -2302,21 +2334,21 @@ impl SidebarPaneView {
             .request(RootRequest::OpenPopoverAt(kind, anchor), Some(window), cx);
     }
 
-    pub(in super::super) fn rebuild_diff_cache(&mut self, cx: &mut gpui::Context<Self>) {
-        let _ = self
-            .root_view
-            .request(RootRequest::RebuildDiffCache, None, cx);
-    }
-
-    pub(in crate::view) fn explain_working_tree_required(&self, cx: &mut gpui::Context<Self>) {
-        let _ = self.root_view.request(
-            RootRequest::Toast(
-                components::ToastKind::Warning,
-                gitcomet_core::domain::WORKING_TREE_REQUIRED_MESSAGE.to_owned(),
-            ),
-            None,
-            cx,
-        );
+    pub(in crate::view) fn checkout_sidebar_branch(
+        &self,
+        target: crate::view::workspace_branches::SidebarCheckoutTarget,
+        branch: crate::view::branch_sidebar::BranchMenuTarget,
+        window: &mut Window,
+        cx: &mut gpui::Context<Self>,
+    ) {
+        let root = self.root_view.clone();
+        cx.defer_in(window, move |_, window, cx| {
+            if let Ok(host) = root.read_with(cx, |root, _| root.popover_host.clone()) {
+                host.update(cx, |host, cx| {
+                    host.activate_sidebar_checkout(target, branch, window, cx);
+                });
+            }
+        });
     }
 
     /// Focus a worktree in the log: its uncommitted-changes row when it has

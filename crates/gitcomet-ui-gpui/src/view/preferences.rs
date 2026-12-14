@@ -46,10 +46,7 @@ impl Default for AppearancePreferences {
     fn default() -> Self {
         Self {
             // What a fresh session resolves to, not the neutral baseline.
-            metrics: crate::appearance::Appearance {
-                density: crate::appearance::UiDensity::PREFERENCE_DEFAULT,
-                ..crate::appearance::Appearance::default()
-            },
+            metrics: crate::appearance::Appearance::from_preferences(Default::default()),
             theme_mode: ThemeMode::default(),
             ui_scale_percent: 100,
             date_time_format: DateTimeFormat::YmdHm,
@@ -189,8 +186,8 @@ impl Default for MergeToolPreferences {
 
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub(super) enum HistoryBranchNamesMode {
-    #[default]
     SeparateColumn,
+    #[default]
     Inline,
 }
 
@@ -213,7 +210,7 @@ impl HistoryBranchNamesMode {
     pub(super) const fn settings_label(self) -> &'static str {
         match self {
             Self::SeparateColumn => "Separate column",
-            Self::Inline => "Inline with commit message",
+            Self::Inline => "Inline with graph",
         }
     }
 }
@@ -547,13 +544,13 @@ mod tests {
     #[test]
     fn history_branch_names_restores_modes_and_defaults_unknown_values() {
         for (raw, expected) in [
-            (None, HistoryBranchNamesMode::SeparateColumn),
+            (None, HistoryBranchNamesMode::Inline),
             (
                 Some("separate_column"),
                 HistoryBranchNamesMode::SeparateColumn,
             ),
             (Some("inline"), HistoryBranchNamesMode::Inline),
-            (Some("future_mode"), HistoryBranchNamesMode::SeparateColumn),
+            (Some("future_mode"), HistoryBranchNamesMode::Inline),
         ] {
             let preferences = UiPreferences::from_session(&session::UiSession {
                 history_branch_names: raw.map(str::to_owned),

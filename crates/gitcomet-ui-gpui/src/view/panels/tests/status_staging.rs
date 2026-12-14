@@ -1328,7 +1328,13 @@ fn the_resolver_saves_and_stages_from_the_bottom_bar(cx: &mut gpui::TestAppConte
 
     // A narrow pane takes room from the bar's left side before Save. The
     // fixture's error toasts would cover the bar there.
-    cx.update(|_, app| crate::view::test_support::dismiss_error_toasts(&view, app));
+    cx.update(|_, app| {
+        crate::view::test_support::dismiss_error_toasts(&view, app);
+        let mut metrics = AppTheme::current(app).metrics;
+        metrics.density = crate::appearance::UiDensity::Spacious;
+        app.set_global(metrics);
+        view.update(app, |view, cx| view.notify_font_preferences_changed(cx));
+    });
     cx.simulate_resize(gpui::size(px(760.0), px(800.0)));
     for _ in 0..3 {
         draw_and_drain_test_window(cx);
@@ -1350,8 +1356,8 @@ fn the_resolver_saves_and_stages_from_the_bottom_bar(cx: &mut gpui::TestAppConte
         .debug_bounds("diff_bar_position")
         .expect("the file's place");
     assert!(
-        position.right() <= slot.left(),
-        "the file's place shortens instead of running under the saves: {position:?} {slot:?}"
+        position.right() <= slot.left() || position.bottom() <= slot.top(),
+        "the file's place shortens or the saves wrap below it without overlapping: {position:?} {slot:?}"
     );
 
     let conflicted = std::fs::read_to_string(dir.path().join("a.txt")).unwrap();

@@ -11,9 +11,17 @@ use gpui::{Div, Rgba, div};
 const KEYCAP_HEIGHT_PX: f32 = 20.0;
 const KEYCAP_COMFORTABLE_HEIGHT_PX: f32 = 24.0;
 
+pub(crate) fn shortcut_keycap_height(scale: UiScale) -> gpui::Pixels {
+    scale
+        .px(scale
+            .appearance
+            .ramp(KEYCAP_HEIGHT_PX, KEYCAP_COMFORTABLE_HEIGHT_PX))
+        .max(scale.design_text(20.0))
+}
+
 pub fn shortcut_keys(label: &str, theme: AppTheme, scale: impl Into<UiScale>) -> Div {
     let scale = scale.into();
-    let chip_height = scale.row_height(KEYCAP_HEIGHT_PX, KEYCAP_COMFORTABLE_HEIGHT_PX);
+    let chip_height = shortcut_keycap_height(scale);
     keycaps(
         label,
         scale,

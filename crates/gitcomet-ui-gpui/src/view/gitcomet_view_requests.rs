@@ -17,7 +17,11 @@ use std::path::PathBuf;
 
 /// A request to the root view of a window from one of its popovers, panes or bars.
 pub(in crate::view) enum RootRequest {
+    PreviewCommitFile(crate::view::panes::CommitPreviewRequest),
+    OpenCommitFileDiff(crate::view::panes::CommitPreviewRequest),
     PromptOpenRepo,
+    OpenWorkspaceManager,
+    SyncProject(crate::view::workspace_sync::ProjectSyncRequest),
     PromptInitRepo,
     LocateOpenFileInExplorer,
     OpenInExternalEditor(PathBuf),
@@ -59,7 +63,6 @@ pub(in crate::view) enum RootRequest {
     CancelFilesystemOperations,
     FocusDiffPanel,
     FocusHistoryPanel,
-    RebuildDiffCache,
     DiscardFileEdits {
         repo_id: RepoId,
         path: PathBuf,
@@ -312,15 +315,12 @@ impl GitCometView {
         cx: &mut gpui::Context<Self>,
     ) -> Option<RootRequest> {
         match request {
+            RootRequest::PreviewCommitFile(request) => self.create_commit_file_preview(request, cx),
             RootRequest::ToggleSidebar => self.set_sidebar_collapsed(!self.sidebar_collapsed, cx),
             RootRequest::ToggleDetails => self.set_details_collapsed(!self.details_collapsed, cx),
             RootRequest::NavigateBack => self.dispatch_global_nav(false, cx),
             RootRequest::NavigateForward => self.dispatch_global_nav(true, cx),
             RootRequest::CancelFilesystemOperations => self.cancel_filesystem_operations(cx),
-            RootRequest::RebuildDiffCache => self.diff_renderer.update(cx, |pane, cx| {
-                pane.rebuild_diff_cache(cx);
-                cx.notify();
-            }),
             RootRequest::DiscardFileEdits { repo_id, path } => {
                 self.diff_renderer.update(cx, |pane, cx| {
                     pane.discard_file_edits_for(repo_id, &path, cx)
@@ -363,7 +363,14 @@ impl GitCometView {
         cx: &mut gpui::Context<Self>,
     ) {
         match request {
+            RootRequest::OpenCommitFileDiff(request) => {
+                self.open_commit_file_diff_request(request, window, cx)
+            }
             RootRequest::PromptOpenRepo => self.prompt_open_repo(window, cx),
+            RootRequest::OpenWorkspaceManager => self.open_workspace_manager(window, cx),
+            RootRequest::SyncProject(request) => {
+                self.apply_project_sync_request(request, window, cx)
+            }
             RootRequest::PromptInitRepo => self.prompt_init_repo(window, cx),
             RootRequest::PerformCloseAction(action) => {
                 self.perform_close_action(action, window, cx)

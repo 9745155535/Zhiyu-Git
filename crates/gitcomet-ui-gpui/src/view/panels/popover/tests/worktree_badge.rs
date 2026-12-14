@@ -498,6 +498,8 @@ mod badges {
     fn upstream_badge_arrow_pull_and_push_follow_the_local_branch(cx: &mut gpui::TestAppContext) {
         let repo_id = RepoId(1);
         let (_view, cx) = draw_with_repo(cx, repo_with_upstream(repo_id), repo_id);
+        cx.simulate_resize(gpui::size(gpui::px(1600.0), gpui::px(900.0)));
+        redraw(cx);
 
         let branch = cx.debug_bounds("branch_badge").expect("branch badge");
         let arrow = cx.debug_bounds("upstream_arrow").expect("upstream arrow");
@@ -515,6 +517,8 @@ mod badges {
     fn empty_upstream_badge_stays_between_the_branch_and_pull_push(cx: &mut gpui::TestAppContext) {
         let repo_id = RepoId(1);
         let (_view, cx) = draw_with_repo(cx, repo_without_upstream(repo_id), repo_id);
+        cx.simulate_resize(gpui::size(gpui::px(1600.0), gpui::px(900.0)));
+        redraw(cx);
 
         let branch = cx.debug_bounds("branch_badge").expect("branch badge");
         let arrow = cx.debug_bounds("upstream_arrow").expect("upstream arrow");
@@ -624,6 +628,12 @@ mod badges {
             cx.simulate_resize(gpui::size(gpui::px(width), gpui::px(560.0)));
             redraw(cx);
             let viewport = cx.update(|window, _app| window.viewport_size());
+            if width <= compact_max {
+                assert!(
+                    cx.debug_bounds("upstream_arrow").is_none(),
+                    "compact bars yield decoration before clipping a real action"
+                );
+            }
             let left_group = cx.debug_bounds("left_action_group").expect("left group");
             let right_group = cx.debug_bounds("right_action_group").expect("right group");
             assert!(
@@ -951,13 +961,48 @@ impl GitBackend for RecordingOpenBackend {
     }
 }
 
-/// Picking a worktree opens it in the invoking window even when another
-/// workspace already contains it.
+#[gpui::test]
+fn native_workspace_rejects_stale_linked_directory_picker_actions(cx: &mut gpui::TestAppContext) {
+    cx.update(|app| crate::workspaces::initialize_for_test(app, Vec::new()));
+    let (opened_tx, opened_rx) = std::sync::mpsc::channel();
+    let (store, events) = AppStore::new_test(Arc::new(RecordingOpenBackend(opened_tx)));
+    let (view, cx) =
+        cx.add_window_view(|window, cx| GitCometView::new(store, events, None, window, cx));
+    let repo_id = RepoId(1);
+    for action in [
+        WorktreeBadgeRow::Worktree(std::env::temp_dir().join("another-space")),
+        WorktreeBadgeRow::CreateNew,
+    ] {
+        cx.update(|window, app| {
+            view.update(app, |this, cx| {
+                crate::view::test_support::apply_state_snapshot_for_test(
+                    this,
+                    app_state_with_repo(repo_with_worktrees(repo_id), repo_id),
+                    cx,
+                );
+                let before = crate::workspaces::workspaces(cx);
+                this.popover_host.update(cx, |host, cx| {
+                    worktree_badge_picker::activate(host, repo_id, action, "new-branch", window, cx)
+                });
+                assert_eq!(this.state.active_repo, Some(repo_id));
+                assert_eq!(crate::workspaces::workspaces(cx), before);
+                assert!(!this.popover_host.read(cx).is_open());
+            })
+        });
+    }
+    cx.run_until_parked();
+    assert!(
+        opened_rx.try_recv().is_err(),
+        "native picker actions must not open or clone another directory"
+    );
+}
+
+/// The standalone legacy picker opens in its invoking window. Native
+/// workspaces use private project copies and suppress this legacy entry.
 #[gpui::test]
 fn review_regression_picking_a_worktree_open_elsewhere_uses_the_invoking_window(
     cx: &mut gpui::TestAppContext,
 ) {
-    cx.update(|app| crate::workspaces::initialize_for_test(app, Vec::new()));
     let feature = std::env::temp_dir().join("ws/feature");
 
     let (owner_store, owner_events) = AppStore::new_test(Arc::new(TestBackend));

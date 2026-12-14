@@ -91,18 +91,24 @@ const STATUS_HEADER_GAP_PX: f32 = 8.0;
 const STATUS_HEADER_DROPDOWN_EXTRA_PX: f32 = 24.0;
 const STATUS_HEADER_SPINNER_PX: f32 = 14.0;
 /// The search toggle, layout toggle and sort menu: three icon-only buttons
-/// (`control_pad_x` each side plus a 1px border and a 14px icon), the two
+/// (`icon_pad_x` each side plus a 1px border and a 14px icon), the two
 /// `gap_1` between them, and the `gap_2` to the action buttons beside them.
-const STATUS_HEADER_CONTROLS_PX: f32 =
-    3.0 * (2.0 * components::CONTROL_PAD_X_PX + 2.0 + 14.0) + 2.0 * 4.0 + STATUS_HEADER_GAP_PX;
+fn status_header_controls_width(metrics: crate::appearance::Appearance) -> f32 {
+    // These three are icon buttons, whose padding stays compact even when
+    // ordinary text buttons gain the v3 horizontal padding.
+    let icon_width = (2.0 * components::ICON_PAD_X_PX + 2.0 + 14.0).max(metrics.ramp(22.0, 30.0));
+    3.0 * icon_width + 2.0 * 4.0 + STATUS_HEADER_GAP_PX
+}
 
 fn status_action_button_width_px(
     label_chars: usize,
     metrics: crate::appearance::Appearance,
 ) -> f32 {
     // `control_pad_x` each side, plus the 1px border every style reserves.
-    2.0 * components::CONTROL_PAD_X_PX
-        + 2.0
+    2.0 * metrics.ramp(
+        components::CONTROL_PAD_X_PX,
+        components::CONTROL_PAD_X_COMFORTABLE_PX,
+    ) + 2.0
         + label_chars as f32 * metrics.ui_text(STATUS_ACTION_CHAR_WIDTH_PX)
 }
 
@@ -128,7 +134,7 @@ pub(super) fn status_action_labels_for_width(
         }
         // Between the title and the action group.
         + STATUS_HEADER_GAP_PX
-        + STATUS_HEADER_CONTROLS_PX;
+        + status_header_controls_width(metrics);
     if has_spinner {
         needed += STATUS_HEADER_SPINNER_PX + STATUS_HEADER_GAP_PX;
     }
@@ -165,9 +171,12 @@ pub(super) fn status_action_count_label(
     count: usize,
 ) -> String {
     match labels {
-        StatusActionLabels::Full => format!("{word} ({count})"),
+        StatusActionLabels::Full => format!("{} ({count})", crate::i18n::tr(word)),
         StatusActionLabels::Compact => {
-            format!("{} ({count})", status_action_short_word(word))
+            format!(
+                "{} ({count})",
+                crate::i18n::tr(status_action_short_word(word))
+            )
         }
     }
 }
@@ -177,8 +186,8 @@ pub(super) fn status_action_all_label(
     full: &'static str,
 ) -> &'static str {
     match labels {
-        StatusActionLabels::Full => full,
-        StatusActionLabels::Compact => "All",
+        StatusActionLabels::Full => crate::i18n::tr(full),
+        StatusActionLabels::Compact => crate::i18n::tr("All"),
     }
 }
 

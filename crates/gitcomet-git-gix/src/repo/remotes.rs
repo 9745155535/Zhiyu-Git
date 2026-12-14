@@ -936,6 +936,34 @@ impl GixRepo {
         });
     }
 
+    pub(super) fn remote_configuration_impl(
+        &self,
+        cancellation: &CancellationToken,
+    ) -> Result<Vec<gitcomet_core::remote_url::RemoteConfiguration>> {
+        cancellation.check_cancelled()?;
+        let repo = self.repo_with_current_config()?;
+        let config = repo.config_snapshot();
+        let mut remotes = Vec::new();
+        for name in repo.remote_names() {
+            cancellation.check_cancelled()?;
+            let urls = |key| {
+                config
+                    .strings_by("remote", Some(name.as_ref()), key)
+                    .unwrap_or_default()
+                    .into_iter()
+                    .map(|url| bytes_to_text_preserving_utf8(url.as_ref()))
+                    .collect()
+            };
+            remotes.push(gitcomet_core::remote_url::RemoteConfiguration {
+                name: name.to_str_lossy().into_owned(),
+                fetch_urls: urls("url"),
+                push_urls: urls("pushurl"),
+            });
+        }
+        remotes.sort_unstable_by(|a, b| a.name.cmp(&b.name));
+        Ok(remotes)
+    }
+
     pub(super) fn list_remotes_impl(&self) -> Result<Vec<Remote>> {
         let repo = self.reopen_repo()?;
         let refs = crate::refs::view(&repo).ok();
@@ -1028,6 +1056,10 @@ impl GixRepo {
     }
 
     pub(super) fn fetch_config_signature_impl(&self) -> Result<u64> {
+        self.transport_config_signature_impl(false)
+    }
+
+    pub(super) fn transport_config_signature_impl(&self, network: bool) -> Result<u64> {
         use std::hash::{Hash, Hasher};
 
         let repo = self.repo_with_current_config()?;
@@ -1039,6 +1071,10 @@ impl GixRepo {
             if !["remote", "fetch", "url"]
                 .iter()
                 .any(|fetch_section| name.eq_ignore_ascii_case(fetch_section.as_bytes()))
+                && !(network
+                    && ["branch", "push", "pull", "submodule"]
+                        .iter()
+                        .any(|section| name.eq_ignore_ascii_case(section.as_bytes())))
             {
                 continue;
             }
@@ -1055,13 +1091,18 @@ impl GixRepo {
             let Ok(remote) = repo.find_remote(name.as_bstr()) else {
                 continue;
             };
-            if let Some(url) = remote
-                .url(gix::remote::Direction::Fetch)
-                .filter(|url| url.scheme == gix::url::Scheme::File)
+            for direction in [gix::remote::Direction::Fetch]
+                .into_iter()
+                .chain(network.then_some(gix::remote::Direction::Push))
             {
-                match url.canonicalized(&self.spec.workdir) {
-                    Ok(url) => url.to_bstring().hash(&mut signature),
-                    Err(_) => self.spec.workdir.hash(&mut signature),
+                if let Some(url) = remote
+                    .url(direction)
+                    .filter(|url| url.scheme == gix::url::Scheme::File)
+                {
+                    match url.canonicalized(&self.spec.workdir) {
+                        Ok(url) => url.to_bstring().hash(&mut signature),
+                        Err(_) => self.spec.workdir.hash(&mut signature),
+                    }
                 }
             }
         }
@@ -1560,6 +1601,38 @@ impl GixRepo {
     ) -> Result<CommandOutput> {
         validate_ref_like_arg(name, "remote name")?;
         validate_remote_url_with_policy(url, remote_url_policy)?;
+
+        let repo = self.repo_with_current_config()?;
+        let key = match kind {
+            RemoteUrlKind::Fetch => "url",
+            RemoteUrlKind::Push => "pushurl",
+        };
+        let values = repo
+            .config_snapshot()
+            .strings_by("remote", Some(gix::bstr::BStr::new(name)), key)
+            .unwrap_or_default();
+        if values.len() > 1 {
+            edit_local_config_strict(&repo, |config| {
+                let changed = || {
+                    Error::new(ErrorKind::Backend("Remote addresses changed or come from another configuration file. Refresh and edit their owning configuration.".to_owned()))
+                };
+                let mut local = config
+                    .raw_values_mut_by("remote", Some(gix::bstr::BStr::new(name)), key)
+                    .map_err(|_| changed())?;
+                if local.get().map_err(|_| changed())? != values {
+                    return Err(changed());
+                }
+                local.set_string_at(0, url).map_err(|error| {
+                    Error::new(ErrorKind::Backend(format!(
+                        "edit first remote address: {error}"
+                    )))
+                })?;
+                Ok(true)
+            })?;
+            return Ok(CommandOutput::empty_success(remote_set_url_label(
+                name, url, kind,
+            )));
+        }
 
         let mut cmd = self.git_workdir_cmd();
         cmd.arg("remote").arg("set-url");

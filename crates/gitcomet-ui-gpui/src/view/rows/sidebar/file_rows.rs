@@ -90,7 +90,7 @@ impl DetailsPaneView {
                 },
                 theme,
                 crate::ui_scale::UiScale::current(cx),
-                crate::view::rows::sidebar::sidebar_list_row_height(theme, ui_scale_percent),
+                Self::changed_file_row_height(list.list, theme, ui_scale_percent),
                 move |cx| {
                     let _ = pane.update(cx, |pane, cx| {
                         pane.toggle_file_list_group(repo_id, list.list, group, cx)
@@ -123,6 +123,11 @@ impl DetailsPaneView {
         let menu_chain = chain.clone();
         Some(
             element
+                .h(Self::changed_file_row_height(
+                    list.list,
+                    theme,
+                    ui_scale_percent,
+                ))
                 .on_pointer_click(
                     MouseButton::Right,
                     cx.listener(move |this, e: &MouseDownEvent, window, cx| {
@@ -189,7 +194,7 @@ impl DetailsPaneView {
             path_alignment_group,
             diff_stat,
         } = row;
-        crate::view::rows::changed_file_row(
+        let (element, label) = crate::view::rows::changed_file_row(
             crate::view::rows::ChangedFileRow {
                 element_id: (list.file_id, ix).into(),
                 row_group: format!("{}_{ix}", list.row_group).into(),
@@ -207,6 +212,14 @@ impl DetailsPaneView {
             theme,
             ui_scale_percent,
             cx,
+        );
+        (
+            element.h(Self::changed_file_row_height(
+                list.list,
+                theme,
+                ui_scale_percent,
+            )),
+            label,
         )
     }
 
@@ -301,6 +314,9 @@ impl DetailsPaneView {
                 };
                 let selected = match &multi_selected {
                     Some(paths) => paths.contains(f.path.as_path()),
+                    None if this.commit_file_preview_target().is_some() => {
+                        this.commit_preview_selects(repo_id, &commit_id, &f.path)
+                    }
                     None => repo
                         .diff_state
                         .diff_target
@@ -367,19 +383,14 @@ impl DetailsPaneView {
                                 (*path_for_click).clone(),
                             )
                             .with_old_path(old_path_for_click.clone());
-                            let selected = this.active_repo().is_some_and(|repo| {
-                                repo.id == repo_id
-                                    && repo.diff_state.diff_target.as_ref() == Some(&target)
-                            });
-
-                            if selected {
-                                this.file_list_selection.remove(&(repo_id, list));
-                                this.store.dispatch(Msg::ClearDiffSelection { repo_id });
-                            } else {
-                                this.focus_diff_panel(window, cx);
-                                this.store.dispatch(Msg::SelectDiff { repo_id, target });
-                            }
-                            cx.notify();
+                            this.activate_commit_file_preview(
+                                repo_id,
+                                target,
+                                ix,
+                                e.click_count() >= 2,
+                                window,
+                                cx,
+                            );
                         }),
                     )
                     .gitcomet_tooltip(theme, tooltip.clone());

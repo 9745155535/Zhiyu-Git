@@ -1,23 +1,20 @@
 use super::*;
+use crate::i18n::tr;
 use crate::kit::click::PointerClickExt as _;
 use crate::kit::focus_order::TabScopeExt as _;
 use crate::kit::interaction::{self as controls, ControlInteractionExt as _};
 
+fn license_count_label(count: usize) -> String {
+    crate::i18n::format!(
+        "{count} third-party crates listed",
+        "已列出 {count} 个第三方库"
+    )
+}
+
 impl Render for SettingsWindowView {
     fn render(&mut self, window: &mut Window, cx: &mut gpui::Context<Self>) -> impl IntoElement {
         crate::view::perf::settings_rendered();
-        let metrics = crate::appearance::current(cx);
-        if self.appearance_metrics != metrics {
-            self.appearance_metrics = metrics;
-            for role in FontRole::ALL {
-                self.font_size_inputs[role.index()].update(cx, |input, cx| {
-                    input.set_text(metrics.size(role).to_string(), cx)
-                });
-            }
-        }
-        self.theme = self.theme.with_appearance(metrics);
-        let theme = self.theme;
-        crate::theme::set_window_theme(cx, window.window_handle().window_id(), theme);
+        let theme = self.sync_render_metrics(window, cx);
         let decorations = window.window_decorations();
         let show_custom_window_chrome =
             crate::linux_gui_env::LinuxGuiEnvironment::should_render_custom_window_chrome(
@@ -73,7 +70,8 @@ impl Render for SettingsWindowView {
                 d.when(rounding.bottom_left, |d| d.rounded_bl(rounding.radius))
                     .when(rounding.bottom_right, |d| d.rounded_br(rounding.radius))
             })
-            .text_size(theme.ui_text(16.0))
+            .text_size(self.settings_text(theme, 16.0))
+            .line_height(self.settings_text(theme, 24.0))
             .font(crate::font_preferences::current_ui_font(cx))
             .text_color(theme.colors.foreground.primary);
 
@@ -158,27 +156,25 @@ impl Render for SettingsWindowView {
                     NotificationKind::Error => components::ToastKind::Error,
                     _ => components::ToastKind::Warning,
                 };
-                let buttons = div()
-                    .flex()
-                    .flex_wrap()
-                    .gap_1()
-                    .children(actions.into_iter().enumerate().map(|(ix, action)| {
-                        components::Button::new(
-                            format!("settings_notice_action_{ix}"),
-                            action.label().clone(),
-                        )
-                        .on_click(theme, cx, move |_, _, _, cx| action.invoke(cx))
-                    }))
-                    .child(
-                        components::Button::new("settings_notice_close", "Dismiss").on_click(
-                            theme,
-                            cx,
-                            |view, _, _, cx| {
-                                view.extension_notice = None;
-                                cx.notify();
-                            },
-                        ),
-                    );
+                let buttons =
+                    div()
+                        .flex()
+                        .flex_wrap()
+                        .gap_1()
+                        .children(actions.into_iter().enumerate().map(|(ix, action)| {
+                            components::Button::new(
+                                format!("settings_notice_action_{ix}"),
+                                action.label().clone(),
+                            )
+                            .on_click(theme, cx, move |_, _, _, cx| action.invoke(cx))
+                        }))
+                        .child(
+                            components::Button::new("settings_notice_close", tr("Dismiss"))
+                                .on_click(theme, cx, |view, _, _, cx| {
+                                    view.extension_notice = None;
+                                    cx.notify();
+                                }),
+                        );
                 root.child(
                     div()
                         .id("settings_notice")
@@ -268,7 +264,7 @@ impl Render for SettingsWindowView {
                 .child(title)
                 .child(view)
                 .child(
-                    components::Button::new("settings_dialog_close", "Close").on_click(
+                    components::Button::new("settings_dialog_close", tr("Close")).on_click(
                         theme,
                         cx,
                         |view, _, window, cx| view.close_hosted_dialog(window, cx),
@@ -465,8 +461,8 @@ impl SettingsWindowView {
             .child(
                 div()
                     .overflow_hidden()
-                    .text_size(px(13.0))
-                    .line_height(px(16.0))
+                    .text_size(self.settings_text(theme, 14.0))
+                    .line_height(self.settings_text(theme, 20.0))
                     .font_weight(FontWeight::BOLD)
                     .whitespace_nowrap()
                     .child(settings_window_title()),
@@ -565,9 +561,14 @@ impl SettingsWindowView {
         )
         .flex()
         .flex_col()
-        .gap_3()
-        .p_3()
-        .child(active_card);
+        .gap(self.row_scale(theme).px(20.0))
+        .p(self.row_scale(theme).px(28.0))
+        .child(
+            div()
+                .w_full()
+                .max_w(self.row_scale(theme).px(1120.0))
+                .child(active_card),
+        );
 
         let content_pane = div()
             .id("settings_window_content_pane")
@@ -615,7 +616,17 @@ impl SettingsWindowView {
             .flex()
             .flex_row()
             .child(self.render_settings_nav(active_category, theme, cx))
-            .child(content_pane)
+            .child(
+                div()
+                    .flex_1()
+                    .min_w(px(0.0))
+                    .h_full()
+                    .min_h(px(0.0))
+                    .flex()
+                    .flex_col()
+                    .child(self.category_heading(active_category, theme))
+                    .child(content_pane),
+            )
     }
 
     fn open_source_licenses_page(
@@ -624,56 +635,16 @@ impl SettingsWindowView {
         cx: &mut gpui::Context<Self>,
     ) -> Stateful<gpui::Div> {
         let rows = crate::view::open_source_licenses_data::open_source_license_rows();
-        let breadcrumb = div()
-            .id("settings_window_breadcrumb")
-            .w_full()
-            .px_2()
-            .py_1()
-            .flex()
-            .items_center()
-            .gap_2()
-            .child(
-                div()
-                    .id("settings_window_breadcrumb_settings")
-                    .debug_selector(|| "settings_window_breadcrumb_settings".to_string())
-                    .px_2()
-                    .py_1()
-                    .rounded(px(theme.radii.row))
-                    .control_interaction(
-                        controls::InteractionStyle::new(theme),
-                        controls::InteractionState::default(),
-                    )
-                    .text_size(theme.ui_text(14.0))
-                    .text_color(theme.colors.accent.foreground)
-                    .child("< Settings")
-                    .on_activate(
-                        false,
-                        controls::ControlActivation::Action,
-                        cx.listener(|this, _e: &ClickEvent, _window, cx| {
-                            this.show_root(cx);
-                        }),
-                    ),
-            )
-            .child(
-                div()
-                    .text_size(theme.ui_text(14.0))
-                    .text_color(theme.colors.foreground.secondary)
-                    .child("/"),
-            )
-            .child(
-                div()
-                    .text_size(theme.ui_text(14.0))
-                    .font_weight(FontWeight::BOLD)
-                    .child("Open source licenses"),
-            );
+        let breadcrumb = self.licenses_breadcrumb(theme, cx);
 
         let list = if rows.is_empty() {
             div()
                 .px_2()
                 .py_1()
-                .text_size(theme.ui_text(14.0))
+                .text_size(self.settings_text(theme, 16.0))
+                .line_height(self.settings_text(theme, 24.0))
                 .text_color(theme.colors.foreground.secondary)
-                .child("No dependency licenses found.")
+                .child(tr("No dependency licenses found."))
                 .into_any_element()
         } else {
             restrict_scroll_to_vertical_axis(
@@ -738,9 +709,10 @@ impl SettingsWindowView {
                 div()
                     .px_2()
                     .pb_1()
-                    .text_size(theme.ui_text(12.0))
+                    .text_size(self.settings_text(theme, 14.0))
+                    .line_height(self.settings_text(theme, 22.0))
                     .text_color(theme.colors.foreground.secondary)
-                    .child(format!("{} third-party crates listed", rows.len())),
+                    .child(license_count_label(rows.len())),
             )
             .child(
                 div()
@@ -748,7 +720,8 @@ impl SettingsWindowView {
                     .debug_selector(|| "settings_window_open_source_licenses_columns".to_string())
                     .px_2()
                     .py_1()
-                    .text_size(theme.ui_text(12.0))
+                    .text_size(self.settings_text(theme, 14.0))
+                    .line_height(self.settings_text(theme, 22.0))
                     .text_color(theme.colors.foreground.secondary)
                     .flex()
                     .items_center()
@@ -759,7 +732,7 @@ impl SettingsWindowView {
                                 super::rows::SETTINGS_LICENSE_NAME_COLUMN_PX,
                                 self.ui_scale_percent,
                             ))
-                            .child("Crate"),
+                            .child(tr("Crate")),
                     )
                     .child(
                         div()
@@ -767,9 +740,9 @@ impl SettingsWindowView {
                                 super::rows::SETTINGS_LICENSE_VERSION_COLUMN_PX,
                                 self.ui_scale_percent,
                             ))
-                            .child("Version"),
+                            .child(tr("Version")),
                     )
-                    .child(div().flex_1().min_w(px(0.0)).child("License")),
+                    .child(div().flex_1().min_w(px(0.0)).child(tr("License"))),
             )
             .child(list_container);
 
@@ -803,14 +776,18 @@ impl SettingsWindowView {
             .child(
                 div()
                     .flex_1()
-                    .text_size(theme.ui_text(14.0))
-                    .child("UI density"),
+                    .text_size(self.settings_text(theme, 16.0))
+                    .line_height(self.settings_text(theme, 24.0))
+                    .child(tr("UI density")),
             );
         for value in UiDensity::ALL {
             density = density.child(
-                components::Button::new(format!("settings_density_{}", value.key()), value.label())
-                    .selected(self.appearance_metrics.density == value)
-                    .on_click(theme, cx, move |this, _, _, cx| this.set_density(value, cx)),
+                components::Button::new(
+                    format!("settings_density_{}", value.key()),
+                    crate::i18n::tr(value.label()),
+                )
+                .selected(self.appearance_metrics.density == value)
+                .on_click(theme, cx, move |this, _, _, cx| this.set_density(value, cx)),
             );
         }
         density
@@ -831,7 +808,7 @@ impl SettingsWindowView {
                 .flex_wrap()
                 .items_center()
                 .gap_2()
-                .child(div().flex_1().child(role.label()))
+                .child(div().flex_1().child(crate::i18n::tr(role.label())))
                 .child(
                     components::Button::new(format!("font_size_{}_decrease", role.index()), "−")
                         .disabled(value <= *role.range().start())
@@ -853,10 +830,13 @@ impl SettingsWindowView {
                         }),
                 )
                 .child(
-                    components::Button::new(format!("font_size_{}_reset", role.index()), "Reset")
-                        .on_click(theme, cx, move |this, _, _, cx| {
-                            this.set_font_size(role, role.default_size(), cx)
-                        }),
+                    components::Button::new(
+                        format!("font_size_{}_reset", role.index()),
+                        tr("Reset"),
+                    )
+                    .on_click(theme, cx, move |this, _, _, cx| {
+                        this.set_font_size(role, role.default_size(), cx)
+                    }),
                 );
             let valid = self.font_size_inputs[role.index()]
                 .read(cx)
@@ -872,15 +852,91 @@ impl SettingsWindowView {
                     .gap_1()
                     .child(control)
                     .when(!valid, |row| {
-                        row.child(div().text_size(theme.ui_text(12.0)).child(format!(
-                            "Enter a whole number from {} to {}.",
-                            role.range().start(),
-                            role.range().end()
-                        )))
+                        row.child(
+                            div()
+                                .text_size(self.settings_text(theme, 14.0))
+                                .line_height(self.settings_text(theme, 22.0))
+                                .child(crate::i18n::format!(
+                                    "Enter a whole number from {} to {}.",
+                                    "请输入 {} 到 {} 之间的整数。",
+                                    role.range().start(),
+                                    role.range().end()
+                                )),
+                        )
                     }),
             );
         }
-        rows.child(div().text_size(theme.ui_text(12.0)).text_color(theme.colors.foreground.secondary)
-            .child("Font sizes are measured at 100% UI scale. Each text area can be adjusted independently."))
+        rows.child(div().text_size(self.settings_text(theme, 14.0)).line_height(self.settings_text(theme, 22.0)).text_color(theme.colors.foreground.secondary)
+            .child(tr("Font sizes are measured at 100% UI scale. Each text area can be adjusted independently.")))
+    }
+}
+
+impl SettingsWindowView {
+    fn licenses_breadcrumb(
+        &self,
+        theme: AppTheme,
+        cx: &mut gpui::Context<Self>,
+    ) -> Stateful<gpui::Div> {
+        div()
+            .id("settings_window_breadcrumb")
+            .w_full()
+            .px_2()
+            .py_1()
+            .flex()
+            .items_center()
+            .gap_2()
+            .child(
+                div()
+                    .id("settings_window_breadcrumb_settings")
+                    .debug_selector(|| "settings_window_breadcrumb_settings".to_string())
+                    .px_2()
+                    .py_1()
+                    .rounded(px(theme.radii.row))
+                    .control_interaction(
+                        controls::InteractionStyle::new(theme),
+                        controls::InteractionState::default(),
+                    )
+                    .text_size(self.settings_text(theme, 16.0))
+                    .line_height(self.settings_text(theme, 24.0))
+                    .text_color(theme.colors.accent.foreground)
+                    .child(crate::i18n::tr("< Settings"))
+                    .on_activate(
+                        false,
+                        controls::ControlActivation::Action,
+                        cx.listener(|this, _e: &ClickEvent, _window, cx| {
+                            this.show_root(cx);
+                        }),
+                    ),
+            )
+            .child(
+                div()
+                    .text_size(self.settings_text(theme, 16.0))
+                    .line_height(self.settings_text(theme, 24.0))
+                    .text_color(theme.colors.foreground.secondary)
+                    .child("/"),
+            )
+            .child(
+                div()
+                    .text_size(self.settings_text(theme, 16.0))
+                    .line_height(self.settings_text(theme, 24.0))
+                    .font_weight(FontWeight::BOLD)
+                    .child(tr("Open source licenses")),
+            )
+    }
+
+    fn sync_render_metrics(&mut self, window: &Window, cx: &mut gpui::Context<Self>) -> AppTheme {
+        let metrics = crate::appearance::current(cx);
+        if self.appearance_metrics != metrics {
+            self.appearance_metrics = metrics;
+            for role in FontRole::ALL {
+                self.font_size_inputs[role.index()].update(cx, |input, cx| {
+                    input.set_text(metrics.size(role).to_string(), cx)
+                });
+            }
+        }
+        self.theme = self.theme.with_appearance(metrics);
+        let theme = self.theme;
+        crate::theme::set_window_theme(cx, window.window_handle().window_id(), theme);
+        theme
     }
 }

@@ -8,6 +8,17 @@ ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 OUT_FILE="$ROOT_DIR/crates/gitcomet-ui-gpui/assets/open_source_licenses.tsv"
 METADATA_FILE="$(mktemp)"
 GENERATED_FILE="$(mktemp)"
+VENDOR_DIR="$ROOT_DIR/vendor/"
+JQ=(jq)
+DIFF_ARGS=(-u)
+case "$(uname -s)" in
+  MINGW*|MSYS*)
+    # Cargo emits native Windows paths; jq.exe otherwise also rewrites LF to CRLF.
+    VENDOR_DIR="$(cygpath -m "$ROOT_DIR")/vendor/"
+    JQ+=(--binary)
+    DIFF_ARGS+=(--strip-trailing-cr)
+    ;;
+esac
 
 case "${1-}" in
   "") check=0 ;;
@@ -54,7 +65,7 @@ cargo metadata --format-version 1 --locked > "$METADATA_FILE"
 
 # An override for a crate that is gone, or that now declares its own licence,
 # would hide the next change to it.
-stale_overrides="$(jq -r --argjson overrides "$LICENSE_OVERRIDES" '
+stale_overrides="$("${JQ[@]}" -r --argjson overrides "$LICENSE_OVERRIDES" '
   (.packages | map({key: (.name + "@" + .version), value: .license}) | from_entries) as $declared
   | $overrides | keys[]
   | . as $key
@@ -75,9 +86,9 @@ fi
   # come from their own Cargo.toml and cannot drift out of this file. The
   # workspace's own AGPL crates are path dependencies too, and are excluded by
   # the same test. Provenance for each vendored crate is in its Cargo.toml.
-  jq -r --arg vendor_dir "$ROOT_DIR/vendor/" --argjson overrides "$LICENSE_OVERRIDES" '
+  "${JQ[@]}" -r --arg vendor_dir "$VENDOR_DIR" --argjson overrides "$LICENSE_OVERRIDES" '
     .packages
-    | map(select(.source != null or (.manifest_path | startswith($vendor_dir))))
+    | map(select(.source != null or (.manifest_path | gsub("\\\\"; "/") | startswith($vendor_dir))))
     | sort_by(.name, .version)
     | .[]
     | (.name + "@" + .version) as $key
@@ -92,7 +103,7 @@ fi
 } > "$GENERATED_FILE"
 
 if [[ $check -eq 1 ]]; then
-  if ! diff -u "$OUT_FILE" "$GENERATED_FILE"; then
+  if ! diff "${DIFF_ARGS[@]}" "$OUT_FILE" "$GENERATED_FILE"; then
     echo "error: $OUT_FILE is stale; run scripts/generate-open-source-licenses.sh" >&2
     exit 1
   fi

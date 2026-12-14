@@ -215,6 +215,12 @@ pub(super) fn activate(
     window: &mut Window,
     cx: &mut gpui::Context<PopoverHost>,
 ) {
+    // Native workspaces operate on their own project copies. A stale legacy
+    // picker must not open or create a linked directory as an extra project.
+    if crate::workspaces::native_workspaces_enabled(cx) {
+        this.close_popover(cx);
+        return;
+    }
     match row {
         // Menu entries never reach here: they run through the row menu itself.
         WorktreeBadgeRow::RowAction(_) => {}

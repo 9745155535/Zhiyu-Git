@@ -1,5 +1,6 @@
 use super::gitcomet_view::NavKeyFocus;
 use super::*;
+use crate::i18n::tr;
 use crate::kit::focus_order::TabScopeExt as _;
 use crate::kit::search_keys::{
     DiffNextSearchMatchOrChange, DiffPrevSearchMatchOrChange, OpenActiveViewSearch,
@@ -9,6 +10,13 @@ use crate::kit::window_chrome::{cursor_style_for_resize_edge, resize_edge};
 
 #[cfg(test)]
 use tooltip::clear_visible_tooltip_text_for_test;
+
+fn host_verification_hint(theme: AppTheme) -> gpui::Div {
+    div()
+        .text_size(theme.ui_text(12.0))
+        .text_color(theme.colors.foreground.secondary)
+        .child(tr("Use Cancel if you do not trust this host."))
+}
 
 impl Render for GitCometView {
     fn render(&mut self, window: &mut Window, cx: &mut gpui::Context<Self>) -> impl IntoElement {
@@ -301,18 +309,19 @@ impl Render for GitCometView {
 
             // A native review action takes precedence over the issue tracker.
             let report_button = self.can_report_startup_crash(cx).then(|| {
-                components::Button::new("startup_crash_report_open", "Report Issue")
+                components::Button::new("startup_crash_report_open", tr("Report Issue"))
                     .style(components::ButtonStyle::Filled)
                     .on_click(theme, cx, |this, _e, _w, cx| {
                         this.report_startup_crash_report(cx);
                     })
             });
 
-            let ignore_button = components::Button::new("startup_crash_report_ignore", "Dismiss")
-                .style(components::ButtonStyle::Outlined)
-                .on_click(theme, cx, |this, _e, _w, cx| {
-                    this.ignore_startup_crash_report(cx);
-                });
+            let ignore_button =
+                components::Button::new("startup_crash_report_ignore", tr("Dismiss"))
+                    .style(components::ButtonStyle::Outlined)
+                    .on_click(theme, cx, |this, _e, _w, cx| {
+                        this.ignore_startup_crash_report(cx);
+                    });
 
             body = body.child(
                 div()
@@ -346,7 +355,7 @@ impl Render for GitCometView {
                                 div()
                                     .text_size(theme.ui_text(14.0))
                                     .font_weight(FontWeight::BOLD)
-                                    .child("Previous session report"),
+                                    .child(tr("Previous session report")),
                             )
                             .child(
                                 div()
@@ -473,7 +482,7 @@ impl Render for GitCometView {
             })
             .debug_selector(|| "auth_prompt_confirm".to_string());
 
-            let cancel_button = components::Button::new("auth_prompt_cancel", "Cancel")
+            let cancel_button = components::Button::new("auth_prompt_cancel", tr("Cancel"))
                 .style(components::ButtonStyle::Outlined)
                 .on_click(theme, cx, |this, _e, _w, cx| {
                     this.cancel_auth_prompt(cx);
@@ -486,12 +495,7 @@ impl Render for GitCometView {
                 })
                 .child(self.auth_prompt_secret_input.clone())
                 .when(is_host_verification, |this| {
-                    this.child(
-                        div()
-                            .text_size(theme.ui_text(12.0))
-                            .text_color(theme.colors.foreground.secondary)
-                            .child("Use Cancel if you do not trust this host."),
-                    )
+                    this.child(host_verification_hint(theme))
                 })
                 .when_some(inline_error, |this, error| {
                     this.child(
@@ -1165,7 +1169,7 @@ impl GitCometView {
         if self.annex_remote_rejected.as_ref() == Some(&(repo_id, name.clone())) {
             let remove = components::Button::new(
                 "annex_remote_check_remove",
-                "Remove remote and its settings",
+                tr("Remove remote and its settings"),
             )
             .style(components::ButtonStyle::Danger)
             .on_click(theme, cx, move |this, _e, _w, cx| {
@@ -1176,7 +1180,7 @@ impl GitCometView {
                 });
                 cx.notify();
             });
-            let back = components::Button::new("annex_remote_check_back", "Back")
+            let back = components::Button::new("annex_remote_check_back", tr("Back"))
                 .style(components::ButtonStyle::Outlined)
                 .on_click(theme, cx, |this, _e, _w, cx| {
                     this.annex_remote_rejected = None;
@@ -1206,7 +1210,7 @@ impl GitCometView {
             );
             return Some(prompt_banner(theme, form));
         }
-        let confirm = components::Button::new("annex_remote_check_confirm", "Confirm location")
+        let confirm = components::Button::new("annex_remote_check_confirm", tr("Confirm location"))
             .style(components::ButtonStyle::Filled)
             .on_click(theme, cx, {
                 let check = check.clone();
@@ -1221,16 +1225,17 @@ impl GitCometView {
                     cx.notify();
                 }
             });
-        let not_mine = components::Button::new("annex_remote_check_not_mine", "Not my location")
-            .style(components::ButtonStyle::Outlined)
-            .on_click(theme, cx, {
-                let name = name.clone();
-                move |this, _e, _w, cx| {
-                    this.annex_remote_rejected = Some((repo_id, name.clone()));
-                    cx.notify();
-                }
-            });
-        let later = components::Button::new("annex_remote_check_later", "Later")
+        let not_mine =
+            components::Button::new("annex_remote_check_not_mine", tr("Not my location"))
+                .style(components::ButtonStyle::Outlined)
+                .on_click(theme, cx, {
+                    let name = name.clone();
+                    move |this, _e, _w, cx| {
+                        this.annex_remote_rejected = Some((repo_id, name.clone()));
+                        cx.notify();
+                    }
+                });
+        let later = components::Button::new("annex_remote_check_later", tr("Later"))
             .style(components::ButtonStyle::Outlined)
             .on_click(theme, cx, {
                 let check = check.clone();

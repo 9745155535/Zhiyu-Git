@@ -1524,6 +1524,31 @@ pub(super) fn clone_repo_finished(
     Vec::new()
 }
 
+fn refresh_views_after_open(state: &AppState, repo_id: RepoId, resuming: bool) -> bool {
+    state.active_repo == Some(repo_id)
+        || (resuming
+            && !state.repos.iter().any(|repo| {
+                repo.id == repo_id
+                    && repo
+                        .diff_sessions
+                        .values()
+                        .any(|session| session.awaiting_backend)
+            }))
+}
+
+fn apply_open_preferences(
+    repo: &mut RepoState,
+    snapshot: crate::model::RepositoryPreferencesSnapshot,
+) {
+    if repo.history_state.workspace_history_owner.is_none() {
+        repo.history_state.history_scope = snapshot.preferences.history_mode;
+    }
+    repo.file_browser.show_hidden = snapshot.preferences.show_hidden_files;
+    repo.file_browser.show_ignored = snapshot.preferences.show_ignored_files;
+    repo.shared_preferences = Some(snapshot);
+    repo.branch_sidebar_rev += 1;
+}
+
 pub(super) fn repo_opened_ok(
     inputs: &ReducerInputs,
     repos: &mut RepositoryRuntimes,
@@ -1558,7 +1583,7 @@ pub(super) fn repo_opened_ok(
     let maintenance_settings = state.maintenance_settings;
 
     let mut committed_external_drop = None;
-    let should_refresh_worktrees = state.active_repo == Some(repo_id) || resuming;
+    let should_refresh_worktrees = refresh_views_after_open(state, repo_id, resuming);
     if let Some(repo_state) = state.repos.iter_mut().find(|r| r.id == repo_id) {
         repo_state.set_spec(spec);
         repo_state.common_dir = common_dir;
@@ -1578,11 +1603,7 @@ pub(super) fn repo_opened_ok(
             }
         }
         if let Some(snapshot) = preferences {
-            repo_state.history_state.history_scope = snapshot.preferences.history_mode;
-            repo_state.file_browser.show_hidden = snapshot.preferences.show_hidden_files;
-            repo_state.file_browser.show_ignored = snapshot.preferences.show_ignored_files;
-            repo_state.shared_preferences = Some(snapshot);
-            repo_state.branch_sidebar_rev += 1;
+            apply_open_preferences(repo_state, snapshot);
         }
         if repo_state.commit_external_drop_open() {
             committed_external_drop = Some((
@@ -1596,7 +1617,7 @@ pub(super) fn repo_opened_ok(
         if !should_refresh_worktrees || resuming {
             clear_cancelled_repo_loading(repo_state);
             repo_state.feedback_mut().last_error = None;
-            if resuming {
+            if resuming && should_refresh_worktrees {
                 mark_parked_reads_loading(repo_state);
             }
         } else {

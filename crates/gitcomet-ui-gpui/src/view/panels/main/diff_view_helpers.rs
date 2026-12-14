@@ -219,7 +219,7 @@ impl DiffRenderer {
                 div()
                     .text_size(theme.ui_text(14.0))
                     .font_weight(FontWeight::BOLD)
-                    .child("Select a file to view diff")
+                    .child(crate::i18n::tr("Select a file to view diff"))
                     .into_any_element()
             })
     }

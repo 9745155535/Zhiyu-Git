@@ -10,6 +10,8 @@ use std::cell::Cell;
 use std::sync::{Arc, Mutex, mpsc};
 use std::time::{Duration, Instant};
 
+mod source_drop;
+
 struct TestBackend;
 
 #[gpui::test]
@@ -149,25 +151,6 @@ impl GitBackend for RecordingOpenBackend {
         Err(Error::new(ErrorKind::Unsupported(
             "recording backend does not open repositories",
         )))
-    }
-}
-
-struct ControlledOpenBackend {
-    opened: mpsc::Sender<PathBuf>,
-    result: Mutex<mpsc::Receiver<bool>>,
-}
-
-impl GitBackend for ControlledOpenBackend {
-    fn open(&self, workdir: &Path) -> Result<Arc<dyn GitRepository>> {
-        let _ = self.opened.send(workdir.to_path_buf());
-        // Dropping the sender also unblocks the worker if an assertion fails.
-        if self.result.lock().unwrap().recv().unwrap_or(false) {
-            Ok(Arc::new(
-                gitcomet_core::test_support::UnconfiguredRepository::new(workdir),
-            ))
-        } else {
-            Err(Error::new(ErrorKind::NotARepository))
-        }
     }
 }
 
@@ -344,25 +327,50 @@ fn seed_worktree_repo(
     store: &AppStore,
     view: gpui::Entity<GitCometView>,
 ) {
+    use gitcomet_state::model::Loadable;
     store.dispatch(Msg::OpenRepo(
         std::env::temp_dir().join("gitcomet-app-test-repo"),
     ));
 
     let deadline = Instant::now() + Duration::from_secs(3);
     loop {
+        // The no-op backend fails deliberately. These routing fixtures model
+        // an already opened repository, rather than a pending/failed open.
+        let snapshot = store.snapshot();
+        let ready = snapshot
+            .repos
+            .iter()
+            .any(|repo| matches!(repo.open, Loadable::Error(_) | Loadable::Ready(())));
+        if ready {
+            let mut ready_state = (*snapshot).clone();
+            for repo in &mut ready_state.repos {
+                repo.open = Loadable::Ready(());
+                repo.repository_mode = Some(gitcomet_core::domain::RepositoryMode::WorkingTree);
+            }
+            store.replace_snapshot_for_test(Arc::new(ready_state));
+        }
         cx.update(|window, app| {
             view.update(app, |this, cx| {
+                if ready {
+                    crate::view::test_support::bind_prepared_repositories_for_test(
+                        this,
+                        store
+                            .snapshot()
+                            .repos
+                            .iter()
+                            .map(|repo| repo.spec.workdir.clone())
+                            .collect(),
+                        cx,
+                    );
+                }
                 crate::view::test_support::sync_store_snapshot(this, cx)
             });
             let _ = window.draw(app);
         });
         cx.run_until_parked();
-
-        let ready = cx.update(|_window, app| !view.read(app).blocks_non_repository_actions());
         if ready {
             return;
         }
-
         if Instant::now() >= deadline {
             panic!("timed out waiting for the window to leave the Home screen");
         }
@@ -503,7 +511,7 @@ fn review_regression_startup_routing_does_not_depend_on_native_focus(
             );
             let owners: Vec<_> = gitcomet_window_entries(app)
                 .into_iter()
-                .filter(|entry| entry_contains_repo_path(entry, &path))
+                .filter(|entry| entry_handles_repository_request(entry, &path))
                 .map(|entry| entry.handle.window_id())
                 .collect();
             assert_eq!(owners.len(), 2);
@@ -538,6 +546,7 @@ fn review_regression_followup_startup_path_is_routed_when_no_workspace_restores(
         },
     );
 
+    cx.run_until_parked();
     let opened = opened_rx
         .recv_timeout(Duration::from_secs(1))
         .expect("a fresh launch must dispatch its requested repository");
@@ -607,14 +616,30 @@ fn review_regression_manual_and_picker_opens_use_the_initiating_window(
     let owners = cx.update(|app| {
         gitcomet_window_entries(app)
             .into_iter()
-            .filter(|entry| entry_contains_repo_path(entry, &path))
+            .filter(|entry| entry_handles_repository_request(entry, &path))
             .map(|entry| entry.handle.window_id())
             .collect::<Vec<_>>()
     });
-    assert_eq!(owners.len(), 2);
-    assert!(owners.contains(&first.window_id()));
-    assert!(owners.contains(&second.window_id()));
-    assert_eq!(second_store_for_assertions.snapshot().repos.len(), 1);
+    assert_eq!(
+        owners,
+        vec![first.window_id()],
+        "failed preparation must not add a raw repository tab in the second window"
+    );
+    let reported = cx.update(|app| {
+        let target = normal_gitcomet_window_by_id(app, second.window_id())
+            .unwrap()
+            .view
+            .upgrade()
+            .unwrap();
+        crate::view::test_support::entry_warnings_for_test(target.read(app), app)
+            .iter()
+            .any(|message| message.contains(&path.display().to_string()))
+    });
+    assert!(
+        reported,
+        "manual and picker failures belong to their initiating window"
+    );
+    assert!(second_store_for_assertions.snapshot().repos.is_empty());
     assert!(
         opened_rx.try_recv().is_err(),
         "reopening in the same window must reuse its tab"
@@ -794,9 +819,15 @@ fn review_regression_restoring_overlapping_workspaces_keeps_both_windows(
     let mut first = session::Workspace::new(vec![shared.clone(), other.clone()]);
     first.active_repository = Some(shared.clone());
     first.last_activation_order = 1;
+    first.enable_project_catalog();
+    first.custom_name = Some("日常开发".to_owned());
+    first.changes_ui.draft = "日常草稿".to_owned();
     let mut second = session::Workspace::new(vec![shared.clone(), other.clone()]);
     second.active_repository = Some(other);
     second.last_activation_order = 2;
+    second.enable_project_catalog();
+    second.custom_name = Some("功能开发".to_owned());
+    second.changes_ui.draft = "功能草稿".to_owned();
     let workspaces = vec![first, second];
     crate::ui_runtime::with_override(
         crate::ui_runtime::UiRuntime::deterministic_auto_restore(),
@@ -819,17 +850,13 @@ fn review_regression_restoring_overlapping_workspaces_keeps_both_windows(
             let windows = gitcomet_window_entries(app);
             assert_eq!(windows.len(), 2);
             windows.iter().all(|entry| {
-                let saved = workspaces
-                    .iter()
-                    .find(|workspace| Some(workspace.id) == entry.workspace_id)
-                    .unwrap();
                 entry
                     .view
                     .update(app, |view, cx| {
                         crate::view::test_support::sync_store_snapshot(view, cx);
                         let (pending, count, active) =
                             crate::view::test_support::startup_repository_state_for_test(view);
-                        !pending && count == 2 && active == saved.active_repository
+                        !pending && count == 2 && active.is_some()
                     })
                     .unwrap()
             })
@@ -839,7 +866,7 @@ fn review_regression_restoring_overlapping_workspaces_keeps_both_windows(
         }
         assert!(
             Instant::now() < deadline,
-            "restore each workspace's independent active tab"
+            "restore both workspaces with their intentionally shared original directories"
         );
         std::thread::sleep(Duration::from_millis(10));
     }
@@ -849,6 +876,20 @@ fn review_regression_restoring_overlapping_workspaces_keeps_both_windows(
             let restored = crate::workspaces::workspace(app, saved.id).unwrap();
             assert_eq!(restored.repositories, saved.repositories);
             assert_eq!(restored.active_repository, saved.active_repository);
+            for (restored, saved) in restored
+                .projects
+                .as_ref()
+                .unwrap()
+                .iter()
+                .zip(saved.projects.as_ref().unwrap())
+            {
+                assert_eq!(restored.id, saved.id);
+                assert_eq!(restored.name, saved.name);
+                assert_eq!(restored.workdir, saved.workdir);
+                assert_eq!(restored.usage(), saved.usage());
+            }
+            assert_eq!(restored.custom_name, saved.custom_name);
+            assert_eq!(restored.changes_ui.draft, saved.changes_ui.draft);
         }
     });
 }
@@ -874,98 +915,23 @@ fn review_regression_native_picker_keeps_its_initiating_window(cx: &mut gpui::Te
     cx.run_until_parked();
     cx.update(|app| {
         let owners = windows_owning_repo_for_test(app, &path);
-        assert_eq!(owners.len(), 2);
-        assert!(owners.contains(&first.window_id()));
-        assert!(owners.contains(&second.window_id()));
+        assert!(
+            owners.is_empty(),
+            "failed source validation must release pending requests"
+        );
+        let target = normal_gitcomet_window_by_id(app, second.window_id())
+            .unwrap()
+            .view
+            .upgrade()
+            .unwrap();
+        assert!(
+            crate::view::test_support::entry_warnings_for_test(target.read(app), app)
+                .iter()
+                .any(|message| message.contains(&path.display().to_string())),
+            "the picker failure must be reported in its initiating window"
+        );
         assert_eq!(app.active_window().unwrap().window_id(), second.window_id());
     });
-}
-
-#[gpui::test]
-fn review_regression_folder_drop_reuses_only_the_destination_windows_tab(
-    cx: &mut gpui::TestAppContext,
-) {
-    let (opened_tx, opened_rx) = mpsc::channel();
-    let (result_tx, result_rx) = mpsc::channel();
-    let backend: Arc<dyn GitBackend> = Arc::new(ControlledOpenBackend {
-        opened: opened_tx,
-        result: Mutex::new(result_rx),
-    });
-    cx.update(|app| crate::workspaces::initialize_for_test(app, Vec::new()));
-    let folder = tempfile::tempdir().unwrap();
-    let path = normalize_repository_open_path(folder.path().to_path_buf());
-    let (first_store, first_events) = AppStore::new_test(Arc::new(TestBackend));
-    let first =
-        cx.add_window(|window, cx| GitCometView::new(first_store, first_events, None, window, cx));
-    first
-        .update(cx, |view, _, cx| view.open_repo_path(path.clone(), cx))
-        .unwrap();
-    cx.run_until_parked();
-    let (store, events) = AppStore::new_test(backend);
-    let store_for_view = store.clone();
-    let second =
-        cx.add_window(|window, cx| GitCometView::new(store_for_view, events, None, window, cx));
-    for dropped_path in [path.clone(), path.join(".")] {
-        second
-            .update(cx, |_, _, cx| {
-                open_dropped_repository_from_view(cx, second.window_id(), dropped_path);
-            })
-            .unwrap();
-        cx.run_until_parked();
-    }
-    assert_eq!(
-        opened_rx.recv_timeout(Duration::from_secs(3)).unwrap(),
-        path
-    );
-    assert_eq!(store.snapshot().repos.len(), 1);
-    cx.update(|app| {
-        let windows = windows_owning_repo_for_test(app, &path);
-        assert_eq!(windows.len(), 2);
-        assert!(windows.contains(&first.window_id()));
-        assert!(windows.contains(&second.window_id()));
-        assert!(
-            crate::workspaces::workspace_for_window(app, second.window_id()).is_none(),
-            "the dropped copy must validate before it is saved"
-        );
-    });
-    result_tx.send(true).unwrap();
-    let deadline = Instant::now() + Duration::from_secs(3);
-    loop {
-        second
-            .update(cx, |view, _, cx| {
-                crate::view::test_support::sync_store_snapshot(view, cx)
-            })
-            .unwrap();
-        cx.run_until_parked();
-        if cx.update(|app| {
-            crate::workspaces::workspace_for_window(app, second.window_id()).is_some()
-        }) {
-            break;
-        }
-        assert!(Instant::now() < deadline, "save the validated drop");
-        std::thread::sleep(Duration::from_millis(10));
-    }
-    assert!(
-        opened_rx.try_recv().is_err(),
-        "same-window drops must share one validation"
-    );
-    first
-        .update(cx, |_, window, _| window.remove_window())
-        .unwrap();
-    cx.run_until_parked();
-    cx.update(|app| {
-        assert_eq!(
-            windows_owning_repo_for_test(app, &path),
-            vec![second.window_id()]
-        );
-        assert_eq!(
-            crate::workspaces::workspace_for_window(app, second.window_id())
-                .unwrap()
-                .repositories,
-            vec![path]
-        );
-    });
-    assert_eq!(store.snapshot().repos.len(), 1);
 }
 
 #[gpui::test]
@@ -1073,6 +1039,8 @@ fn review_regression_move_to_a_saved_workspace_with_the_same_repository(
     let backend: Arc<dyn GitBackend> = Arc::new(TestBackend);
     let path = std::env::temp_dir().join("gitcomet-app-test-repo");
     let mut saved = session::Workspace::new(vec![path.clone()]);
+    saved.enable_project_catalog();
+    saved.projects.as_mut().unwrap()[0].independent = true;
     saved.restore_on_launch = false;
     let saved_id = saved.id;
     cx.update(|app| crate::workspaces::initialize_for_test(app, vec![saved]));
@@ -1111,7 +1079,7 @@ fn review_regression_move_to_a_saved_workspace_with_the_same_repository(
             app.windows().len(),
             gitcomet_window_entries(app)
                 .into_iter()
-                .filter(|entry| entry_contains_repo_path(entry, &path))
+                .filter(|entry| entry_handles_repository_request(entry, &path))
                 .map(|entry| entry.handle.window_id())
                 .collect::<Vec<_>>(),
         )
@@ -1123,6 +1091,11 @@ fn review_regression_move_to_a_saved_workspace_with_the_same_repository(
         let destination = normal_gitcomet_window_by_id(app, owners[0]).unwrap();
         assert_eq!(destination.workspace_id, Some(saved_id));
         assert_eq!(destination.repo_paths.as_ref(), &[path]);
+        assert_eq!(
+            crate::workspaces::workspaces(app).len(),
+            1,
+            "consolidating a temporary tab must not create a duplicate catalog"
+        );
     });
 }
 
@@ -1210,6 +1183,8 @@ fn review_regression_move_noop_check_ignores_closed_windows(cx: &mut gpui::TestA
                     view_mode: GitCometViewMode::Normal,
                     workspace_id: Some(saved_id),
                     repo_paths: Arc::from(Vec::new()),
+                    pending_repo_paths: Arc::from(Vec::new()),
+                    pending_source_paths: Arc::from(Vec::new()),
                 },
             );
         });
@@ -1274,7 +1249,7 @@ fn review_regression_forwarded_opens_activate_the_application_after_routing(
                             .get(&active.window_id())
                             .expect("active repository window");
                         assert!(
-                            entry_contains_repo_path(owner, path),
+                            entry_handles_repository_request(owner, path),
                             "open the repository before activating the app"
                         );
                     }
@@ -1292,257 +1267,6 @@ fn review_regression_forwarded_opens_activate_the_application_after_routing(
             "every request targeting a new window creates one"
         );
     });
-}
-
-fn check_provisional_drop_window_locality(cx: &mut gpui::TestAppContext, succeeds: bool) {
-    let (opened_tx, opened_rx) = mpsc::channel();
-    let (result_tx, result_rx) = mpsc::channel();
-    let backend: Arc<dyn GitBackend> = Arc::new(ControlledOpenBackend {
-        opened: opened_tx,
-        result: Mutex::new(result_rx),
-    });
-    let mut move_target = session::Workspace::new(Vec::new());
-    move_target.custom_name = Some("Move target".to_string());
-    let move_target_id = move_target.id;
-    cx.update(|app| {
-        crate::workspaces::initialize_for_test(app, vec![move_target]);
-        app.set_global(GitCometBackendGlobal(Arc::clone(&backend)));
-    });
-    let directory = tempfile::tempdir().expect("create repository directories");
-    let root = normalize_repository_open_path(directory.path().to_path_buf());
-    let base = root.join("base");
-    let dropped = root.join("dropped");
-    std::fs::create_dir(&base).unwrap();
-    std::fs::create_dir(&dropped).unwrap();
-    let repo_id = gitcomet_state::model::RepoId(51);
-    let (store, events) = AppStore::new_test(Arc::clone(&backend));
-    let mut repo = gitcomet_state::model::RepoState::new_opening(
-        repo_id,
-        gitcomet_core::domain::RepoSpec {
-            workdir: base.clone(),
-        },
-    );
-    repo.open = gitcomet_state::model::Loadable::Ready(());
-    repo.repository_mode = Some(gitcomet_core::domain::RepositoryMode::WorkingTree);
-    repo.last_active_at = Some(std::time::SystemTime::now());
-    store.replace_snapshot_for_test(Arc::new(gitcomet_state::model::AppState {
-        repos: vec![repo],
-        active_repo: Some(repo_id),
-        ..gitcomet_state::model::AppState::test_default()
-    }));
-    store.insert_repo_for_test(
-        repo_id,
-        Arc::new(gitcomet_core::test_support::UnconfiguredRepository::new(
-            base.clone(),
-        )),
-    );
-    let store_for_view = store.clone();
-    let source =
-        cx.add_window(|window, cx| GitCometView::new(store_for_view, events, None, window, cx));
-    let (other_store, other_events) = AppStore::new_test(Arc::new(TestBackend));
-    let other =
-        cx.add_window(|window, cx| GitCometView::new(other_store, other_events, None, window, cx));
-
-    // Check routing before the view receives the store's provisional tab,
-    // then check it again while backend validation is deliberately blocked.
-    for validating in [false, true] {
-        if validating {
-            assert_eq!(
-                opened_rx
-                    .recv_timeout(Duration::from_secs(3))
-                    .expect("start validation"),
-                dropped
-            );
-            let deadline = Instant::now() + Duration::from_secs(3);
-            loop {
-                let snapshot = store.snapshot();
-                if snapshot
-                    .repos
-                    .iter()
-                    .any(|repo| repo.spec.workdir == dropped)
-                {
-                    let dropped_id = snapshot
-                        .repos
-                        .iter()
-                        .find(|repo| repo.spec.workdir == dropped)
-                        .unwrap()
-                        .id;
-                    assert!(
-                        !session::snapshot_repos_from_state(&snapshot)
-                            .open_repos
-                            .iter()
-                            .any(|path| session::path_from_storage_key(path) == dropped)
-                    );
-                    source
-                        .update(cx, |view, _, cx| {
-                            crate::view::test_support::apply_state_snapshot_for_test(
-                                view, snapshot, cx,
-                            );
-                        })
-                        .unwrap();
-                    for target in [None, Some(move_target_id)] {
-                        source
-                            .update(cx, |view, _, cx| {
-                                view.request_move_repo_to_workspace(
-                                    dropped_id,
-                                    dropped.clone(),
-                                    target,
-                                    cx,
-                                );
-                            })
-                            .unwrap();
-                        cx.run_until_parked();
-                        cx.update(|app| {
-                            // The deferred execution boundary also rejects a
-                            // stale menu/confirmation trying to bypass the UI.
-                            move_repository_to_workspace(
-                                app,
-                                source.window_id(),
-                                dropped_id,
-                                dropped.clone(),
-                                target,
-                            );
-                            assert_eq!(
-                                app.windows().len(),
-                                2,
-                                "validation must finish before moving a drop"
-                            );
-                            assert!(
-                                crate::workspaces::workspace(app, move_target_id)
-                                    .unwrap()
-                                    .repositories
-                                    .is_empty()
-                            );
-                        });
-                    }
-                    break;
-                }
-                assert!(Instant::now() < deadline, "publish the provisional tab");
-                std::thread::sleep(Duration::from_millis(10));
-            }
-        } else {
-            source
-                .update(cx, |view, _, cx| {
-                    view.open_dropped_repo_locally(dropped.clone(), cx)
-                })
-                .unwrap();
-        }
-
-        other
-            .update(cx, |view, _, cx| view.open_repo_path(dropped.clone(), cx))
-            .unwrap();
-        source
-            .update(cx, |view, _, cx| {
-                view.open_repo_path(dropped.clone(), cx);
-                open_dropped_repository_from_view(cx, source.window_id(), dropped.clone());
-            })
-            .unwrap();
-        cx.run_until_parked();
-        cx.update(|app| {
-            for window in [source.window_id(), other.window_id()] {
-                handle_browser_open_request_with_window(
-                    app,
-                    Arc::clone(&backend),
-                    BrowserOpenRequest {
-                        path: Some(dropped.clone()),
-                        target: BrowserOpenTarget::ExistingWindow,
-                    },
-                    Some(window),
-                );
-            }
-            let owners: Vec<_> = gitcomet_window_entries(app)
-                .into_iter()
-                .filter(|entry| entry_contains_repo_path(entry, &dropped))
-                .map(|entry| entry.handle.window_id())
-                .collect();
-            assert_eq!(owners.len(), 2);
-            assert!(owners.contains(&source.window_id()));
-            assert!(owners.contains(&other.window_id()));
-            assert_eq!(
-                app.windows().len(),
-                2,
-                "existing-window requests must reuse their destination window"
-            );
-            let workspace = crate::workspaces::workspace_for_window(app, source.window_id())
-                .expect("original workspace");
-            assert_eq!(
-                workspace.repositories,
-                vec![base.clone()],
-                "unvalidated paths must stay out of saved workspaces"
-            );
-            assert_eq!(workspace.active_repository, Some(base.clone()));
-            assert_eq!(
-                crate::workspaces::workspace_for_window(app, other.window_id())
-                    .expect("independent explicit open")
-                    .repositories,
-                vec![dropped.clone()]
-            );
-        });
-    }
-
-    result_tx.send(succeeds).expect("finish validation");
-    let deadline = Instant::now() + Duration::from_secs(3);
-    loop {
-        let snapshot = store.snapshot();
-        let finished = if succeeds {
-            snapshot.repos.iter().any(|repo| {
-                repo.spec.workdir == dropped
-                    && matches!(repo.open, gitcomet_state::model::Loadable::Ready(()))
-            })
-        } else {
-            snapshot
-                .repo_open_failures
-                .get(&dropped)
-                .copied()
-                .unwrap_or_default()
-                > 0
-        };
-        if finished {
-            source
-                .update(cx, |view, _, cx| {
-                    crate::view::test_support::apply_state_snapshot_for_test(view, snapshot, cx);
-                })
-                .unwrap();
-            break;
-        }
-        assert!(Instant::now() < deadline, "finish the provisional open");
-        std::thread::sleep(Duration::from_millis(10));
-    }
-    cx.update(|app| {
-        let source_entry = normal_gitcomet_window_by_id(app, source.window_id()).unwrap();
-        assert_eq!(entry_contains_repo_path(&source_entry, &dropped), succeeds);
-        let other_entry = normal_gitcomet_window_by_id(app, other.window_id()).unwrap();
-        assert!(entry_contains_repo_path(&other_entry, &dropped));
-        let workspace = crate::workspaces::workspace_for_window(app, source.window_id())
-            .expect("original workspace");
-        assert_eq!(
-            workspace.repositories,
-            if succeeds {
-                vec![base.clone(), dropped.clone()]
-            } else {
-                vec![base.clone()]
-            }
-        );
-        assert_eq!(app.windows().len(), 2);
-    });
-    assert!(
-        opened_rx.try_recv().is_err(),
-        "reopening a provisional tab in the same window must not restart validation"
-    );
-}
-
-#[gpui::test]
-fn review_regression_provisional_drop_stays_window_local_until_validation_succeeds(
-    cx: &mut gpui::TestAppContext,
-) {
-    check_provisional_drop_window_locality(cx, true);
-}
-
-#[gpui::test]
-fn review_regression_failed_provisional_drop_does_not_remove_another_windows_copy(
-    cx: &mut gpui::TestAppContext,
-) {
-    check_provisional_drop_window_locality(cx, false);
 }
 
 #[gpui::test]
@@ -1572,7 +1296,7 @@ fn review_regression_pending_new_window_opens_allow_the_same_repository(
         );
         let owners = gitcomet_window_entries(app)
             .into_iter()
-            .filter(|entry| entry_contains_repo_path(entry, &path))
+            .filter(|entry| entry_handles_repository_request(entry, &path))
             .count();
         assert_eq!(owners, 2, "each destination reserves its own pending tab");
     });
@@ -1603,7 +1327,7 @@ fn review_regression_confirmed_failed_open_releases_pending_path(cx: &mut gpui::
         assert_eq!(
             gitcomet_window_entries(app)
                 .iter()
-                .filter(|entry| entry_contains_repo_path(entry, &path))
+                .filter(|entry| entry_handles_repository_request(entry, &path))
                 .count(),
             1,
             "the path must be reserved while its open attempt is pending"
@@ -1621,12 +1345,17 @@ fn review_regression_confirmed_failed_open_releases_pending_path(cx: &mut gpui::
         let released = cx.cx.update(|app| {
             gitcomet_window_entries(app)
                 .iter()
-                .all(|entry| !entry_contains_repo_path(entry, &path))
+                .all(|entry| !entry_handles_repository_request(entry, &path))
                 && crate::workspaces::workspaces(app)
                     .iter()
                     .all(|workspace| !workspace.repositories.contains(&path))
         });
-        if released && store.snapshot().repo_open_failure_revision > 0 {
+        let reported = cx.cx.update(|app| {
+            crate::view::test_support::entry_warnings_for_test(view.read(app), app)
+                .iter()
+                .any(|message| message.contains(&path.display().to_string()))
+        });
+        if released && reported {
             break;
         }
         assert!(
@@ -1730,6 +1459,10 @@ fn review_regression_lifecycle_cold_start_activates_a_requested_inactive_saved_t
     let initially_active = std::env::temp_dir().join("gitcomet-cold-start-initially-active");
     let requested = std::env::temp_dir().join("gitcomet-cold-start-requested-inactive");
     let mut saved = session::Workspace::new(vec![initially_active.clone(), requested.clone()]);
+    saved.enable_project_catalog();
+    for project in saved.projects.as_mut().unwrap() {
+        project.independent = true;
+    }
     saved.active_repository = Some(initially_active.clone());
     saved.restore_on_launch = true;
     saved.last_activation_order = 9;
@@ -1750,11 +1483,15 @@ fn review_regression_lifecycle_cold_start_activates_a_requested_inactive_saved_t
             owner.documents.clone(),
             GitCometViewMode::Normal,
             Some(saved_id),
-            saved_paths.into(),
+            WindowRepositoryPaths {
+                opened: saved_paths.into(),
+                ..Default::default()
+            },
         );
         owner
             .view
-            .update(app, |view, _cx| {
+            .update(app, |view, cx| {
+                view.adopt_workspace(crate::workspaces::workspace(cx, saved_id).unwrap(), cx);
                 crate::view::test_support::dispatch_restore_session_for_test(
                     view,
                     vec![initially_active.clone(), requested.clone()],
@@ -2178,6 +1915,65 @@ fn repository_command_shortcuts_resolve_from_views_and_text_inputs(cx: &mut gpui
                 observed.lock().unwrap().is_empty(),
                 "reserved keys in {context:?}"
             );
+        }
+    }
+}
+
+#[gpui::test]
+fn idea_keymap_routes_workspace_keys_and_respects_nested_typing_contexts(
+    cx: &mut gpui::TestAppContext,
+) {
+    for context in [
+        None,
+        Some("TextInput"),
+        Some("Terminal"),
+        Some("PopoverPrompt"),
+        Some("ContextMenu"),
+    ] {
+        let observed = Arc::new(Mutex::new(Vec::new()));
+        let (view, cx) = cx.add_window_view(|_, cx| match context {
+            Some(outer) if outer != "TextInput" => {
+                KeyBindingProbe::nested(outer, "TextInput", Arc::clone(&observed), cx)
+            }
+            _ => KeyBindingProbe::new(context, Arc::clone(&observed), cx),
+        });
+        cx.update(|window, app| {
+            app.clear_key_bindings();
+            app.set_global(crate::keymap::Keymap::Idea);
+            bind_app_keys(app);
+            bind_text_input_keys(app);
+            bind_terminal_keys(app);
+            window.focus(&view.read(app).focus_handle(), app);
+            let _ = window.draw(app);
+        });
+        for (chord, expected) in [
+            ("ctrl-k", "command:workspace-commit"),
+            ("alt-0", "command:workspace-commit"),
+            ("alt-9", "command:workspace-log"),
+            ("ctrl-alt-s", "command:open-settings"),
+            ("ctrl-shift-a", crate::view::ToggleCommandPalette.name()),
+        ] {
+            observed.lock().unwrap().clear();
+            cx.simulate_keystrokes(chord);
+            let actions = observed.lock().unwrap().clone();
+            if chord == "ctrl-alt-s" {
+                assert!(!actions.iter().any(|action| action == "command:stage-all"));
+            }
+            if context.is_none() {
+                assert_eq!(actions, vec![expected.to_owned()], "{chord}");
+            } else {
+                assert!(
+                    !actions
+                        .iter()
+                        .any(|action| action.starts_with("command:workspace-")
+                            || action == crate::view::ToggleCommandPalette.name()
+                            || action == crate::view::OpenRemoteInBrowser.name()),
+                    "{chord} in {context:?}: {actions:?}"
+                );
+                if context == Some("Terminal") && chord == "ctrl-shift-a" {
+                    assert_eq!(actions, vec![TerminalSelectAll.name().to_owned()]);
+                }
+            }
         }
     }
 }
@@ -3065,7 +2861,35 @@ fn empty_window_for_adoption(
 }
 
 #[gpui::test]
-fn adopting_an_overlapping_workspace_reuses_the_empty_window(cx: &mut gpui::TestAppContext) {
+fn settings_workspace_creation_opens_native_management_without_a_repository(
+    cx: &mut gpui::TestAppContext,
+) {
+    let (_, cx, original) = empty_window_for_adoption(cx, vec![]);
+    cx.cx.update(open_workspace_creation);
+    cx.run_until_parked();
+    cx.cx.update(|app| {
+        let entry = gitcomet_window_entries(app)
+            .into_iter()
+            .find(|entry| entry.handle.window_id() != original)
+            .expect("new creation window");
+        assert!(
+            entry.workspace_id.is_none(),
+            "name is chosen in the creation form"
+        );
+        entry
+            .view
+            .update(app, |view, cx| {
+                assert!(crate::view::test_support::workspace_manager_is_open(view));
+                assert!(crate::workspaces::workspaces(cx).is_empty());
+            })
+            .unwrap();
+    });
+}
+
+#[gpui::test]
+fn adopting_a_legacy_original_workspace_keeps_its_catalog_and_can_share_checkouts(
+    cx: &mut gpui::TestAppContext,
+) {
     let repositories = vec![PathBuf::from("/tmp/adopt-a"), PathBuf::from("/tmp/adopt-b")];
     let mut workspace = session::Workspace::new(repositories.clone());
     workspace.restore_on_launch = false;
@@ -3096,7 +2920,13 @@ fn adopting_an_overlapping_workspace_reuses_the_empty_window(cx: &mut gpui::Test
         // during adoption must not have emptied (and so deleted) it.
         assert_eq!(adopted.repositories, repositories);
         assert!(adopted.restore_on_launch);
-        assert_eq!(windows_owning_repo_for_test(app, &repositories[0]).len(), 2);
+        assert!(!crate::workspaces::workspace_needs_checkout_repair(
+            app, &adopted
+        ));
+        assert_eq!(
+            crate::workspaces::workspace_restore_paths(app, Some(id), repositories.clone()),
+            repositories
+        );
     });
 }
 
@@ -3166,6 +2996,28 @@ fn adopting_an_empty_customized_workspace_keeps_the_window_on_home(cx: &mut gpui
 }
 
 #[gpui::test]
+fn native_empty_workspace_opens_project_management_without_importing_idea(
+    cx: &mut gpui::TestAppContext,
+) {
+    let workspace = session::Workspace::native("中文空工作空间");
+    let id = workspace.id;
+    let (view, cx, window_id) = empty_window_for_adoption(cx, vec![workspace]);
+    cx.update(|_, app| open_workspace_in_window(app, window_id, id));
+    cx.run_until_parked();
+    cx.update(|_, app| {
+        assert_eq!(app.windows().len(), 1);
+        let saved = crate::workspaces::workspace_for_window(app, window_id).unwrap();
+        assert_eq!(saved.id, id);
+        assert_eq!(saved.display_name(), "中文空工作空间");
+        assert_eq!(saved.projects, Some(vec![]));
+        assert!(saved.repositories.is_empty());
+        assert!(crate::view::test_support::workspace_manager_is_open(
+            view.read(app)
+        ));
+    });
+}
+
+#[gpui::test]
 fn closing_the_active_window_saves_a_layout_change_the_debounce_has_not_written(
     cx: &mut gpui::TestAppContext,
 ) {
@@ -3206,7 +3058,7 @@ fn deleting_a_workspace_closes_its_window_when_another_window_remains(
     let (view, cx, window_id) = empty_window_for_adoption(cx, vec![alpha.clone()]);
     cx.update(|_window, app| view.update(app, |view, cx| view.adopt_workspace(alpha, cx)));
     cx.run_until_parked();
-    cx.cx.update(open_new_empty_window);
+    cx.cx.update(open_workspace_creation);
     cx.run_until_parked();
     let other = cx.cx.update(|app| {
         app.windows()
@@ -3509,7 +3361,7 @@ fn review_regression_confirmed_final_tab_move_reserves_durable_target_first(
         assert_eq!(
             gitcomet_window_entries(app)
                 .into_iter()
-                .filter(|entry| entry_contains_repo_path(entry, &path))
+                .filter(|entry| entry_handles_repository_request(entry, &path))
                 .count(),
             1,
             "the target reservation must replace the source as the sole owner"

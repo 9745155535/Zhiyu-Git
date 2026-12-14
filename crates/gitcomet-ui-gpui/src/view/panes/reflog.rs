@@ -1,4 +1,5 @@
 use super::super::*;
+use crate::i18n::tr;
 use crate::kit::click::PointerClickExt as _;
 use crate::kit::interaction::{self as controls, ControlInteractionExt as _};
 use crate::ui_scale::UiScale;
@@ -286,7 +287,7 @@ impl ReflogPaneView {
         let query_input = cx.new(|cx| {
             components::TextInput::new_inert(
                 components::TextInputOptions {
-                    placeholder: "Filter reflog entries".into(),
+                    placeholder: tr("Filter reflog entries").into(),
                     ..Default::default()
                 },
                 cx,

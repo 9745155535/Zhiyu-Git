@@ -44,14 +44,23 @@ pub(super) fn panel(
     };
 
     let commits = if picked == 1 { "commit" } else { "commits" };
-    let mut dialog = ConfirmDialog::new("Commit cherry-picked commits?", DIALOG_380_WIDTH)
-        .text(
-            theme,
-            format!("Apply {picked} {commits} to the current branch?"),
-        )
-        .note(theme, "Commit each cherry-picked commit immediately?");
+    let mut dialog = ConfirmDialog::new(
+        crate::i18n::tr("Commit cherry-picked commits?"),
+        DIALOG_380_WIDTH,
+    )
+    .text(
+        theme,
+        format!("Apply {picked} {commits} to the current branch?"),
+    )
+    .note(
+        theme,
+        crate::i18n::tr("Commit each cherry-picked commit immediately?"),
+    );
     if needs_commits {
-        dialog = dialog.note(theme, "Reword and squash steps need commits.");
+        dialog = dialog.note(
+            theme,
+            crate::i18n::tr("Reword and squash steps need commits."),
+        );
     }
 
     dialog.render(
@@ -67,7 +76,7 @@ pub(super) fn panel(
             .items_center()
             .gap_1()
             .child(
-                components::Button::new("interactive_cherry_pick_no", "No")
+                components::Button::new("interactive_cherry_pick_no", crate::i18n::tr("No"))
                     .style(components::ButtonStyle::Outlined)
                     .disabled(actions_disabled || needs_commits)
                     .on_click(theme, cx, {
@@ -76,7 +85,7 @@ pub(super) fn panel(
                     }),
             )
             .child(
-                components::Button::new("interactive_cherry_pick_yes", "Yes")
+                components::Button::new("interactive_cherry_pick_yes", crate::i18n::tr("Yes"))
                     .style(components::ButtonStyle::Filled)
                     .disabled(actions_disabled)
                     .on_click(theme, cx, move |this, _e, window, cx| {

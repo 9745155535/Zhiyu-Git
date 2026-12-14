@@ -1,6 +1,7 @@
 //! Settings › Workspaces: name, title-bar colour and theme per workspace.
 
 use super::*;
+use crate::i18n::tr;
 use crate::kit::interaction::{self as controls, ControlInteractionExt as _};
 use gitcomet_state::session::{Workspace, WorkspaceColor, WorkspaceId};
 
@@ -12,6 +13,19 @@ fn sorted_workspaces(cx: &App) -> Vec<Workspace> {
 }
 
 impl SettingsWindowView {
+    pub(super) fn initial_workspace_name(cx: &App) -> (Option<WorkspaceId>, String) {
+        let selected = crate::workspaces::active_workspace_id(cx).or_else(|| {
+            crate::workspaces::workspaces(cx)
+                .first()
+                .map(|workspace| workspace.id)
+        });
+        let name = selected
+            .and_then(|id| crate::workspaces::workspace(cx, id))
+            .and_then(|workspace| workspace.custom_name)
+            .unwrap_or_default();
+        (selected, name)
+    }
+
     pub(super) fn select_workspace(&mut self, id: WorkspaceId, cx: &mut gpui::Context<Self>) {
         if self.selected_workspace == Some(id) {
             return;
@@ -112,7 +126,7 @@ impl SettingsWindowView {
                     let selected = current == color;
                     // Default and Blue share a dot; only Blue tints the bar.
                     let tooltip: SharedString = if color.is_none() {
-                        "Default (no title-bar tint)".into()
+                        crate::i18n::tr("Default (no title-bar tint)").into()
                     } else {
                         label.into()
                     };
@@ -154,9 +168,10 @@ impl SettingsWindowView {
         div()
             .px_2()
             .pt_2()
-            .text_size(theme.ui_text(12.0))
+            .text_size(self.settings_text(theme, 14.0))
+            .line_height(self.settings_text(theme, 22.0))
             .text_color(theme.colors.foreground.secondary)
-            .child(text)
+            .child(crate::i18n::tr(text))
     }
 
     pub(super) fn workspaces_card(
@@ -165,42 +180,10 @@ impl SettingsWindowView {
         cx: &mut gpui::Context<Self>,
     ) -> Stateful<gpui::Div> {
         let workspaces = sorted_workspaces(cx);
-        let new_window_shortcut = crate::kit::components::secondary_shortcut("N");
-        let open_workspace_shortcut = crate::kit::components::secondary_shortcut("Shift+R");
-        let new_workspace_button =
-            components::Button::new("settings_window_workspace_new", "New Workspace")
-                .style(components::ButtonStyle::Outlined)
-                .on_click(theme, cx, |_this, _e, _window, cx| {
-                    cx.defer(crate::app::open_new_empty_window);
-                });
         let mut card = self
             .card("settings_window_workspaces", "Workspaces", theme)
-            .child(
-                div()
-                    .id("settings_window_workspaces_intro")
-                    .debug_selector(|| "settings_window_workspaces_intro".to_string())
-                    .px_2()
-                    .pb_2()
-                    .flex()
-                    .items_start()
-                    .gap_3()
-                    .child(
-                        div()
-                            .flex_1()
-                            .min_w(px(0.0))
-                            .text_size(theme.ui_text(12.0))
-                            .text_color(theme.colors.foreground.secondary)
-                            .child(format!(
-                                "Each window is a workspace. Open a new one with New Workspace \
-                                 or New Window ({new_window_shortcut}); it is saved once a \
-                                 repository is open in it. Give a workspace a name, a title-bar \
-                                 colour or its own theme and it is kept even after its last \
-                                 repository closes. Reopen saved ones with Open Workspace \
-                                 ({open_workspace_shortcut})."
-                            )),
-                    )
-                    .child(new_workspace_button),
-            );
+            .child(super::super::workspace_manager::workspace_save_feedback(cx))
+            .child(self.workspace_intro(theme, cx));
         if workspaces.is_empty() {
             return card.child(
                 div()
@@ -208,9 +191,10 @@ impl SettingsWindowView {
                     .debug_selector(|| "settings_window_workspaces_empty".to_string())
                     .px_2()
                     .py_2()
-                    .text_size(theme.ui_text(13.0))
+                    .text_size(self.settings_text(theme, 14.0))
+                    .line_height(self.settings_text(theme, 22.0))
                     .text_color(theme.colors.foreground.secondary)
-                    .child("No workspaces yet. Open a repository and its window becomes one."),
+                    .child(tr("No workspaces yet. Choose New Workspace to create one.")),
             );
         }
 
@@ -305,7 +289,7 @@ impl SettingsWindowView {
                     )
                     .child(
                         // Enter also saves; the button makes that discoverable.
-                        components::Button::new("settings_window_workspace_name_save", "Save")
+                        components::Button::new("settings_window_workspace_name_save", tr("Save"))
                             .style(components::ButtonStyle::Filled)
                             .disabled(
                                 self.workspace_name_draft.trim()
@@ -335,7 +319,7 @@ impl SettingsWindowView {
             .unwrap_or_else(|| self.app_theme_orb(&themes, theme));
         let orb = super::theme_grid::theme_orb(orb, self.row_scale(theme).px(16.0));
         let label: SharedString = override_mode.as_ref().map_or_else(
-            || "Follow app theme".into(),
+            || crate::i18n::tr("Follow app theme").into(),
             |mode| mode.catalog_label(&themes).into(),
         );
         card = card.child(
@@ -365,6 +349,18 @@ impl SettingsWindowView {
         card.child(self.workspace_delete_zone(&selected, theme, cx))
     }
 
+    fn new_workspace_button(
+        &self,
+        theme: AppTheme,
+        cx: &mut gpui::Context<Self>,
+    ) -> Stateful<gpui::Div> {
+        components::Button::new("settings_window_workspace_new", tr("New Workspace"))
+            .style(components::ButtonStyle::Outlined)
+            .on_click(theme, cx, |_this, _e, _window, cx| {
+                cx.defer(crate::app::open_workspace_creation)
+            })
+    }
+
     /// Delete sits apart at the bottom, well away from Open, and asks once.
     fn workspace_delete_zone(
         &self,
@@ -378,7 +374,8 @@ impl SettingsWindowView {
         let trash = || crate::view::icons::svg_icon("icons/trash.svg", danger, icon_size);
         let note = |text: String| {
             div()
-                .text_size(theme.ui_text(12.0))
+                .text_size(self.settings_text(theme, 14.0))
+                .line_height(self.settings_text(theme, 22.0))
                 .text_color(theme.colors.foreground.secondary)
                 .child(text)
         };
@@ -396,9 +393,10 @@ impl SettingsWindowView {
             .gap_2();
         if self.workspace_delete_confirm == Some(id) {
             return zone
-                .child(note(format!(
+                .child(note(crate::i18n::format!(
                     "Delete \u{201c}{}\u{201d}? Its name, colour, theme and layout are \
                      forgotten. Repositories and their files are not touched.",
+                    "删除“{}”？将清除其名称、颜色、主题和布局设置，不影响项目和文件。",
                     workspace.display_name()
                 )))
                 .child(
@@ -408,7 +406,7 @@ impl SettingsWindowView {
                         .child(
                             components::Button::new(
                                 "settings_window_workspace_delete_confirm",
-                                "Delete",
+                                tr("Delete"),
                             )
                             .style(components::ButtonStyle::Danger)
                             .start_slot(trash())
@@ -423,7 +421,7 @@ impl SettingsWindowView {
                         .child(
                             components::Button::new(
                                 "settings_window_workspace_delete_cancel",
-                                "Cancel",
+                                tr("Cancel"),
                             )
                             .style(components::ButtonStyle::Outlined)
                             .on_click(
@@ -438,18 +436,49 @@ impl SettingsWindowView {
                 );
         }
         zone.child(
-            components::Button::new("settings_window_workspace_delete", "Delete workspace")
-                .style(components::ButtonStyle::Danger)
-                .start_slot(trash())
-                .on_click(theme, cx, move |this, _e, _window, cx| {
-                    this.workspace_delete_confirm = Some(id);
-                    cx.notify();
-                }),
+            components::Button::new(
+                "settings_window_workspace_delete",
+                crate::i18n::tr("Delete workspace"),
+            )
+            .style(components::ButtonStyle::Danger)
+            .start_slot(trash())
+            .on_click(theme, cx, move |this, _e, _window, cx| {
+                this.workspace_delete_confirm = Some(id);
+                cx.notify();
+            }),
         )
         .child(note(
-            "Closes its window (the last window returns to Home) and forgets its name, \
-             colour, theme and layout. Repositories and their files are not touched."
-                .to_string(),
+            crate::i18n::tr(
+                "Closes its window (the last window returns to Home) and forgets its name, \
+             colour, theme and layout. Repositories and their files are not touched.",
+            )
+            .to_string(),
         ))
+    }
+}
+
+impl SettingsWindowView {
+    fn workspace_intro(
+        &self,
+        theme: AppTheme,
+        cx: &mut gpui::Context<Self>,
+    ) -> Stateful<gpui::Div> {
+        div()
+                    .id("settings_window_workspaces_intro")
+                    .debug_selector(|| "settings_window_workspaces_intro".to_string())
+                    .px_2()
+                    .pb_2()
+                    .flex()
+                    .items_start()
+                    .gap_3()
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w(px(0.0))
+                            .text_size(self.settings_text(theme, 14.0)).line_height(self.settings_text(theme, 22.0))
+                            .text_color(theme.colors.foreground.secondary)
+                            .child(tr("Create and name an empty workspace, then add Git projects from any folders. Each workspace keeps its project list, branches and draft. Use independent project files to work on different branches in multiple windows. IDEA import is optional.")),
+                    )
+                    .child(self.new_workspace_button(theme, cx))
     }
 }

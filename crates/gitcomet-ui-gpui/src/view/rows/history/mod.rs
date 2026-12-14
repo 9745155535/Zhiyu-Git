@@ -387,7 +387,7 @@ impl HistoryView {
             .items_center()
             .px_3()
             .text_color(theme.colors.foreground.secondary)
-            .child("Could not load commits. Click to retry.")
+            .child(crate::i18n::tr("Could not load commits. Click to retry."))
             .when(failed, |row| {
                 row.control_interaction(
                     controls::InteractionStyle::new(theme),
@@ -529,7 +529,9 @@ fn history_message_border(ui_scale: ui_scale::UiScale, color: gpui::Rgba) -> imp
 const HISTORY_FIND_DIMMED_OPACITY: f32 = 0.35;
 
 pub(in crate::view) fn history_row_height(ui_scale: ui_scale::UiScale) -> Pixels {
-    ui_scale.row_height(HISTORY_ROW_HEIGHT_PX, 36.0)
+    let preferred = ui_scale.px(ui_scale.appearance.ramp(HISTORY_ROW_HEIGHT_PX, 56.0)
+        + (ui_scale.appearance.ui_font_size_px as f32 - 16.0).max(0.0));
+    preferred.max(super::history_node::author_diameter(ui_scale, 1.0) + ui_scale.px(4.0))
 }
 
 /// The comparison mark's label when `commit_id` is the marked commit.
@@ -754,15 +756,12 @@ fn history_table_row(
         let more_chip = (more > 0).then(|| {
             let anchor = std::rc::Rc::clone(&more_anchor);
             let commit_id = commit.id.clone();
-            super::sidebar::worktree_origin_chip_with_lane(
+            history_worktree_count_chip(
                 ("history_worktree_more", ix),
                 theme,
-                format!("+{more}").into(),
-                ui_scale.px(HISTORY_WORKTREE_CHIP_ICON_PX),
-                super::sidebar::worktree_badge_height(ui_scale),
-                ui_scale.px(HISTORY_WORKTREE_BADGE_MAX_W_PX),
-                ui_scale.px(6.0),
-                Some(chip_style),
+                ui_scale,
+                more,
+                chip_style,
             )
             .debug_selector(move || format!("history_worktree_more_{ix}"))
             .gitcomet_tooltip(theme, "All worktrees on this commit".into())
@@ -854,7 +853,7 @@ fn history_worktree_chip(
     );
     let scaled_px = crate::ui_scale::scaler(ui_scale);
     let tooltip: SharedString = format!("Open this worktree\n{}", path.display()).into();
-    super::sidebar::worktree_origin_chip_with_lane(
+    let chip = super::sidebar::worktree_origin_chip_with_lane(
         id,
         theme,
         label,
@@ -890,10 +889,34 @@ fn history_worktree_chip(
         cx.listener(move |this, e: &MouseDownEvent, window, cx| {
             this.open_popover_at(menu.clone(), e.position, window, cx);
         }),
+    );
+    shrinking_worktree_chip(chip)
+}
+
+fn shrinking_worktree_chip(chip: gpui::Stateful<gpui::Div>) -> gpui::Stateful<gpui::Div> {
+    chip.flex_shrink(1.0).min_w(px(0.0)).overflow_hidden()
+}
+
+/// The overflow menu names the count, leaving the first worktree's icon and
+/// label room to shrink in a narrow subject cell.
+fn history_worktree_count_chip(
+    id: impl Into<gpui::ElementId>,
+    theme: AppTheme,
+    scale: ui_scale::UiScale,
+    count: usize,
+    style: super::sidebar::LaneChipStyle,
+) -> gpui::Stateful<gpui::Div> {
+    super::sidebar::worktree_origin_chip_with_lane(
+        id,
+        theme,
+        format!("+{count}").into(),
+        px(0.0),
+        super::sidebar::worktree_badge_height(scale),
+        scale.px(HISTORY_WORKTREE_BADGE_MAX_W_PX),
+        scale.px(6.0),
+        Some(style),
     )
-    // Gives way to its neighbours; the label shortens instead.
-    .flex_shrink(1.0)
-    .min_w(px(0.0))
+    .gap_0()
 }
 
 /// One linked worktree's uncommitted changes, rendered directly above the commit
@@ -1139,7 +1162,7 @@ fn worktree_uncommitted_history_row(
                     .text_color(label_color)
                     .line_clamp(1)
                     .whitespace_nowrap()
-                    .child("Worktree changes"),
+                    .child(crate::i18n::tr("Worktree changes")),
             );
             if !parts.is_empty() {
                 summary = summary.child(div().flex().items_center().gap_2().children(parts));
@@ -1351,7 +1374,7 @@ fn working_tree_summary_history_row(
                     .text_color(label_color)
                     .line_clamp(1)
                     .whitespace_nowrap()
-                    .child("Uncommitted changes"),
+                    .child(crate::i18n::tr("Uncommitted changes")),
             );
             if !parts.is_empty() {
                 summary = summary.child(div().flex().items_center().gap_2().children(parts));
@@ -1373,7 +1396,7 @@ fn working_tree_summary_history_row(
                     .font_family(UI_MONOSPACE_FONT_FAMILY)
                     .text_color(theme.colors.foreground.secondary)
                     .whitespace_nowrap()
-                    .child("Click to review"),
+                    .child(crate::i18n::tr("Click to review")),
             )
         })
         .when(show_sha, |row| row.child(div().w(col_sha).flex_none()))

@@ -91,6 +91,8 @@ pub struct HistoryState {
     pub authors: crate::history_authors::HistoryAuthorsState,
     pub find: crate::history_find::HistoryFindState,
     pub history_scope: LogScope,
+    /// Workspace and project IDs, independent of a shared physical workdir.
+    pub workspace_history_owner: Option<(u128, u128)>,
     /// Case-insensitive author filter for the history, or `None` for all
     /// authors. Matches the author name shown in the UI.
     pub history_author_filter: Option<String>,
@@ -275,6 +277,7 @@ impl Default for HistoryState {
             authors: Default::default(),
             find: Default::default(),
             history_scope: LogScope::default(),
+            workspace_history_owner: None,
             history_author_filter: None,
             history_focus: HistoryFocusSet::default(),
             hidden_refs: HistoryRefFilter::default(),
@@ -719,9 +722,10 @@ impl RepoState {
     /// What the history pane walks: its mode, without the hidden remotes and
     /// ref namespaces.
     pub fn history_walk(&self) -> HistoryWalk {
-        HistoryWalk::new(
+        HistoryWalk::for_focus(
             self.history_state.history_scope,
             self.history_hidden_remotes().iter().map(String::as_str),
+            &self.history_state.history_focus,
         )
         .with_hidden_refs(self.history_state.hidden_refs.clone())
     }

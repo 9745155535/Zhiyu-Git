@@ -25,9 +25,11 @@ mod diff_editor;
 mod diff_hunk;
 mod explorer_operations;
 mod explorer_settings;
+pub(super) mod extras;
 mod file_browser_file;
 mod file_browser_folder;
 pub(super) mod file_history_commit;
+mod file_labels;
 mod file_list_folder;
 mod file_list_layout;
 mod focus;
@@ -35,6 +37,7 @@ mod history_branch_filter;
 mod history_refs;
 mod large_file;
 mod local_file_link;
+mod menu_labels;
 mod mergetool_settings;
 mod previous_commit_messages;
 pub(super) mod pull;
@@ -430,7 +433,7 @@ impl PopoverHost {
                     .px(scale.px(8.0))
                     .py(scale.px(6.0))
                     .text_size(theme.ui_text(12.0))
-                    .child("More pinned items"),
+                    .child(crate::i18n::tr("More pinned items")),
             )
             .child(
                 div().relative().h(height).min_h(px(0.0)).child(list).child(
@@ -651,7 +654,7 @@ impl PopoverHost {
                 .as_ref()
                 .filter(|dialog| dialog.id == *id)
                 .and_then(|dialog| dialog.menu.clone()),
-            PopoverKind::AppMenu => Some(app_menu::model(self)),
+            PopoverKind::AppMenu => Some(app_menu::model(self, cx)),
             PopoverKind::AddRepoMenu => Some(add_repo_menu::model()),
             PopoverKind::PullPicker => Some(pull::model(self)),
             PopoverKind::PushPicker => Some(push::model(self)),
@@ -1561,7 +1564,7 @@ impl PopoverHost {
                         ContextMenuItem::Header(title) => components::context_menu_header(
                             theme,
                             ui_scale,
-                            title,
+                            menu_labels::header(&kind, title),
                             Some(tooltip_host.clone()),
                             cx,
                         )
@@ -1570,7 +1573,7 @@ impl PopoverHost {
                         ContextMenuItem::Description(text) => components::context_menu_description(
                             theme,
                             ui_scale,
-                            text,
+                            menu_labels::description(&kind, text),
                             Some(tooltip_host.clone()),
                             cx,
                         )
@@ -1579,7 +1582,7 @@ impl PopoverHost {
                         ContextMenuItem::Label(text) => components::context_menu_label(
                             theme,
                             ui_scale,
-                            text,
+                            menu_labels::label(&kind, text),
                             Some(tooltip_host.clone()),
                             cx,
                         )
@@ -1588,26 +1591,7 @@ impl PopoverHost {
                         ContextMenuItem::Segmented { label, segments } => {
                             // The kit's segmented control, as the diff toolbar's
                             // Inline/Split uses.
-                            let mut control = components::SegmentedControl::new(
-                                SharedString::from(format!("context_menu_segmented_{ix}")),
-                            );
-                            let mut actions = Vec::with_capacity(segments.len());
-                            for segment in segments {
-                                let ContextMenuSegment {
-                                    id,
-                                    label,
-                                    tooltip,
-                                    selected,
-                                    action,
-                                } = segment;
-                                actions.push(action);
-                                let mut part =
-                                    components::Segment::new(id, label).selected(selected);
-                                if let Some(tooltip) = tooltip {
-                                    part = part.tooltip(tooltip, Vec::new());
-                                }
-                                control = control.segment(part);
-                            }
+                            let (control, actions) = extras::segmented_control(ix, &kind, segments);
                             let control = control.render(
                                 theme,
                                 ui_scale,
@@ -1625,7 +1609,7 @@ impl PopoverHost {
                             components::context_menu_label(
                                 theme,
                                 ui_scale,
-                                label,
+                                extras::segmented_caption(&kind, label),
                                 Some(tooltip_host.clone()),
                                 cx,
                             )
@@ -1667,11 +1651,12 @@ impl PopoverHost {
                                 );
                             let row = components::ContextMenuEntry::new(
                                 ("context_menu_entry", ix),
-                                label,
+                                menu_labels::display(&kind, label.clone(), action.as_ref()),
                             )
+                            .debug_label(label)
                             .icon(icon_slot)
                             .tone(tone)
-                            .shortcut(shortcut)
+                            .shortcut(extras::shortcut(&kind, shortcut, action.as_ref()))
                             .shortcut_keycaps(shortcut_keycaps)
                             .selected(selected)
                             .disabled(disabled)

@@ -12,6 +12,20 @@ use std::ops::Range;
 use std::sync::Arc;
 
 impl DetailsPaneView {
+    /// Commit review is a compact file outline, distinct from the navigation
+    /// sidebar. Every row kind and page calculation uses the same pitch.
+    pub(in crate::view) fn changed_file_row_height(
+        list: crate::view::rows::FileListId,
+        theme: crate::theme::AppTheme,
+        percent: u32,
+    ) -> gpui::Pixels {
+        if list != crate::view::rows::FileListId::CommitFiles {
+            return crate::view::rows::sidebar::sidebar_list_row_height(theme, percent);
+        }
+        crate::ui_scale::UiScale::from_percent(percent).px(theme.metrics.ramp(24.0, 36.0)
+            + (theme.metrics.ui_font_size_px as f32 - 16.0).max(0.0) * 1.5)
+    }
+
     pub(in crate::view) fn file_controller(
         &self,
         repo_id: RepoId,

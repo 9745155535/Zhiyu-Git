@@ -1,4 +1,5 @@
 use super::*;
+use crate::i18n::tr;
 use gitcomet_core::domain::FileConflictKind;
 use gitcomet_core::services::ConflictSide;
 
@@ -191,7 +192,7 @@ impl DiffRenderer {
                         .bg(theme.colors.stroke.default),
                 )
                 .child(
-                    components::Button::new("keep_delete_mergetool", "External Mergetool")
+                    components::Button::new("keep_delete_mergetool", tr("External Mergetool"))
                         .style(components::ButtonStyle::Outlined)
                         .on_click(theme, cx, move |this, _e, _w, _cx| {
                             this.store.dispatch(Msg::LaunchMergetool {
@@ -280,7 +281,7 @@ impl DiffRenderer {
                                         .text_size(theme.ui_text(12.0))
                                         .text_color(theme.colors.status.warning.foreground)
                                         .child(
-                                            "The keep side is unavailable in conflict stages; only deletion can be applied.",
+                                            tr("The keep side is unavailable in conflict stages; only deletion can be applied."),
                                         ),
                                 ),
                         )

@@ -1,6 +1,6 @@
 use super::*;
-use crate::kit::interaction as controls;
-use crate::view::components::{ControlInteractionExt, InteractionState, InteractionStyle};
+use crate::i18n::tr;
+use crate::view::components::{app_empty_state, edit_label};
 use crate::view::panes::diff::diff_search::DiffSearchOptions;
 use crate::view::panes::diff::services::{DiffCommand, DiffPreference};
 use crate::view::panes::diff::{DiffBody, DiskSurface, EngineNotice};
@@ -1155,14 +1155,14 @@ impl DiffRenderer {
             .flatten();
         let mut shortcuts: Vec<SharedString> = Vec::new();
         let (tooltip, errored): (SharedString, bool) = match blame_status {
-            Some(Loadable::Loading) => ("Loading blame…".into(), false),
+            Some(Loadable::Loading) => (tr("Loading blame…").into(), false),
             Some(Loadable::Error(message)) => (
                 format!("Blame failed: {message}\nToggle off and on to retry").into(),
                 true,
             ),
             _ => {
                 shortcuts.push(crate::kit::components::alt_shortcut("B").into());
-                ("Toggle blame annotations".into(), false)
+                (tr("Toggle blame annotations").into(), false)
             }
         };
         let selected_bg = if errored {
@@ -1173,7 +1173,17 @@ impl DiffRenderer {
         } else {
             selected_bg
         };
-        components::Button::new("diff_annotate", "Blame")
+        let compact = self.compact_diff_header(ui_scale::UiScale::current(cx));
+        let mut button =
+            components::Button::new("diff_annotate", if compact { "" } else { tr("Blame") });
+        if compact {
+            button = button.start_slot(svg_icon(
+                "icons/history.svg",
+                theme.colors.foreground.secondary,
+                ui_scale::UiScale::current(cx).px(14.0),
+            ));
+        }
+        button
             .borderless()
             .style(components::ButtonStyle::Subtle)
             .selected(self.annotate_enabled)
@@ -1216,19 +1226,20 @@ impl DiffRenderer {
         let is_bare = self.active_repo().is_some_and(RepoState::is_bare);
         let disabled = is_bare || path.is_none() || blocked_by_kind;
         let tooltip: SharedString = if is_bare {
-            gitcomet_core::domain::WORKING_TREE_REQUIRED_MESSAGE.into()
+            tr(gitcomet_core::domain::WORKING_TREE_REQUIRED_MESSAGE).into()
         } else if blocked_by_kind {
-            "This file is not text; editing is not supported".into()
+            tr("This file is not text; editing is not supported").into()
         } else if path.is_none() {
-            "This view has no working-tree file to edit".into()
+            tr("This view has no working-tree file to edit").into()
         } else if dirty {
-            format!(
+            crate::i18n::format!(
                 "Unsaved changes — {} saves",
+                "存在未保存的更改，按 {} 保存",
                 crate::kit::components::secondary_shortcut("S")
             )
             .into()
         } else {
-            "Edit the working-tree file".into()
+            tr("Edit the working-tree file").into()
         };
         let shortcuts: Vec<SharedString> = if disabled || dirty {
             Vec::new()
@@ -1236,7 +1247,23 @@ impl DiffRenderer {
             vec![crate::kit::components::alt_shortcut("E").into()]
         };
 
-        components::Button::new("diff_edit", if dirty { "Edit •" } else { "Edit" })
+        let compact = self.compact_diff_header(ui_scale::UiScale::current(cx));
+        let mut button = components::Button::new(
+            "diff_edit",
+            if compact {
+                SharedString::default()
+            } else {
+                edit_label(dirty)
+            },
+        );
+        if compact {
+            button = button.start_slot(svg_icon(
+                "icons/pencil.svg",
+                theme.colors.foreground.secondary,
+                ui_scale::UiScale::current(cx).px(14.0),
+            ));
+        }
+        button
             .borderless()
             .style(components::ButtonStyle::Subtle)
             .disabled(disabled)
@@ -1388,7 +1415,7 @@ impl DiffRenderer {
             "modified"
         };
 
-        let reload_button = components::Button::new("file_disk_notice_reload", "Reload")
+        let reload_button = components::Button::new("file_disk_notice_reload", tr("Reload"))
             .style(if discards_edits {
                 components::ButtonStyle::Danger
             } else {
@@ -1446,7 +1473,7 @@ impl DiffRenderer {
                             div()
                                 .font_weight(gpui::FontWeight::BOLD)
                                 .text_color(theme.colors.notice.foreground)
-                                .child("File changed on disk"),
+                                .child(tr("File changed on disk")),
                         )
                         .child(
                             div()
@@ -1457,7 +1484,7 @@ impl DiffRenderer {
                             d.child(
                                 div()
                                     .text_color(theme.colors.notice.secondary)
-                                    .child("Reloading discards your unsaved edits."),
+                                    .child(tr("Reloading discards your unsaved edits.")),
                             )
                         }),
                 )
@@ -1476,7 +1503,7 @@ impl DiffRenderer {
 
     /// Whether Cmd/Ctrl-F opens the diff search: a diff is shown and this
     /// window's policy allows searching it.
-    fn diff_search_available(&self) -> bool {
+    pub(super) fn diff_search_available(&self) -> bool {
         self.rendered_diff_target().is_some() && self.store.policy.search
     }
 
@@ -1596,9 +1623,7 @@ impl DiffRenderer {
             .id("diff_search_overlay_panel")
             .debug_selector(|| "diff_search_overlay".to_string())
             .absolute()
-            .top(components::content_header_height(
-                ui_scale::UiScale::from_percent(ui_scale_percent).with_appearance(theme.metrics),
-            ))
+            .top(self.diff_toolbar_height(ui_scale::UiScale::current(cx)))
             .left(ui_scale::design_px_from_percent(8.0, ui_scale_percent))
             .right(ui_scale::design_px_from_percent(8.0, ui_scale_percent))
             .child(panel)
@@ -1774,24 +1799,16 @@ impl DiffRenderer {
                 }
             ) {
                 if self.effective_diff_content_mode() == DiffContentMode::Collapsed {
-                    notice = notice.child(
-                        components::Button::new("difftastic_show_full", "Show full text").on_click(
-                            theme,
-                            cx,
-                            |this, _, _, cx| this.set_diff_content_mode(DiffContentMode::Full, cx),
-                        ),
-                    );
+                    notice = notice.child(Self::show_full_text_button(theme, cx));
                 }
-                notice = notice.child(
-                    components::Button::new("difftastic_show_line_changes", "Show line changes")
-                        .on_click(theme, cx, |this, _, _, cx| this.show_line_changes(cx)),
-                );
+                notice = notice.child(Self::show_line_changes_button(theme, cx));
             }
             Some(notice)
         } else {
             None
         };
-        let mut controls = div().flex().items_center().gap_1();
+        let compact_header = self.compact_diff_header(ui_scale::UiScale::current(cx));
+        let mut controls = div().flex().items_center().gap_1().min_w(px(0.0));
         let mut change_navigation = None;
         if is_conflict_resolver && self.conflict_resolver_is_simple_strategy() {
             controls = self.conflict_toolbar_simple_controls(controls, theme);
@@ -1809,58 +1826,7 @@ impl DiffRenderer {
             );
 
             if supports_diff_content_toggle {
-                let diff_mode_invoker: SharedString = "diff_content_mode_header".into();
-                let diff_mode_active = self
-                    .active_context_menu_invoker
-                    .as_ref()
-                    .is_some_and(|id| id == &diff_mode_invoker);
-                let diff_mode_label = self.diff_content_mode.label();
-
-                controls = controls.child(
-                    div()
-                        .id("diff_content_mode_header")
-                        .flex()
-                        .items_center()
-                        .gap_1()
-                        .px_1()
-                        .h(components::control_height(
-                            ui_scale::UiScale::from_percent(ui_scale_percent)
-                                .with_appearance(theme.metrics),
-                        ))
-                        .rounded(px(theme.radii.row))
-                        .tab_index(0)
-                        .control_interaction(
-                            InteractionStyle::header(theme),
-                            InteractionState::default().open(diff_mode_active),
-                        )
-                        .child(
-                            div()
-                                .min_w(px(0.0))
-                                .line_clamp(1)
-                                .whitespace_nowrap()
-                                .text_size(theme.ui_text(14.0))
-                                .child(diff_mode_label),
-                        )
-                        .child(svg_icon(
-                            "icons/chevron_down.svg",
-                            theme.colors.foreground.secondary,
-                            scaled_px(12.0),
-                        ))
-                        .gitcomet_tooltip(theme, "Diff content".into())
-                        .on_activate(
-                            false,
-                            controls::ControlActivation::Action,
-                            cx.listener(move |this, e: &ClickEvent, window, cx| {
-                                this.open_popover_at(
-                                    PopoverKind::DiffContentModeSettings
-                                        .invoked_by(diff_mode_invoker.clone()),
-                                    e.position(),
-                                    window,
-                                    cx,
-                                );
-                            }),
-                        ),
-                );
+                controls = controls.child(self.diff_content_mode_control(theme, cx));
             }
 
             if !is_image_diff_view && !is_diagram_preview_view {
@@ -1884,7 +1850,7 @@ impl DiffRenderer {
                 })
                 .gitcomet_tooltip_keyed(
                     theme,
-                    "Previous change".into(),
+                    tr("Previous change").into(),
                     crate::view::shortcut_labels::previous_change_shortcuts(),
                 );
 
@@ -1901,7 +1867,7 @@ impl DiffRenderer {
                 })
                 .gitcomet_tooltip_keyed(
                     theme,
-                    "Next change".into(),
+                    tr("Next change").into(),
                     crate::view::shortcut_labels::next_change_shortcuts(),
                 );
 
@@ -1919,17 +1885,23 @@ impl DiffRenderer {
                 let alt = crate::kit::components::alt_shortcut;
                 let view_toggle = components::SegmentedControl::new("diff_view_toggle")
                     .segment(
-                        components::Segment::new("diff_inline", "Inline")
+                        components::Segment::new("diff_inline", tr("Inline"))
                             .icon("icons/diff_inline.svg")
                             .selected(self.diff_view == DiffViewMode::Inline)
-                            .tooltip("Inline diff view", vec![alt("I").into()]),
+                            .tooltip(tr("Inline diff view"), vec![alt("I").into()]),
                     )
                     .segment(
-                        components::Segment::new("diff_split", "Split")
+                        components::Segment::new("diff_split", tr("Split"))
                             .icon("icons/diff_split.svg")
                             .selected(self.diff_view == DiffViewMode::Split)
-                            .tooltip("Split diff view", vec![alt("S").into()]),
-                    )
+                            .tooltip(tr("Split diff view"), vec![alt("S").into()]),
+                    );
+                let view_toggle = if compact_header {
+                    view_toggle.adaptive()
+                } else {
+                    view_toggle
+                };
+                let view_toggle = view_toggle
                     .render(theme, scale, cx, |this, index, window, cx| {
                         let mode = if index == 0 {
                             DiffViewMode::Inline
@@ -1943,21 +1915,40 @@ impl DiffRenderer {
                                 .defer(DiffCommand::Preference(DiffPreference::Layout(mode)), cx);
                         }
                         cx.notify();
+                    })
+                    .when(compact_header, |d| {
+                        d.min_w(super::diff_header::view_mode_min_width(scale))
                     });
 
+                let mut view_toggle = Some(view_toggle);
+                if compact_header {
+                    controls = controls.children(view_toggle.take());
+                }
                 controls = controls
-                    .when(!surface.markdown_preview, |d| {
-                        d.child(self.file_edit_toggle_button(
-                            theme,
-                            view_toggle_selected_bg,
-                            is_file_editor,
-                            cx,
-                        ))
-                        .child(self.diff_annotate_toggle_button(theme, view_toggle_selected_bg, cx))
-                    })
-                    // Keep the view mode near the action menu so it stays
-                    // reachable when the header clips its leading controls.
-                    .child(view_toggle);
+                    .when(
+                        !surface.markdown_preview && self.store.policy.allow_edit,
+                        |d| {
+                            d.child(self.file_edit_toggle_button(
+                                theme,
+                                view_toggle_selected_bg,
+                                is_file_editor,
+                                cx,
+                            ))
+                        },
+                    )
+                    .when(
+                        !surface.markdown_preview && self.store.policy.allow_annotate,
+                        |d| {
+                            d.child(self.diff_annotate_toggle_button(
+                                theme,
+                                view_toggle_selected_bg,
+                                cx,
+                            ))
+                        },
+                    )
+                    // The adaptive track gets the remaining width, keeping the
+                    // active label and both mode hit targets reachable.
+                    .children(view_toggle);
             }
         } else {
             // File content view (e.g. a file shown at a commit): expose the
@@ -1970,16 +1961,22 @@ impl DiffRenderer {
             // for a file the preview declines: an editable buffer must never sit
             // under Inline/Split and hunk arrows that navigate a diff which is
             // not on screen.
-            controls =
-                controls.when(!surface.markdown_preview, |d| {
-                    d.child(self.file_edit_toggle_button(
-                        theme,
-                        annotate_selected_bg,
-                        is_file_editor,
-                        cx,
-                    ))
-                    .child(self.diff_annotate_toggle_button(theme, annotate_selected_bg, cx))
-                });
+            controls = controls
+                .when(
+                    !surface.markdown_preview && self.store.policy.allow_edit,
+                    |d| {
+                        d.child(self.file_edit_toggle_button(
+                            theme,
+                            annotate_selected_bg,
+                            is_file_editor,
+                            cx,
+                        ))
+                    },
+                )
+                .when(
+                    !surface.markdown_preview && self.store.policy.allow_annotate,
+                    |d| d.child(self.diff_annotate_toggle_button(theme, annotate_selected_bg, cx)),
+                );
         }
 
         if !is_conflict_resolver && let Some(preview_kind) = rendered_view_toggle_kind {
@@ -2008,7 +2005,7 @@ impl DiffRenderer {
             controls = controls.child(
                 components::Button::new(
                     "markdown_preview_load_all_remote_images",
-                    "Load all images",
+                    tr("Load all images"),
                 )
                 .style(components::ButtonStyle::Outlined)
                 .on_click(theme, cx, |this, _e, window, cx| {
@@ -2021,7 +2018,7 @@ impl DiffRenderer {
 
         if self.diff_search_available() {
             let open = self.diff_search_active;
-            let (tooltip, keys) = components::quick_search_toggle_tooltip("Search diff", open);
+            let (tooltip, keys) = components::quick_search_toggle_tooltip(tr("Search diff"), open);
             controls = controls.child(
                 components::quick_search_toggle("diff_search_toggle", open, scaled_px(14.0), theme)
                     .style(components::ButtonStyle::Transparent)
@@ -2079,7 +2076,7 @@ impl DiffRenderer {
                         );
                     })
                     .debug_selector(move || cog_id.to_string())
-                    .gitcomet_tooltip(theme, cog_tooltip.into()),
+                    .gitcomet_tooltip(theme, tr(cog_tooltip).into()),
             );
         }
         if let Some(repo_id) = repo_id {
@@ -2103,7 +2100,7 @@ impl DiffRenderer {
                         .debug_selector(|| "diff_close".to_string())
                         .gitcomet_tooltip_keyed(
                             theme,
-                            "Close diff".into(),
+                            tr("Close diff").into(),
                             if inline_submodule_diff_active
                                 || self.store.policy.escape_clears_target
                             {
@@ -2116,47 +2113,12 @@ impl DiffRenderer {
             });
         }
 
-        let has_change_navigation = change_navigation.is_some();
-        let header = div()
-            .debug_selector(|| "diff_file_header".to_string())
-            .w_full()
-            .flex()
-            .items_center()
-            .justify_between()
-            .h(components::content_header_height(
-                ui_scale::UiScale::from_percent(ui_scale_percent).with_appearance(theme.metrics),
-            ))
-            .child(
-                div()
-                    .flex_1()
-                    .when(has_change_navigation, |d| d.flex_basis(px(0.0)))
-                    .flex()
-                    .items_center()
-                    .gap_2()
-                    .min_w(px(0.0))
-                    .overflow_hidden()
-                    .child(div().min_w(px(0.0)).overflow_hidden().child(title)),
-            )
-            .children(change_navigation)
-            .child(
-                // Equal side slots centre the change arrows in the header.
-                // Right-anchor the controls and clip from the leading edge so a
-                // narrow pane hides lower-priority buttons instead of pushing
-                // the action menu / close button past the pane clip, where they
-                // still paint but can no longer be clicked.
-                div()
-                    .when(has_change_navigation, |d| d.flex_1().flex_basis(px(0.0)))
-                    .min_w(px(0.0))
-                    .flex()
-                    .items_center()
-                    .justify_end()
-                    .overflow_hidden()
-                    .child(
-                        controls
-                            .flex_none()
-                            .when(has_change_navigation, |d| d.gap_0()),
-                    ),
-            );
+        let header = self.diff_toolbar_header(
+            title,
+            change_navigation,
+            controls,
+            ui_scale::UiScale::current(cx),
+        );
 
         let (old_large, new_large) = if !is_file_editor
             && !is_conflict_resolver
@@ -2192,17 +2154,17 @@ impl DiffRenderer {
         } else if has_submodule_summary && !inline_submodule_diff_active {
             self.render_submodule_summary(theme, cx)
         } else if let Some(message) = untracked_directory_notice {
-            components::empty_state(theme, "Directory", message).into_any_element()
+            components::empty_state(theme, tr("Directory"), message).into_any_element()
         } else if is_file_editor {
             self.render_file_editor(theme, window, cx)
         } else if is_file_preview {
             if is_markdown_preview_view || is_diagram_preview_view {
                 match &self.worktree_preview {
                     Loadable::NotLoaded | Loadable::Loading => {
-                        components::empty_state(theme, "Preview", "Loading").into_any_element()
+                        app_empty_state(theme, "Preview", "Loading").into_any_element()
                     }
                     Loadable::Error(e) => {
-                        components::empty_state(theme, "Preview", e.clone()).into_any_element()
+                        components::empty_state(theme, tr("Preview"), e.clone()).into_any_element()
                     }
                     Loadable::Ready(_) if is_diagram_preview_view => {
                         self.render_diagram_file(theme, ui_scale_percent)
@@ -2211,24 +2173,23 @@ impl DiffRenderer {
                         self.ensure_single_markdown_preview_cache(cx);
                         match &self.worktree_markdown.document {
                             Loadable::NotLoaded | Loadable::Loading => {
-                                components::empty_state(theme, "Preview", "Loading")
-                                    .into_any_element()
+                                app_empty_state(theme, "Preview", "Loading").into_any_element()
                             }
                             Loadable::Error(e) => {
-                                components::empty_state(theme, "Preview", e.clone())
+                                components::empty_state(theme, tr("Preview"), e.clone())
                                     .into_any_element()
                             }
                             Loadable::Ready(document) => {
                                 if document.rows.is_empty() {
                                     let message = if self.worktree_preview_line_count() == Some(0) {
-                                        "Empty file."
+                                        tr("Empty file.")
                                     } else {
-                                        "Nothing to render."
+                                        tr("Nothing to render.")
                                     };
                                     empty_diff_text_document(
                                         cx.entity(),
                                         DiffTextRegion::Inline,
-                                        components::empty_state(theme, "Preview", message)
+                                        components::empty_state(theme, tr("Preview"), message)
                                             .into_any_element(),
                                     )
                                 } else {
@@ -2344,7 +2305,7 @@ impl DiffRenderer {
             } else {
                 match &self.worktree_preview {
                     Loadable::NotLoaded | Loadable::Loading => {
-                        components::empty_state(theme, "File", "Loading").into_any_element()
+                        app_empty_state(theme, "File", "Loading").into_any_element()
                     }
                     Loadable::Error(e) => {
                         self.diff_raw_input.update(cx, |input, cx| {
@@ -2370,8 +2331,7 @@ impl DiffRenderer {
                             empty_diff_text_document(
                                 cx.entity(),
                                 DiffTextRegion::Inline,
-                                components::empty_state(theme, "File", "Empty file.")
-                                    .into_any_element(),
+                                app_empty_state(theme, "File", "Empty file.").into_any_element(),
                             )
                         } else {
                             // Word wrap turns one line into several rows, so the
@@ -2461,27 +2421,23 @@ impl DiffRenderer {
             )
         } else if is_conflict_compare {
             match (repo, conflict_target_path) {
-                (None, _) => {
-                    components::empty_state(theme, "Resolve", "No repository.").into_any_element()
-                }
-                (_, None) => {
-                    components::empty_state(theme, "Resolve", "No conflicted file selected.")
-                        .into_any_element()
-                }
+                (None, _) => app_empty_state(theme, "Resolve", "No repository.").into_any_element(),
+                (_, None) => app_empty_state(theme, "Resolve", "No conflicted file selected.")
+                    .into_any_element(),
                 (Some(repo), Some(path)) => {
                     let title: SharedString =
                         format!("Resolve conflict: {}", self.cached_path_display(&path)).into();
 
                     match renderable_conflict_file(repo, &self.conflict_resolver, &path) {
                         RenderableConflictFile::Loading => {
-                            components::empty_state(theme, title, "Loading conflict data…")
+                            components::empty_state(theme, title, tr("Loading conflict data…"))
                                 .into_any_element()
                         }
                         RenderableConflictFile::Error(error) => {
                             components::empty_state(theme, title, error).into_any_element()
                         }
                         RenderableConflictFile::Missing => {
-                            components::empty_state(theme, title, "No conflict data.")
+                            components::empty_state(theme, title, tr("No conflict data."))
                                 .into_any_element()
                         }
                         RenderableConflictFile::File(file) => {
@@ -2514,7 +2470,7 @@ impl DiffRenderer {
                             let diff_len = self.conflict_resolver.two_way_split_visible_len();
 
                             let diff_body: AnyElement = if diff_len == 0 {
-                                components::empty_state(theme, "Diff", "No conflict diff to show.")
+                                app_empty_state(theme, "Diff", "No conflict diff to show.")
                                     .into_any_element()
                             } else {
                                 let scroll_handle = self.diff_scroll.0.borrow().base_handle.clone();
@@ -2590,11 +2546,11 @@ impl DiffRenderer {
         } else {
             components::empty_state(
                 theme,
-                "Changes",
+                tr("Changes"),
                 if repo.is_some() {
-                    "Select a file to view its changes."
+                    tr("Select a file to view its changes.")
                 } else {
-                    "No repository."
+                    tr("No repository.")
                 },
             )
             .into_any_element()
@@ -2735,10 +2691,7 @@ impl DiffRenderer {
             }))
             .child(
                 header
-                    .h(components::content_header_height(
-                        ui_scale::UiScale::from_percent(ui_scale_percent)
-                            .with_appearance(theme.metrics),
-                    ))
+                    .h(self.diff_toolbar_height(ui_scale::UiScale::current(cx)))
                     .px_2()
                     .bg(if historical_browse {
                         crate::theme::historical_header_bg(

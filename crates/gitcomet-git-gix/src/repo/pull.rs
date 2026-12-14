@@ -263,6 +263,32 @@ impl GixRepo {
         let target = PullTarget::new(remote.to_string(), format!("refs/heads/{branch}"))?;
         self.pull_target(&target, PullMode::Merge, PullFetchScope::UpstreamBranch)
     }
+
+    pub(super) fn pull_from_with_output_impl(
+        &self,
+        source: &Upstream,
+        mode: PullMode,
+        scope: PullFetchScope,
+    ) -> Result<CommandOutput> {
+        validate_ref_like_arg(&source.branch, "branch name")?;
+        let target = PullTarget::new(
+            source.remote.clone(),
+            format!("refs/heads/{}", source.branch),
+        )?;
+        let configured = self
+            .current_branch_name()?
+            .map(|branch| self.configured_pull_target(&branch))
+            .transpose()?
+            .flatten();
+        let scope = if configured.as_ref().is_some_and(|configured| {
+            configured.repository == target.repository && configured.source_ref == target.source_ref
+        }) {
+            self.configured_remote_scope(&target, scope)?
+        } else {
+            PullFetchScope::UpstreamBranch
+        };
+        self.pull_target(&target, mode, scope)
+    }
 }
 
 #[cfg(test)]

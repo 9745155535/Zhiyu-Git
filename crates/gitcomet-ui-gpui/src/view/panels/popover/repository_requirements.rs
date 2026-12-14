@@ -1,6 +1,16 @@
 use super::*;
 use gitcomet_core::domain::{FileSource, RepositoryRequirement, WORKING_TREE_REQUIRED_MESSAGE};
 
+impl BranchPickerPurpose {
+    fn working_tree_repo(self, active: Option<RepoId>) -> Option<RepoId> {
+        match self {
+            Self::WorkspaceCheckout(scope) => Some(scope.repo_id),
+            Self::Checkout | Self::RebaseOnto => active,
+            Self::Delete => None,
+        }
+    }
+}
+
 impl PopoverKind {
     pub(in crate::view) fn working_tree_repository(
         &self,
@@ -24,11 +34,8 @@ impl PopoverKind {
             | Self::PullReconcilePrompt { repo_id, .. }
             | Self::DiscardFolderChangesConfirm { repo_id, .. }
             | Self::RebaseOntoConfirm { repo_id, .. } => Some(*repo_id),
-            Self::BranchPicker {
-                purpose: BranchPickerPurpose::Checkout | BranchPickerPurpose::RebaseOnto,
-            }
-            | Self::StashPrompt
-            | Self::RebaseReword { .. } => active,
+            Self::BranchPicker { purpose } => purpose.working_tree_repo(active),
+            Self::StashPrompt | Self::RebaseReword { .. } => active,
             Self::ResetPrompt { repo_id, mode, .. } => match mode {
                 ResetMode::Soft => None,
                 ResetMode::Mixed | ResetMode::Hard => Some(*repo_id),
@@ -80,9 +87,6 @@ impl PopoverKind {
             | Self::ErrorDetails { .. }
             | Self::KeyboardShortcuts
             | Self::RepoPicker { .. }
-            | Self::BranchPicker {
-                purpose: BranchPickerPurpose::Delete,
-            }
             | Self::UpstreamPicker { .. }
             | Self::CreateBranchFromRefPrompt { .. }
             | Self::RenameBranchPrompt { .. }

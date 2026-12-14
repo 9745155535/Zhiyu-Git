@@ -48,6 +48,14 @@ fn cached_commit_form_caret_tracks_wrapped_growth_and_shrink(cx: &mut gpui::Test
     use gpui::EntityInputHandler as _;
     let _cache_guard = crate::view::enable_stable_cached_views_for_test();
     gitcomet_ui_kit::test_support::use_real_text_backend(cx);
+    cx.update(|app| {
+        let current = crate::appearance::current(app);
+        app.set_global(crate::appearance::Appearance {
+            ui_font_size_px: 16,
+            editor_font_size_px: 16,
+            ..current
+        });
+    });
     let (store, events) = AppStore::new_test(Arc::new(TestBackend));
     let (view, cx) = cx.add_window_view(|window, cx| {
         window.activate();
@@ -79,6 +87,8 @@ fn cached_commit_form_caret_tracks_wrapped_growth_and_shrink(cx: &mut gpui::Test
     cx.simulate_resize(gpui::size(px(1200.0), px(900.0)));
     for percent in [100, 150] {
         cx.update(|window, app| {
+            assert_eq!(crate::appearance::current(app).ui_font_size_px, 16);
+            assert_eq!(crate::appearance::current(app).editor_font_size_px, 16);
             crate::ui_scale::set_default(app, percent);
             view.update(app, |view, cx| view.notify_font_preferences_changed(cx));
             input.update(app, |input, cx| input.set_text(String::new(), cx));
@@ -707,11 +717,18 @@ fn commit_box_grows_in_the_frame_that_wraps_its_text(cx: &mut gpui::TestAppConte
         cx.update(|_window, app| input.read(app).hotspot_bounds(&(0..1)).unwrap().size.height);
     let assert_box_fits = |cx: &mut gpui::VisualTestContext, context: &str| {
         let (rows, height) = rows_and_height(cx);
-        let expected = min_height + line_height * rows.saturating_sub(MIN_ROWS) as f32;
+        let expected =
+            (min_height + line_height * rows.saturating_sub(MIN_ROWS) as f32).min(px(200.0));
         assert!(
             (height - expected).abs() <= px(0.5),
             "{context}: {rows} rows painted into a {height:?} box, expected {expected:?}"
         );
+        if min_height + line_height * rows.saturating_sub(MIN_ROWS) as f32 > px(200.0) {
+            assert!(
+                scroll.max_offset().y > px(0.0),
+                "text beyond the height cap remains scrollable"
+            );
+        }
         rows
     };
 
@@ -1071,6 +1088,7 @@ fn with_command_result(
             handled_by_prompt: false,
             failure_id: None,
             hook_operation_id: None,
+            reviewed_network: false,
             source: gitcomet_state::model::CommandSource::User,
         });
     repo

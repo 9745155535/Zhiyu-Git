@@ -56,7 +56,7 @@ pub(super) fn model(
         label: label.into(),
         icon: Some(icon.into()),
         shortcut: shortcut.map(Into::into),
-        disabled: disabled || patch.is_none(),
+        disabled: disabled || patch.is_none() || !pane.store.policy.allow_stage,
         action: Box::new(diff_hunk_primary_action(repo_id, src_ix, diff_target)),
     });
 
@@ -83,7 +83,7 @@ pub(super) fn model(
             label: "Discard hunk".into(),
             icon: Some("icons/refresh.svg".into()),
             shortcut: Some(secondary_shortcut("U").into()),
-            disabled: !is_unstaged || patch.is_none(),
+            disabled: !is_unstaged || patch.is_none() || !pane.store.policy.allow_edit,
             action: Box::new(ContextMenuAction::ApplyWorktreePatch {
                 repo_id,
                 patch: patch.unwrap_or_default(),

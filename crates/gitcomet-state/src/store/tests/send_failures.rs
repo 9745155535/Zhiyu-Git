@@ -10,6 +10,11 @@ use std::time::{Duration, Instant};
 static SEND_FAILURE_COUNTER_TEST_LOCK: LazyLock<Mutex<()>> = LazyLock::new(|| Mutex::new(()));
 const STORE_WAIT_TIMEOUT: Duration = Duration::from_secs(10);
 
+#[track_caller]
+fn receive_store_signal<T>(receiver: &mpsc::Receiver<T>, label: &str) -> T {
+    receiver.recv_timeout(STORE_WAIT_TIMEOUT).expect(label)
+}
+
 fn send_failure_counter_test_lock() -> MutexGuard<'static, ()> {
     SEND_FAILURE_COUNTER_TEST_LOCK
         .lock()
@@ -783,6 +788,69 @@ fn dropping_receiver_then_last_store_suppresses_late_open_result_store_event_fai
 }
 
 #[test]
+fn repeated_restore_retains_in_flight_repository_open_and_identity() {
+    let temp = tempfile::tempdir().expect("create restore test directory");
+    let path = temp.path().join("blocked-restore");
+    std::fs::create_dir_all(&path).expect("create mock repository");
+    let path = canonicalize_or_original(path);
+    let (started_tx, started_rx) = mpsc::channel();
+    let release = Arc::new((Mutex::new(false), Condvar::new()));
+    let release_guard = BlockingOpenReleaseGuard {
+        release: Arc::clone(&release),
+    };
+    let backend: Arc<dyn GitBackend> = Arc::new(SelectiveBlockingOpenBackend {
+        started_tx,
+        allow_cancellation: Arc::new(AtomicBool::new(false)),
+        release,
+    });
+    let (store, event_rx) = AppStore::new_test(backend);
+    store.disable_repo_monitors_for_test();
+    store.dispatch(Msg::RestoreSession {
+        open_repos: vec![path.clone()],
+        active_repo: Some(path.clone()),
+    });
+    let (opened_path, cancellation) = receive_store_signal(&started_rx, "repository open started");
+    assert_eq!(opened_path, path);
+    let original_id = store.snapshot().active_repo.expect("active repository");
+    store.dispatch(Msg::RestoreSession {
+        open_repos: vec![path.clone()],
+        active_repo: Some(path.clone()),
+    });
+    receive_store_signal(&store.barrier_for_test(), "second restore processed");
+    assert!(
+        !cancellation.is_cancelled(),
+        "restore canceled a retained open"
+    );
+    assert_eq!(store.snapshot().active_repo, Some(original_id));
+    assert_eq!(store.snapshot().repos.len(), 1);
+    drop(release_guard);
+    wait_for_store_snapshot(&store, &event_rx, "retained open to finish", |state| {
+        state
+            .repos
+            .iter()
+            .any(|repo| repo.id == original_id && matches!(repo.open, Loadable::Ready(())))
+    });
+    store.dispatch(Msg::RestoreSession {
+        open_repos: vec![path.clone()],
+        active_repo: Some(path),
+    });
+    receive_store_signal(
+        &store.barrier_for_test(),
+        "ready repository restore processed",
+    );
+    assert_eq!(store.snapshot().active_repo, Some(original_id));
+    assert!(matches!(
+        store.snapshot().repos[0].open,
+        Loadable::Ready(())
+    ));
+    assert!(
+        started_rx.try_recv().is_err(),
+        "restore reopened a retained repository"
+    );
+    receive_store_signal(&store.shutdown_for_test(), "store shutdown");
+}
+
+#[test]
 fn switching_away_from_saturated_open_repos_does_not_block_next_open() {
     let temp = tempfile::tempdir().expect("create tempdir for open cancellation test");
     let repo_a = temp.path().join("repo-a");
@@ -812,9 +880,7 @@ fn switching_away_from_saturated_open_repos_does_not_block_next_open() {
     store.disable_repo_monitors_for_test();
 
     store.dispatch(Msg::OpenRepo(repo_a));
-    started_rx
-        .recv_timeout(STORE_WAIT_TIMEOUT)
-        .expect("initial repo open did not start");
+    receive_store_signal(&started_rx, "initial repo open did not start");
     wait_for_store_snapshot(&store, &event_rx, "repo A to open", |state| {
         state
             .repos
@@ -825,9 +891,8 @@ fn switching_away_from_saturated_open_repos_does_not_block_next_open() {
     let mut cancellations = Vec::with_capacity(blocked_count);
     for path in &blocked_paths {
         store.dispatch(Msg::OpenRepo(path.clone()));
-        let (started, cancellation) = started_rx
-            .recv_timeout(STORE_WAIT_TIMEOUT)
-            .expect("blocked repo open did not start");
+        let (started, cancellation) =
+            receive_store_signal(&started_rx, "blocked repo open did not start");
         assert_eq!(started, canonicalize_or_original(path.clone()));
         cancellations.push(cancellation);
     }
@@ -835,10 +900,10 @@ fn switching_away_from_saturated_open_repos_does_not_block_next_open() {
     store.dispatch(Msg::SetActiveRepo { repo_id: RepoId(1) });
     // Published state precedes effect dispatch. The barrier also waits for the
     // cancellation effects, while the mock still occupies every repo-load worker.
-    store
-        .barrier_for_test()
-        .recv_timeout(STORE_WAIT_TIMEOUT)
-        .expect("switching repos was blocked by the saturated repo-load pool");
+    receive_store_signal(
+        &store.barrier_for_test(),
+        "switching repos was blocked by the saturated repo-load pool",
+    );
     assert_eq!(store.snapshot().active_repo, Some(RepoId(1)));
     assert!(
         cancellations.iter().all(CancellationToken::is_cancelled),
@@ -846,27 +911,28 @@ fn switching_away_from_saturated_open_repos_does_not_block_next_open() {
     );
 
     store.dispatch(Msg::OpenRepo(repo_c));
-    store
-        .barrier_for_test()
-        .recv_timeout(STORE_WAIT_TIMEOUT)
-        .expect("queueing the next open was blocked by the saturated repo-load pool");
+    receive_store_signal(
+        &store.barrier_for_test(),
+        "queueing the next open was blocked by the saturated repo-load pool",
+    );
     // Only cancellation may free the workers: the release guard remains armed
     // for panic cleanup. The timeout is a deadlock guard, not a latency assertion.
     allow_cancellation.store(true, Ordering::Release);
     release.1.notify_all();
-    let (started, _) = started_rx
-        .recv_timeout(STORE_WAIT_TIMEOUT)
-        .expect("next repo open was blocked behind cancelled opening repos");
+    let (started, _) = receive_store_signal(
+        &started_rx,
+        "next repo open was blocked behind cancelled opening repos",
+    );
     assert_eq!(started, expected_repo_c);
     wait_for_store_snapshot(&store, &event_rx, "repo C to open", |state| {
         state.repos.iter().any(|repo| {
             repo.spec.workdir == expected_repo_c && matches!(repo.open, Loadable::Ready(()))
         })
     });
-    store
-        .shutdown_for_test()
-        .recv_timeout(STORE_WAIT_TIMEOUT)
-        .expect("store tasks did not stop after the cancelled opens");
+    receive_store_signal(
+        &store.shutdown_for_test(),
+        "store tasks did not stop after the cancelled opens",
+    );
 }
 
 #[test]

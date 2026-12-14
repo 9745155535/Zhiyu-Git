@@ -531,7 +531,9 @@ impl DetailsPaneView {
                     div()
                         .text_size(theme.ui_text(12.0))
                         .text_color(theme.colors.foreground.secondary)
-                        .child("The update is paused. Continue or abort it before editing."),
+                        .child(crate::i18n::tr(
+                            "The update is paused. Continue or abort it before editing.",
+                        )),
                 )
             })
             .children(warning)

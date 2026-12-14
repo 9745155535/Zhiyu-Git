@@ -366,8 +366,8 @@ fn folder_menu_collapses_and_expands_everything_under_it(cx: &mut gpui::TestAppC
     assert_eq!(file_rows(cx, repo_id).len(), 3);
 }
 
-/// The file menu has no "Open diff"; the row's click opens the diff, and for a
-/// renamed file that diff reads its old side from the rename source.
+/// Single-click previews a rename's real old path in the right pane without
+/// replacing the central log with a full diff.
 #[gpui::test]
 fn commit_file_click_opens_a_renamed_file_from_its_old_path(cx: &mut gpui::TestAppContext) {
     let (store, events) = AppStore::new_test(Arc::new(TestBackend));
@@ -404,10 +404,11 @@ fn commit_file_click_opens_a_renamed_file_from_its_old_path(cx: &mut gpui::TestA
     let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
     let target = loop {
         let target = cx.update(|_window, app| {
-            view.read(app).store.snapshot().repos[0]
-                .diff_state
-                .diff_target
-                .clone()
+            view.read(app)
+                .details_pane
+                .read(app)
+                .commit_file_preview_target()
+                .cloned()
         });
         if let Some(target) = target {
             break target;
@@ -420,4 +421,10 @@ fn commit_file_click_opens_a_renamed_file_from_its_old_path(cx: &mut gpui::TestA
     };
     assert_eq!(target.file_path(), Some(Path::new("src/new.rs")));
     assert_eq!(target.old_file_path(), Some(Path::new("src/old.rs")));
+    assert!(cx.update(|_, app| {
+        view.read(app).store.snapshot().repos[0]
+            .diff_state
+            .diff_target
+            .is_none()
+    }));
 }

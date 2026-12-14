@@ -88,12 +88,39 @@ fn selected_path(
 
 fn open_file(cx: &mut gpui::VisualTestContext, view: &Entity<GitCometView>, path: &str) {
     cx.simulate_keystrokes("enter");
-    wait_until_store_diff_target_path(cx, view, std::path::Path::new(path));
+    wait_until_review_target_path(cx, view, std::path::Path::new(path));
     sync_store_snapshot(cx, view);
     assert!(files_focused(cx, view));
+    assert!(
+        selected_path(cx, view).is_none(),
+        "file navigation keeps the central log open"
+    );
     cx.simulate_keystrokes("enter");
+    super::wait_until_store_diff_target_path(cx, view, std::path::Path::new(path));
     draw_and_drain_test_window(cx);
     assert!(diff_panel_is_focused(cx, view));
+}
+
+fn wait_until_review_target_path(
+    cx: &mut gpui::VisualTestContext,
+    view: &Entity<GitCometView>,
+    expected: &std::path::Path,
+) {
+    wait_until(cx, "review file target", |cx| {
+        cx.update(|_, app| {
+            let root = view.read(app);
+            let state = root.store.snapshot();
+            let target = state
+                .repos
+                .iter()
+                .find(|repo| Some(repo.id) == state.active_repo)
+                .and_then(|repo| repo.diff_state.diff_target.as_ref());
+            target
+                .or_else(|| root.details_pane.read(app).commit_file_preview_target())
+                .and_then(DiffTarget::file_path)
+                == Some(expected)
+        })
+    });
 }
 
 fn close_commit_details(
@@ -209,7 +236,7 @@ fn assert_close_focuses_status(
             .is_focused(window)
     }));
     cx.simulate_keystrokes("down");
-    wait_until_store_diff_target_path(cx, &view, std::path::Path::new("working.rs"));
+    wait_until_review_target_path(cx, &view, std::path::Path::new("working.rs"));
     cx.update(|_, app| {
         assert_eq!(
             view.read(app).store.snapshot().repos[0]
@@ -321,14 +348,14 @@ fn review_mouse_selection_replaces_previous_keyboard_cursor(cx: &mut gpui::TestA
     apply_state(cx, &view, app_state_with_active_repo(repo));
     focus_status(cx, &view, StatusSection::CombinedUnstaged);
     cx.simulate_keystrokes("down");
-    wait_until_store_diff_target_path(cx, &view, std::path::Path::new("b.rs"));
+    wait_until_review_target_path(cx, &view, std::path::Path::new("b.rs"));
     sync_store_snapshot(cx, &view);
     let row = cx.debug_bounds("status_row_9071_unstaged_2").unwrap();
     cx.simulate_click(row.center(), gpui::Modifiers::default());
-    wait_until_store_diff_target_path(cx, &view, std::path::Path::new("c.rs"));
+    wait_until_review_target_path(cx, &view, std::path::Path::new("c.rs"));
     sync_store_snapshot(cx, &view);
     cx.simulate_keystrokes("up");
-    wait_until_store_diff_target_path(cx, &view, std::path::Path::new("b.rs"));
+    wait_until_review_target_path(cx, &view, std::path::Path::new("b.rs"));
 }
 
 #[gpui::test]
@@ -350,7 +377,7 @@ fn review_clicking_previewed_file_clears_directory_cursor(cx: &mut gpui::TestApp
     });
     focus_status(cx, &view, StatusSection::CombinedUnstaged);
     cx.simulate_keystrokes("down down");
-    wait_until_store_diff_target_path(cx, &view, std::path::Path::new("src/a.rs"));
+    wait_until_review_target_path(cx, &view, std::path::Path::new("src/a.rs"));
     sync_store_snapshot(cx, &view);
     cx.simulate_keystrokes("left");
     draw_and_drain_test_window(cx);
@@ -383,7 +410,7 @@ fn review_staged_search_returns_focus_to_staged_results(cx: &mut gpui::TestAppCo
     // Enter selects the next match and keeps typing in the bar; Down moves
     // into the filtered list.
     cx.simulate_keystrokes("enter");
-    wait_until_store_diff_target_path(cx, &view, std::path::Path::new("b.rs"));
+    wait_until_review_target_path(cx, &view, std::path::Path::new("b.rs"));
     cx.simulate_keystrokes("down");
     draw_and_drain_test_window(cx);
     assert!(cx.update(|window, app| {
@@ -464,11 +491,11 @@ fn review_search_does_not_leave_file_jump_pending(cx: &mut gpui::TestAppContext)
         window.focus(&focus, app);
     });
     cx.simulate_keystrokes("alt-down");
-    wait_until_store_diff_target_path(cx, &view, std::path::Path::new("b.rs"));
+    wait_until_review_target_path(cx, &view, std::path::Path::new("b.rs"));
     sync_store_snapshot(cx, &view);
     diff_content(cx, &view, false, false);
     cx.simulate_keystrokes("escape alt-down");
-    wait_until_store_diff_target_path(cx, &view, std::path::Path::new("c.png"));
+    wait_until_review_target_path(cx, &view, std::path::Path::new("c.png"));
 }
 
 #[gpui::test]
@@ -590,7 +617,11 @@ fn review_enter_escape_restores_each_pane_and_keeps_graph_selection(cx: &mut gpu
     let row_height = cx.update(|_, app| {
         let pane = view.read(app).details_pane.read(app);
         let theme = AppTheme::current(app);
-        crate::view::rows::sidebar::sidebar_list_row_height(theme, pane.ui_scale_percent)
+        crate::view::DetailsPaneView::changed_file_row_height(
+            crate::view::rows::FileListId::CommitFiles,
+            theme,
+            pane.ui_scale_percent,
+        )
     });
     assert_eq!(
         outline.size.height, row_height,
@@ -611,7 +642,10 @@ fn review_enter_escape_restores_each_pane_and_keeps_graph_selection(cx: &mut gpu
         "the file outline disappears when focus returns to the graph"
     );
     cx.simulate_keystrokes("enter");
-    wait_until_store_diff_target_path(cx, &view, std::path::Path::new("a.rs"));
+    wait_until_review_target_path(cx, &view, std::path::Path::new("a.rs"));
+    assert!(selected_path(cx, &view).is_none());
+    cx.simulate_keystrokes("enter");
+    super::wait_until_store_diff_target_path(cx, &view, std::path::Path::new("a.rs"));
     sync_store_snapshot(cx, &view);
     diff_content(cx, &view, false, false);
     assert_eq!(
@@ -619,7 +653,7 @@ fn review_enter_escape_restores_each_pane_and_keeps_graph_selection(cx: &mut gpu
         anchor,
         "return to the same block"
     );
-    cx.simulate_keystrokes("escape");
+    cx.simulate_keystrokes("escape escape");
     wait_until(cx, "graph restored again", |cx| {
         sync_store_snapshot(cx, &view);
         selected_path(cx, &view).is_none()
@@ -664,7 +698,7 @@ fn review_arrows_cross_blocks_and_files_once_and_wait_for_loading(cx: &mut gpui:
         Some(std::path::Path::new("a.rs"))
     );
     cx.simulate_keystrokes("down");
-    wait_until_store_diff_target_path(cx, &view, std::path::Path::new("b.rs"));
+    wait_until_review_target_path(cx, &view, std::path::Path::new("b.rs"));
     sync_store_snapshot(cx, &view);
     diff_content(cx, &view, true, false);
     cx.simulate_keystrokes("down down alt-down");
@@ -676,7 +710,7 @@ fn review_arrows_cross_blocks_and_files_once_and_wait_for_loading(cx: &mut gpui:
     diff_content(cx, &view, false, false);
     assert_eq!(diff_selection_anchor(cx, &view), Some(first));
     cx.simulate_keystrokes("up");
-    wait_until_store_diff_target_path(cx, &view, std::path::Path::new("a.rs"));
+    wait_until_review_target_path(cx, &view, std::path::Path::new("a.rs"));
     sync_store_snapshot(cx, &view);
     diff_content(cx, &view, false, false);
     assert_eq!(
@@ -685,11 +719,11 @@ fn review_arrows_cross_blocks_and_files_once_and_wait_for_loading(cx: &mut gpui:
         "backward crossing lands on the last block"
     );
     cx.simulate_keystrokes("alt-down");
-    wait_until_store_diff_target_path(cx, &view, std::path::Path::new("b.rs"));
+    wait_until_review_target_path(cx, &view, std::path::Path::new("b.rs"));
     sync_store_snapshot(cx, &view);
     diff_content(cx, &view, false, false);
     cx.simulate_keystrokes("alt-down");
-    wait_until_store_diff_target_path(cx, &view, std::path::Path::new("c.png"));
+    wait_until_review_target_path(cx, &view, std::path::Path::new("c.png"));
     sync_store_snapshot(cx, &view);
     diff_content(cx, &view, false, true);
     cx.simulate_keystrokes("down");
@@ -700,7 +734,7 @@ fn review_arrows_cross_blocks_and_files_once_and_wait_for_loading(cx: &mut gpui:
         "outer edge never wraps"
     );
     cx.simulate_keystrokes("up");
-    wait_until_store_diff_target_path(cx, &view, std::path::Path::new("b.rs"));
+    wait_until_review_target_path(cx, &view, std::path::Path::new("b.rs"));
     sync_store_snapshot(cx, &view);
     diff_content(cx, &view, false, false);
     assert_eq!(diff_selection_anchor(cx, &view), Some(last));
@@ -721,7 +755,7 @@ fn review_file_filter_and_context_menu_keep_keyboard_focus(cx: &mut gpui::TestAp
         cx.add_window_view(|window, cx| GitCometView::new(store, events, None, window, cx));
     prepare(cx, &view);
     cx.simulate_keystrokes("enter");
-    wait_until_store_diff_target_path(cx, &view, std::path::Path::new("a.rs"));
+    wait_until_review_target_path(cx, &view, std::path::Path::new("a.rs"));
     sync_store_snapshot(cx, &view);
     cx.simulate_keystrokes("secondary-f");
     draw_and_drain_test_window(cx);
@@ -741,7 +775,7 @@ fn review_file_filter_and_context_menu_keep_keyboard_focus(cx: &mut gpui::TestAp
         );
     });
     cx.simulate_keystrokes("enter");
-    wait_until_store_diff_target_path(cx, &view, std::path::Path::new("b.rs"));
+    wait_until_review_target_path(cx, &view, std::path::Path::new("b.rs"));
     sync_store_snapshot(cx, &view);
     cx.simulate_keystrokes("down");
     draw_and_drain_test_window(cx);
@@ -792,16 +826,16 @@ fn review_tree_and_pane_cycle_respect_focus_and_modals(cx: &mut gpui::TestAppCon
     draw_and_drain_test_window(cx);
     assert!(graph_focused(cx, &view));
     cx.simulate_keystrokes("enter");
-    wait_until_store_diff_target_path(cx, &view, std::path::Path::new("docs/a.md"));
+    wait_until_review_target_path(cx, &view, std::path::Path::new("docs/a.md"));
     sync_store_snapshot(cx, &view);
     // Left selects the parent, then collapses it. Down moves to the next
     // folder; Right enters its first file without moving focus to the diff.
     cx.simulate_keystrokes("left left down right");
-    wait_until_store_diff_target_path(cx, &view, std::path::Path::new("src/a.rs"));
+    wait_until_review_target_path(cx, &view, std::path::Path::new("src/a.rs"));
     sync_store_snapshot(cx, &view);
     assert!(files_focused(cx, &view));
     cx.simulate_keystrokes("down");
-    wait_until_store_diff_target_path(cx, &view, std::path::Path::new("src/b.rs"));
+    wait_until_review_target_path(cx, &view, std::path::Path::new("src/b.rs"));
     sync_store_snapshot(cx, &view);
     cx.simulate_keystrokes("secondary-p");
     draw_and_drain_test_window(cx);
@@ -894,7 +928,7 @@ fn review_file_filter_steps_through_matches_and_honours_options(cx: &mut gpui::T
         cx.add_window_view(|window, cx| GitCometView::new(store, events, None, window, cx));
     prepare(cx, &view);
     cx.simulate_keystrokes("enter");
-    wait_until_store_diff_target_path(cx, &view, std::path::Path::new("a.rs"));
+    wait_until_review_target_path(cx, &view, std::path::Path::new("a.rs"));
     sync_store_snapshot(cx, &view);
     cx.simulate_keystrokes("secondary-f");
     draw_and_drain_test_window(cx);
@@ -960,7 +994,7 @@ fn review_file_filter_steps_through_matches_and_honours_options(cx: &mut gpui::T
     // Enter steps a.rs -> b.rs; the narrow pane keeps ↑/↓ in the "⋮" menu,
     // whose Next wraps back to a.rs.
     cx.simulate_keystrokes("enter");
-    wait_until_store_diff_target_path(cx, &view, std::path::Path::new("b.rs"));
+    wait_until_review_target_path(cx, &view, std::path::Path::new("b.rs"));
     sync_store_snapshot(cx, &view);
     // Narrow the bar to its overflow tier (the width it was measured at is
     // unchanged, so it stays there).
@@ -993,7 +1027,7 @@ fn review_file_filter_steps_through_matches_and_honours_options(cx: &mut gpui::T
     // Entries: three toggles, then Previous and Next; Next is the last row.
     let next = gpui::point(menu.center().x, menu.bottom() - px(10.0));
     cx.simulate_click(next, gpui::Modifiers::default());
-    wait_until_store_diff_target_path(cx, &view, std::path::Path::new("a.rs"));
+    wait_until_review_target_path(cx, &view, std::path::Path::new("a.rs"));
     assert!(
         review_search_input_focused(cx, &view),
         "stepping keeps typing in the bar"
@@ -1007,17 +1041,17 @@ fn f3_steps_the_open_file_filter_and_f2_steps_back(cx: &mut gpui::TestAppContext
         cx.add_window_view(|window, cx| GitCometView::new(store, events, None, window, cx));
     prepare(cx, &view);
     cx.simulate_keystrokes("enter");
-    wait_until_store_diff_target_path(cx, &view, std::path::Path::new("a.rs"));
+    wait_until_review_target_path(cx, &view, std::path::Path::new("a.rs"));
     sync_store_snapshot(cx, &view);
     cx.simulate_keystrokes("secondary-f");
     draw_and_drain_test_window(cx);
     cx.simulate_input(".rs");
     draw_and_drain_test_window(cx);
     cx.simulate_keystrokes("f3");
-    wait_until_store_diff_target_path(cx, &view, std::path::Path::new("b.rs"));
+    wait_until_review_target_path(cx, &view, std::path::Path::new("b.rs"));
     sync_store_snapshot(cx, &view);
     cx.simulate_keystrokes("f2");
-    wait_until_store_diff_target_path(cx, &view, std::path::Path::new("a.rs"));
+    wait_until_review_target_path(cx, &view, std::path::Path::new("a.rs"));
     assert!(review_search_input_focused(cx, &view));
 }
 
@@ -1074,7 +1108,7 @@ fn review_enter_escape_cross_the_comparison_file_list(cx: &mut gpui::TestAppCont
     draw_and_drain_test_window(cx);
 
     cx.simulate_keystrokes("enter");
-    wait_until_store_diff_target_path(cx, &view, std::path::Path::new("a.rs"));
+    wait_until_review_target_path(cx, &view, std::path::Path::new("a.rs"));
     sync_store_snapshot(cx, &view);
     assert!(
         range_files_focused(cx, &view),

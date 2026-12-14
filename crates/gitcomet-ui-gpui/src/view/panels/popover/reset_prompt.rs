@@ -14,7 +14,7 @@ pub(super) fn panel(
         ResetMode::Hard => "--hard",
     };
 
-    ConfirmDialog::new("Reset", DIALOG_380_WIDTH)
+    ConfirmDialog::new(crate::i18n::tr("Reset"), DIALOG_380_WIDTH)
         .text(theme, format!("{mode_label} → {target}"))
         .note(
             theme,
@@ -27,7 +27,7 @@ pub(super) fn panel(
         .render(
             theme,
             dialog_cancel_button("reset_cancel", "reset_cancel_hint", theme, cx),
-            components::Button::new("reset_go", "Reset")
+            components::Button::new("reset_go", crate::i18n::tr("Reset"))
                 .style(components::ButtonStyle::Filled)
                 .on_click(theme, cx, move |this, _e, _w, cx| {
                     this.store.dispatch(Msg::Reset {

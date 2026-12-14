@@ -15,9 +15,12 @@ pub(super) fn panel(
         format!("{reference} {message}")
     };
 
-    ConfirmDialog::new("Drop stash?", DIALOG_420_WIDTH)
+    ConfirmDialog::new(crate::i18n::tr("Drop stash?"), DIALOG_420_WIDTH)
         .mono_value(theme, label)
-        .text(theme, "This permanently removes this stash entry.")
+        .text(
+            theme,
+            crate::i18n::tr("This permanently removes this stash entry."),
+        )
         .command(theme, format!("git stash drop {reference}"))
         .render(
             theme,
@@ -29,7 +32,7 @@ pub(super) fn panel(
                     this.close_popover(cx);
                 },
             ),
-            components::Button::new("stash_drop_confirm_go", "Drop")
+            components::Button::new("stash_drop_confirm_go", crate::i18n::tr("Drop"))
                 .style(components::ButtonStyle::Danger)
                 .on_click(theme, cx, move |this, _e, _w, cx| {
                     this.store.dispatch(Msg::DropStash { repo_id, index });

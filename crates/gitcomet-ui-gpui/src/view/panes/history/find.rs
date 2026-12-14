@@ -4,6 +4,7 @@
 
 use super::indexed_graph::IndexedGraph;
 use super::*;
+use crate::i18n::tr;
 use components::QuickSearchStatus;
 use gitcomet_core::history_find::HistoryFindQuery;
 use gitcomet_core::history_index::HistoryIndex;
@@ -17,10 +18,6 @@ use std::sync::Weak;
 /// match selected. Row dimming follows every keystroke immediately; this only
 /// spares the whole-history scan and the selection's detail load.
 pub(in crate::view) const HISTORY_FIND_SETTLE_MS: u64 = 120;
-
-/// Gap between the column header and the floating bar.
-const FIND_BAR_TOP_GAP_PX: f32 = 6.0;
-const FIND_BAR_RIGHT_GAP_PX: f32 = 8.0;
 
 pub(in crate::view) struct HistoryFind {
     pub(in crate::view) input: Entity<components::TextInput>,
@@ -249,7 +246,7 @@ impl HistoryView {
             .filter(|query| query.regex_error().is_none())
     }
 
-    /// The search icon in the MESSAGE header: open the bar as Cmd/Ctrl-F
+    /// The search entry in the filter toolbar: open the bar as Cmd/Ctrl-F
     /// does, or close it as its ✕ does.
     pub(super) fn toggle_history_find(
         &mut self,
@@ -274,7 +271,7 @@ impl HistoryView {
             let input = cx.new(|cx| {
                 components::TextInput::new(
                     components::TextInputOptions {
-                        placeholder: "Find commits".into(),
+                        placeholder: tr("Find commits").into(),
                         chromeless: true,
                         ..Default::default()
                     },
@@ -904,8 +901,6 @@ impl HistoryView {
 
     pub(super) fn render_history_find(
         &mut self,
-        header_height: Pixels,
-        right_gutter: Pixels,
         cx: &mut gpui::Context<Self>,
     ) -> Option<AnyElement> {
         let find = self.find.as_ref().filter(|find| find.open)?;
@@ -925,7 +920,6 @@ impl HistoryView {
         };
 
         let panel = components::QuickSearchBar::<Self>::new("history_find", &bar, status)
-            .floating()
             .input(input)
             .options(
                 components::search_toggles(options),
@@ -955,10 +949,8 @@ impl HistoryView {
             div()
                 .id("history_find")
                 .debug_selector(|| "history_find".to_string())
-                .absolute()
-                .top(header_height + ui_scale.px(FIND_BAR_TOP_GAP_PX))
-                .left(ui_scale.px(FIND_BAR_RIGHT_GAP_PX))
-                .right(right_gutter + ui_scale.px(FIND_BAR_RIGHT_GAP_PX))
+                .w_full()
+                .min_w(px(0.0))
                 .child(panel)
                 .into_any_element(),
         )

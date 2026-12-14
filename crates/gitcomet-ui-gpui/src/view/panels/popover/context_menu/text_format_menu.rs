@@ -1,4 +1,5 @@
 use super::*;
+use crate::i18n::{is_chinese, tr};
 use crate::view::mod_helpers::TextFormatMenuSection;
 use crate::view::panes::diff::TextEncodingMenuState;
 use gitcomet_core::text_format::{LineEnding, TextEncoding};
@@ -46,9 +47,9 @@ pub(super) fn model(
         }
         TextFormatMenuSection::Encoding => match pane.text_encoding_menu_state() {
             Some(state) => encoding_model(&state),
-            None => {
-                ContextMenuModel::new(vec![ContextMenuItem::Label("No file text is shown".into())])
-            }
+            None => ContextMenuModel::new(vec![ContextMenuItem::Label(
+                tr("No file text is shown").into(),
+            )]),
         },
         TextFormatMenuSection::TabSize => {
             let (current, _) = pane.effective_tab_size();
@@ -111,17 +112,17 @@ fn encoding_model(state: &TextEncodingMenuState) -> ContextMenuModel {
     if state.editor && state.unsaved {
         return unsaved_encoding_model(state);
     }
-    let mut items = vec![ContextMenuItem::Header("Reopen with encoding".into())];
+    let mut items = vec![ContextMenuItem::Header(tr("Reopen with encoding").into())];
     if state.stored_as_utf8 {
         items.push(ContextMenuItem::Description(
-            "Git stores this file as UTF-8 (working-tree-encoding); the choice applies to the working-tree file."
+            tr("Git stores this file as UTF-8 (working-tree-encoding); the choice applies to the working-tree file.")
                 .into(),
         ));
     }
     items.push(ContextMenuItem::Separator);
     let auto_label = match (state.chosen, state.current) {
-        (None, Some(current)) => format!("Auto-detect ({current})"),
-        _ => "Auto-detect".to_string(),
+        (None, Some(current)) => format!("{} ({current})", tr("Auto-detect")),
+        _ => tr("Auto-detect").to_string(),
     };
     items.push(ContextMenuItem::Entry {
         label: auto_label.into(),
@@ -134,7 +135,7 @@ fn encoding_model(state: &TextEncodingMenuState) -> ContextMenuModel {
     for encoding in TextEncoding::all() {
         if encoding.group() != group {
             group = encoding.group();
-            items.push(ContextMenuItem::Header(group.into()));
+            items.push(ContextMenuItem::Header(tr(group).into()));
         }
         items.push(ContextMenuItem::Entry {
             label: encoding.name().into(),
@@ -160,9 +161,9 @@ fn unsaved_encoding_model(state: &TextEncodingMenuState) -> ContextMenuModel {
     use gitcomet_core::text_format::TextFormat;
 
     let mut items = vec![
-        ContextMenuItem::Header("Save with encoding".into()),
+        ContextMenuItem::Header(tr("Save with encoding").into()),
         ContextMenuItem::Description(
-            "Unsaved edits are written in the encoding you pick. Discard them to reopen the file in another encoding."
+            tr("Unsaved edits are written in the encoding you pick. Discard them to reopen the file in another encoding.")
                 .into(),
         ),
         ContextMenuItem::Separator,
@@ -182,7 +183,7 @@ fn unsaved_encoding_model(state: &TextEncodingMenuState) -> ContextMenuModel {
     for (label, format) in unicode_save_formats().into_iter().chain(legacy) {
         if format.encoding.group() != group {
             group = format.encoding.group();
-            items.push(ContextMenuItem::Header(group.into()));
+            items.push(ContextMenuItem::Header(tr(group).into()));
         }
         items.push(save_with_entry(state, label, format));
     }
@@ -213,21 +214,21 @@ fn unicode_save_formats() -> Vec<(String, gitcomet_core::text_format::TextFormat
     vec![
         ("UTF-8".to_string(), TextFormat::UTF_8),
         (
-            "UTF-8 with BOM".to_string(),
+            tr("UTF-8 with BOM").to_string(),
             TextFormat {
                 encoding: TextEncoding::UTF_8,
                 bom: true,
             },
         ),
         (
-            "UTF-16LE with BOM".to_string(),
+            tr("UTF-16LE with BOM").to_string(),
             TextFormat {
                 encoding: TextEncoding::UTF_16LE,
                 bom: true,
             },
         ),
         (
-            "UTF-16BE with BOM".to_string(),
+            tr("UTF-16BE with BOM").to_string(),
             TextFormat {
                 encoding: TextEncoding::UTF_16BE,
                 bom: true,
@@ -256,8 +257,8 @@ fn save_with_items(state: &TextEncodingMenuState) -> Vec<ContextMenuItem> {
     }
     let mut items = vec![
         ContextMenuItem::Separator,
-        ContextMenuItem::Header("Save with encoding".into()),
-        ContextMenuItem::Description("Converts the file the next time it is saved.".into()),
+        ContextMenuItem::Header(tr("Save with encoding").into()),
+        ContextMenuItem::Description(tr("Converts the file the next time it is saved.").into()),
     ];
     items.extend(
         formats
@@ -286,39 +287,58 @@ fn remember_items(state: &TextEncodingMenuState, chosen: TextEncoding) -> Vec<Co
     let display_label = chosen.git_label();
     let mut items = vec![
         ContextMenuItem::Separator,
-        ContextMenuItem::Header("Save to .gitattributes".into()),
+        ContextMenuItem::Header(tr("Save to .gitattributes").into()),
         ContextMenuItem::Description(
-            format!(
-                "encoding= only changes how {} and git-gui show the file.",
-                crate::view::product_name()
-            )
+            if is_chinese() {
+                format!(
+                    "encoding= 仅改变 {} 和 git-gui 显示文件时使用的编码。",
+                    crate::view::product_name()
+                )
+            } else {
+                format!(
+                    "encoding= only changes how {} and git-gui show the file.",
+                    crate::view::product_name()
+                )
+            }
             .into(),
         ),
         entry(
-            format!("This file: encoding={display_label}"),
+            if is_chinese() {
+                format!("此文件：encoding={display_label}")
+            } else {
+                format!("This file: encoding={display_label}")
+            },
             format!("{file_pattern} encoding={display_label}"),
         ),
     ];
     if let Some(extension_pattern) = &extension_pattern {
         items.push(entry(
-            format!("All {extension_pattern} files: encoding={display_label}"),
+            if is_chinese() {
+                format!("所有 {extension_pattern} 文件：encoding={display_label}")
+            } else {
+                format!("All {extension_pattern} files: encoding={display_label}")
+            },
             format!("{extension_pattern} encoding={display_label}"),
         ));
     }
     if !chosen.is_utf8() {
         let Some(label) = working_tree_encoding_label(chosen, state.had_bom) else {
             items.push(ContextMenuItem::Description(
-                "Git conversion cannot preserve a UTF-16BE byte-order mark. Save as UTF-16LE with BOM to enable it."
+                tr("Git conversion cannot preserve a UTF-16BE byte-order mark. Save as UTF-16LE with BOM to enable it.")
                     .into(),
             ));
             return items;
         };
         items.push(ContextMenuItem::Description(
-            "working-tree-encoding= makes Git store the file as UTF-8 from the next add: run git add --renormalize, old commits keep their bytes, and everyone's Git must support the encoding."
+            tr("working-tree-encoding= makes Git store the file as UTF-8 from the next add: run git add --renormalize, old commits keep their bytes, and everyone's Git must support the encoding.")
                 .into(),
         ));
         items.push(entry(
-            format!("This file: working-tree-encoding={label}"),
+            if is_chinese() {
+                format!("此文件：working-tree-encoding={label}")
+            } else {
+                format!("This file: working-tree-encoding={label}")
+            },
             format!("{file_pattern} working-tree-encoding={label}"),
         ));
     }
@@ -340,10 +360,10 @@ fn working_tree_encoding_label(encoding: TextEncoding, had_bom: bool) -> Option<
 
 fn tab_size_model(current: u8, chosen: Option<u8>, default: u8) -> ContextMenuModel {
     let mut items = vec![
-        ContextMenuItem::Header("Tab size".into()),
+        ContextMenuItem::Header(tr("Tab size").into()),
         ContextMenuItem::Separator,
         ContextMenuItem::Entry {
-            label: format!("Default ({default})").into(),
+            label: format!("{} ({default})", tr("Default")).into(),
             icon: check(chosen.is_none()),
             shortcut: None,
             disabled: false,
@@ -352,7 +372,12 @@ fn tab_size_model(current: u8, chosen: Option<u8>, default: u8) -> ContextMenuMo
     ];
     for size in [2u8, 3, 4, 6, 8] {
         items.push(ContextMenuItem::Entry {
-            label: format!("{size} spaces").into(),
+            label: if is_chinese() {
+                format!("{size} 个空格")
+            } else {
+                format!("{size} spaces")
+            }
+            .into(),
             icon: check(chosen == Some(size)),
             shortcut: None,
             disabled: false,
@@ -363,7 +388,12 @@ fn tab_size_model(current: u8, chosen: Option<u8>, default: u8) -> ContextMenuMo
         items.insert(
             1,
             ContextMenuItem::Description(
-                format!("This file uses {current} from its attributes.").into(),
+                if is_chinese() {
+                    format!("此文件根据属性设置使用 {current} 个空格。")
+                } else {
+                    format!("This file uses {current} from its attributes.")
+                }
+                .into(),
             ),
         );
     }
@@ -372,14 +402,19 @@ fn tab_size_model(current: u8, chosen: Option<u8>, default: u8) -> ContextMenuMo
 
 fn line_ending_model(editable: bool, policy: SharedString) -> ContextMenuModel {
     let mut items = vec![
-        ContextMenuItem::Header("Line endings".into()),
+        ContextMenuItem::Header(tr("Line endings").into()),
         ContextMenuItem::Description(policy.to_string().into()),
     ];
     if editable {
         items.push(ContextMenuItem::Separator);
         for ending in [LineEnding::Lf, LineEnding::CrLf] {
             items.push(ContextMenuItem::Entry {
-                label: format!("Convert to {}", ending.label()).into(),
+                label: if is_chinese() {
+                    format!("转换为 {}", ending.label())
+                } else {
+                    format!("Convert to {}", ending.label())
+                }
+                .into(),
                 icon: None,
                 shortcut: None,
                 disabled: false,
@@ -451,7 +486,7 @@ mod tests {
         let model = encoding_model(&state);
         assert!(matches!(
             model.items.first(),
-            Some(ContextMenuItem::Header(header)) if header.as_ref() == "Save with encoding"
+            Some(ContextMenuItem::Header(header)) if header.as_ref() == tr("Save with encoding")
         ));
         let mut checked = Vec::new();
         let mut saves = Vec::new();

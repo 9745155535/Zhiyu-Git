@@ -54,7 +54,11 @@ fn settings_window_titlebar_options_match_platform_chrome_strategy() {
     );
     assert_eq!(
         options.title.as_ref().map(ToString::to_string),
-        Some("Settings: GitComet".to_string()),
+        Some(format!(
+            "{}: {}",
+            crate::i18n::tr("Settings"),
+            crate::view::product_name()
+        )),
         "settings window titlebar should keep the OS-visible title"
     );
     assert_eq!(
@@ -178,7 +182,14 @@ fn settings_window_sets_platform_title(cx: &mut gpui::TestAppContext) {
 
     assert_eq!(
         settings_cx.window_title().as_deref(),
-        Some("Settings: GitComet"),
+        Some(
+            format!(
+                "{}: {}",
+                crate::i18n::tr("Settings"),
+                crate::view::product_name()
+            )
+            .as_str()
+        ),
         "expected settings window to expose the native OS title"
     );
 }
@@ -478,7 +489,14 @@ fn settings_window_open_source_licenses_row_switches_content(cx: &mut gpui::Test
 
     assert_eq!(
         settings_cx.window_title().as_deref(),
-        Some("Settings: GitComet"),
+        Some(
+            format!(
+                "{}: {}",
+                crate::i18n::tr("Settings"),
+                crate::view::product_name()
+            )
+            .as_str()
+        ),
         "expected the settings window to keep its OS title"
     );
     assert!(

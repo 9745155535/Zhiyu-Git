@@ -1,5 +1,14 @@
 use crate::error::{Error, ErrorKind};
 
+/// Configured URL values, before Git's transport-specific rewrite rules.
+/// An empty `push_urls` means Git uses the fetch URLs for pushing.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct RemoteConfiguration {
+    pub name: String,
+    pub fetch_urls: Vec<String>,
+    pub push_urls: Vec<String>,
+}
+
 /// A Git transport implemented by Git itself rather than a `git-remote-*`
 /// helper discovered on `PATH`.
 #[derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]

@@ -276,8 +276,9 @@ impl SettingsRuntimeInfo {
 }
 
 pub(super) fn git_runtime_info_from_state(runtime: GitRuntimeState) -> GitRuntimeInfo {
-    let compatibility_message = format!(
+    let compatibility_message = crate::i18n::format!(
         "{} requires Git {} or newer.",
+        "{} 需要 Git {} 或更新版本。",
         crate::view::product_name(),
         gitcomet_core::process::GitVersion::MINIMUM
     );
@@ -303,15 +304,19 @@ pub(super) fn git_runtime_info_from_state(runtime: GitRuntimeState) -> GitRuntim
         } else {
             "Unavailable"
         })
-        .to_string()
-        .into();
+        .to_string();
+    let version_display = if runtime.version_output().is_some() {
+        version_display.into()
+    } else {
+        crate::i18n::shared(version_display.into())
+    };
 
     let detail = match compatibility {
         GitCompatibility::Supported | GitCompatibility::Checking => None,
         GitCompatibility::TooOld | GitCompatibility::Unknown => Some(compatibility_message.into()),
-        GitCompatibility::Unavailable => runtime
-            .unavailable_detail()
-            .map(|detail| SharedString::from(detail.to_string())),
+        GitCompatibility::Unavailable => {
+            crate::i18n::git_runtime::unavailable_detail(&runtime).map(Into::into)
+        }
     };
 
     GitRuntimeInfo {
@@ -353,8 +358,9 @@ pub(super) fn git_annex_info(
 fn large_file_tool_info(
     availability: Option<&SigningToolAvailability>,
     program: &str,
-    files: &str,
+    files: &'static str,
 ) -> SigningToolInfo {
+    let files = crate::i18n::tr(files);
     let Some(availability) = availability else {
         return SigningToolInfo {
             status: SigningToolStatus::Detecting,
@@ -365,7 +371,7 @@ fn large_file_tool_info(
     match availability {
         SigningToolAvailability::NotChecked => SigningToolInfo {
             status: SigningToolStatus::NotChecked,
-            version_display: "Not checked".into(),
+            version_display: crate::i18n::tr("Not checked").into(),
             detail: None,
         },
         SigningToolAvailability::Available { version } => SigningToolInfo {
@@ -376,9 +382,9 @@ fn large_file_tool_info(
         SigningToolAvailability::NotFound { detail } => SigningToolInfo {
             status: SigningToolStatus::NotFound,
             version_display: program.to_string().into(),
-            detail: Some(
-                format!(
-                    "{detail} {files} can be browsed but not fetched or pushed. Install {program} where Git can find it."
+                    detail: Some(
+                crate::i18n::format!("{detail} {files} can be browsed but not fetched or pushed. Install {program} where Git can find it.", "{detail} {files}可浏览，但无法获取或推送。请安装 {program}，并确保 Git 可以找到它。",
+                    detail = super::localization::probe_detail(detail, program)
                 )
                 .into(),
             ),
@@ -387,8 +393,7 @@ fn large_file_tool_info(
             status: SigningToolStatus::Unknown,
             version_display: program.to_string().into(),
             detail: Some(
-                format!(
-                    "{} could not tell whether Git can run {program}.",
+                crate::i18n::format!("{} could not tell whether Git can run {program}.", "{} 无法确定 Git 是否能运行 {program}。",
                     crate::view::product_name()
                 )
                 .into(),
@@ -435,8 +440,9 @@ fn signing_tool_info(
     tool: Option<&SigningTool>,
     default_program: &str,
     config_key: &str,
-    signatures: &str,
+    signatures: &'static str,
 ) -> SigningToolInfo {
+    let signatures = crate::i18n::tr(signatures);
     let Some(tool) = tool else {
         return SigningToolInfo {
             status: SigningToolStatus::Detecting,
@@ -447,21 +453,21 @@ fn signing_tool_info(
     let program = tool.program.as_str();
     match &tool.availability {
         SigningToolAvailability::NotChecked => SigningToolInfo {
-            status: SigningToolStatus::NotChecked, version_display: "Not checked".into(),
-            detail: Some("Enable \"Verify commit signatures\" in Settings > Git log to check signing tools.".into()),
+            status: SigningToolStatus::NotChecked, version_display: crate::i18n::tr("Not checked").into(),
+            detail: Some(crate::i18n::tr("Enable \"Verify commit signatures\" in Settings > Git log to check signing tools.").into()),
         },
         SigningToolAvailability::Available { version } => SigningToolInfo {
             status: SigningToolStatus::Found,
             version_display: version.as_deref().unwrap_or(program).to_string().into(),
             detail: (!tool.is_default_program(default_program))
-                .then(|| format!("Configured with `{config_key}`: {program}").into()),
+                .then(|| crate::i18n::format!("Configured with `{config_key}`: {program}", "通过 `{config_key}` 配置：{program}").into()),
         },
         SigningToolAvailability::NotFound { detail } => SigningToolInfo {
             status: SigningToolStatus::NotFound,
             version_display: program.to_string().into(),
             detail: Some(
-                format!(
-                    "{detail} {signatures} are not verified. Install it, or set `{config_key}` to its full path."
+                crate::i18n::format!("{detail} {signatures} are not verified. Install it, or set `{config_key}` to its full path.", "{detail} {signatures}未进行验证。请安装该工具，或将 `{config_key}` 设置为其完整路径。",
+                    detail = super::localization::probe_detail(detail, program)
                 )
                 .into(),
             ),
@@ -470,7 +476,7 @@ fn signing_tool_info(
             status: SigningToolStatus::Unknown,
             version_display: program.to_string().into(),
             detail: Some(
-                format!("Could not check `{program}`. Git still tries to verify {signatures}.")
+                crate::i18n::format!("Could not check `{program}`. Git still tries to verify {signatures}.", "无法检查 `{program}`。Git 仍会尝试验证{signatures}。")
                     .into(),
             ),
         },

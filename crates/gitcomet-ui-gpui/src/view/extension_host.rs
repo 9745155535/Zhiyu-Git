@@ -1448,6 +1448,15 @@ pub(in crate::view) struct ExtensionWindow {
     terminal_target: Rc<std::cell::Cell<super::TerminalButtonTarget>>,
 }
 
+fn builtin_pane_registry(kind: gitcomet_core::identity::WindowKind) -> Option<Rc<Registry>> {
+    matches!(
+        kind,
+        gitcomet_core::identity::WindowKind::Main
+            | gitcomet_core::identity::WindowKind::FocusedDiff
+    )
+    .then(|| Rc::new(Registry::default()))
+}
+
 impl ExtensionWindow {
     pub(in crate::view) fn new(
         window: &Window,
@@ -1458,12 +1467,9 @@ impl ExtensionWindow {
         kind: gitcomet_core::identity::WindowKind,
         cx: &mut gpui::Context<GitCometView>,
     ) -> Option<Self> {
-        // The focused difftool hosts its own pane, so it has a host even
-        // without extensions.
-        let registry = registry(cx).or_else(|| {
-            (kind == gitcomet_core::identity::WindowKind::FocusedDiff)
-                .then(|| Rc::new(Registry::default()))
-        })?;
+        // Built-in workspace previews and the focused difftool host panes even
+        // when no extension has been installed.
+        let registry = registry(cx).or_else(|| builtin_pane_registry(kind))?;
         let external_editor = Rc::default();
         let terminals: SharedTerminals = Rc::default();
         let terminal_target = Rc::new(std::cell::Cell::new(super::TerminalButtonTarget::default()));
@@ -2027,10 +2033,17 @@ impl GitCometView {
         window: &mut Window,
         cx: &mut gpui::Context<Self>,
     ) {
+        let previous_focus = window.focused(cx);
         let content = content(window, cx);
+        let content_focus = window.focused(cx);
         self.popover_host.update(cx, |host, cx| {
             host.open_extension_dialog(dialog_id, title, content, window, cx);
         });
+        if content_focus != previous_focus
+            && let Some(focus) = content_focus
+        {
+            window.focus(&focus, cx);
+        }
     }
 
     pub(in crate::view) fn close_extension_dialog(

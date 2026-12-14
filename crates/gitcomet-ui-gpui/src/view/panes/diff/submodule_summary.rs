@@ -1,5 +1,6 @@
 //! Virtualized submodule summary document. Every changed file is a list item;
 //! headers are separate items, so a large section never builds its whole body.
+use crate::i18n::tr;
 use crate::kit::click::PointerClickExt as _;
 use crate::kit::interaction::{self as controls, ControlInteractionExt as _};
 #[cfg(test)]
@@ -26,6 +27,28 @@ enum SummaryRow {
         index: usize,
         inline_index: Option<usize>,
     },
+}
+
+fn open_submodule_button(
+    theme: AppTheme,
+    open_path: Arc<std::path::PathBuf>,
+    can_open: bool,
+    cx: &mut gpui::Context<DiffRenderer>,
+) -> AnyElement {
+    components::Button::new("submodule_summary_open", tr("Open submodule"))
+        .style(components::ButtonStyle::Outlined)
+        .disabled(!can_open)
+        .on_click(theme, cx, move |_this, _e, window, cx| {
+            if can_open {
+                crate::app::open_repository_from_view(
+                    cx,
+                    window.window_handle().window_id(),
+                    open_path.as_ref().clone(),
+                );
+                cx.notify();
+            }
+        })
+        .into_any_element()
 }
 
 struct SummaryRows {
@@ -353,7 +376,7 @@ impl DiffRenderer {
                     .py_1()
                     .text_size(theme.ui_text(14.0))
                     .text_color(theme.colors.foreground.secondary)
-                    .child("No inner changes.")
+                    .child(tr("No inner changes."))
                     .into_any_element()
             }
             SummaryRow::LiveHeader(section) => div()
@@ -537,27 +560,13 @@ impl DiffRenderer {
                             .flex()
                             .items_center()
                             .gap_2()
-                            .child(
-                                components::Button::new("submodule_summary_open", "Open submodule")
-                                    .style(components::ButtonStyle::Outlined)
-                                    .disabled(!can_open)
-                                    .on_click(theme, cx, move |_this, _e, window, cx| {
-                                        if can_open {
-                                            crate::app::open_repository_from_view(
-                                                cx,
-                                                window.window_handle().window_id(),
-                                                open_path.as_ref().clone(),
-                                            );
-                                            cx.notify();
-                                        }
-                                    }),
-                            )
+                            .child(open_submodule_button(theme, open_path, can_open, cx))
                             .when(show_load, |row| {
                                 let load_path = summary.path.clone();
                                 row.child(
                                     components::Button::new(
                                         "submodule_summary_load",
-                                        "Load submodule",
+                                        tr("Load submodule"),
                                     )
                                     .style(components::ButtonStyle::Outlined)
                                     .on_click(
@@ -576,7 +585,7 @@ impl DiffRenderer {
                             .child(
                                 components::Button::new(
                                     "submodule_summary_change_pointer",
-                                    "Change pointer…",
+                                    tr("Change pointer…"),
                                 )
                                 .style(components::ButtonStyle::Outlined)
                                 .disabled(!can_change_pointer)
@@ -690,7 +699,7 @@ impl DiffRenderer {
                         div()
                             .text_size(theme.ui_text(12.0))
                             .text_color(theme.colors.foreground.secondary)
-                            .child("Hashes"),
+                            .child(tr("Hashes")),
                     )
                     .child(
                         div()
@@ -714,7 +723,7 @@ impl DiffRenderer {
                     .pt_1()
                     .text_size(theme.ui_text(12.0))
                     .text_color(theme.colors.foreground.secondary)
-                    .child("Changes between hashes"),
+                    .child(tr("Changes between hashes")),
             )
             .into_any_element()
     }

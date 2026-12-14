@@ -4,8 +4,8 @@ use crate::msg::{
 };
 use crate::store::repository_runtime::RepositoryRuntimes;
 use gitcomet_core::auth::StagedGitAuth;
-use gitcomet_core::error::{Error, ErrorKind, GitFailureId};
-use gitcomet_core::services::{CheckoutRemoteBranchMode, GitBackend, GitHooks, GitRepository};
+use gitcomet_core::error::{Error, ErrorKind, GitFailure, GitFailureId};
+use gitcomet_core::services::{CheckoutRemoteBranchMode, GitHooks, GitRepository};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
@@ -201,52 +201,14 @@ fn dedup_paths(mut paths: Vec<PathBuf>) -> Vec<PathBuf> {
     paths
 }
 
-/// Where an action on a branch runs: here, or in the other worktree that has
-/// the branch checked out (git refuses to check a branch out twice).
-enum BranchActionHost {
-    Here,
-    OtherWorktree(PathBuf),
-}
-
-/// What to do when the branch lives in another worktree.
-#[derive(Clone, Copy)]
-enum WorktreeRedirect {
-    /// Run nothing; just report the worktree so it gets opened.
-    OpenOnly,
-    /// Run the action through a handle opened at that worktree, then open it.
-    RunThere,
-}
-
-fn branch_action_host(repo: &dyn GitRepository, branch: &str) -> Result<BranchActionHost, Error> {
-    Ok(match repo.branch_checked_out_in_other_worktree(branch)? {
-        Some(path) => BranchActionHost::OtherWorktree(path),
-        None => BranchActionHost::Here,
-    })
-}
-
-/// Opens `path` and checks it is a different worktree that still has `branch`
-/// checked out, so the action never lands somewhere unexpected.
-fn open_worktree_holding_branch(
-    backend: &dyn GitBackend,
-    origin: &dyn GitRepository,
-    path: &Path,
-    branch: &str,
-) -> Result<Arc<dyn GitRepository>, Error> {
-    let handle = backend.open(path)?;
-    if handle.spec().workdir == origin.spec().workdir {
-        return Err(Error::new(ErrorKind::Backend(format!(
-            "worktree at '{}' is this repository's own working directory",
-            path.display()
-        ))));
+/// Branch operations retain the selected project's actual directory.
+fn ensure_branch_is_local(repo: &dyn GitRepository, branch: &str) -> Result<(), Error> {
+    if let Some(path) = repo.branch_checked_out_in_other_worktree(branch)? {
+        return Err(Error::new(ErrorKind::Git(
+            GitFailure::branch_checked_out_elsewhere("git branch", branch, &path),
+        )));
     }
-    let current = handle.current_branch(&gitcomet_core::services::CancellationToken::new())?;
-    if current != branch {
-        return Err(Error::new(ErrorKind::Backend(format!(
-            "the worktree at '{}' no longer has branch '{branch}' checked out",
-            path.display()
-        ))));
-    }
-    Ok(handle)
+    Ok(())
 }
 
 fn is_branch_not_fully_merged(result: &Result<(), Error>) -> bool {
@@ -288,19 +250,16 @@ fn finish_branch_collision(
     operation.finish(outcome, InternalMsg::BranchAlreadyExists { action, prompt });
 }
 
-/// Runs `run` on `branch` where git allows it, redirecting to the worktree
-/// that has the branch checked out.
+/// Refuse an occupied branch before opening another handle or writing files.
 #[allow(clippy::too_many_arguments)]
 fn schedule_branch_action(
     executor: &TaskExecutor,
     repos: &RepositoryRuntimes,
-    backend: Arc<dyn GitBackend>,
     msg_tx: StoreWorkerSender,
     repo_id: RepoId,
     action: RepoActionKind,
     context: Option<String>,
     branch: String,
-    redirect: WorktreeRedirect,
     run: impl FnOnce(&dyn GitRepository) -> Result<(), Error> + Send + 'static,
 ) {
     spawn_repo_action(
@@ -312,44 +271,20 @@ fn schedule_branch_action(
         move |repo, msg_tx| {
             let operation =
                 GitOperationTask::start(repo_id, action.hook_activity_label(), context, &msg_tx);
-            let (host, result, ran) = {
+            let result = {
                 let _scope = operation.attach();
-                match branch_action_host(&*repo, &branch) {
-                    Err(err) => (BranchActionHost::Here, Err(err), false),
-                    Ok(BranchActionHost::Here) => (BranchActionHost::Here, run(&*repo), true),
-                    Ok(BranchActionHost::OtherWorktree(path)) => {
-                        let (result, ran) = match redirect {
-                            WorktreeRedirect::OpenOnly => (Ok(()), false),
-                            WorktreeRedirect::RunThere => (
-                                open_worktree_holding_branch(&*backend, &*repo, &path, &branch)
-                                    .and_then(|handle| run(&*handle)),
-                                true,
-                            ),
-                        };
-                        (BranchActionHost::OtherWorktree(path), result, ran)
-                    }
-                }
+                ensure_branch_is_local(&*repo, &branch).and_then(|()| run(&*repo))
             };
-            if ran {
-                send_refresh_branches_on_success(&msg_tx, repo_id, &result);
-            }
+            send_refresh_branches_on_success(&msg_tx, repo_id, &result);
             let outcome = GitOperationTask::outcome(&result);
-            let message = match host {
-                BranchActionHost::Here => InternalMsg::RepoActionFinished {
+            operation.finish(
+                outcome,
+                InternalMsg::RepoActionFinished {
                     repo_id,
                     action,
                     result,
                 },
-                BranchActionHost::OtherWorktree(worktree_path) => {
-                    InternalMsg::RepoActionFinishedInWorktree {
-                        repo_id,
-                        action,
-                        worktree_path,
-                        result,
-                    }
-                }
-            };
-            operation.finish(outcome, message);
+            );
         },
     );
 }
@@ -357,7 +292,6 @@ fn schedule_branch_action(
 pub(super) fn schedule_checkout_branch(
     executor: &TaskExecutor,
     repos: &RepositoryRuntimes,
-    backend: Arc<dyn GitBackend>,
     msg_tx: StoreWorkerSender,
     repo_id: RepoId,
     name: String,
@@ -367,13 +301,11 @@ pub(super) fn schedule_checkout_branch(
     schedule_branch_action(
         executor,
         repos,
-        backend,
         msg_tx,
         repo_id,
         RepoActionKind::CheckoutBranch,
         context,
         branch,
-        WorktreeRedirect::OpenOnly,
         move |repo| repo.checkout_branch(&name),
     );
 }
@@ -382,7 +314,6 @@ pub(super) fn schedule_checkout_branch(
 pub(super) fn schedule_checkout_remote_branch(
     executor: &TaskExecutor,
     repos: &RepositoryRuntimes,
-    backend: Arc<dyn GitBackend>,
     msg_tx: StoreWorkerSender,
     repo_id: RepoId,
     remote: String,
@@ -408,13 +339,11 @@ pub(super) fn schedule_checkout_remote_branch(
             schedule_branch_action(
                 executor,
                 repos,
-                backend,
                 msg_tx,
                 repo_id,
                 RepoActionKind::CheckoutRemoteBranch,
                 context,
                 target,
-                WorktreeRedirect::RunThere,
                 move |repo| repo.checkout_remote_branch(&remote, &branch, &local_branch, mode),
             )
         }
@@ -471,7 +400,6 @@ pub(super) fn schedule_create_branch(
 pub(super) fn schedule_create_branch_and_checkout(
     executor: &TaskExecutor,
     repos: &RepositoryRuntimes,
-    backend: Arc<dyn GitBackend>,
     msg_tx: StoreWorkerSender,
     repo_id: RepoId,
     name: String,
@@ -484,13 +412,11 @@ pub(super) fn schedule_create_branch_and_checkout(
         schedule_branch_action(
             executor,
             repos,
-            backend,
             msg_tx,
             repo_id,
             RepoActionKind::CreateBranchAndCheckout,
             context,
             branch,
-            WorktreeRedirect::RunThere,
             move |repo| {
                 let target_id = gitcomet_core::domain::CommitId(target.into());
                 repo.create_branch_force_and_checkout(&name, &target_id)
@@ -558,7 +484,6 @@ pub(super) fn schedule_create_branch_and_checkout(
 pub(super) fn schedule_rename_branch(
     executor: &TaskExecutor,
     repos: &RepositoryRuntimes,
-    backend: Arc<dyn GitBackend>,
     msg_tx: StoreWorkerSender,
     repo_id: RepoId,
     old_name: String,
@@ -571,13 +496,11 @@ pub(super) fn schedule_rename_branch(
         schedule_branch_action(
             executor,
             repos,
-            backend,
             msg_tx,
             repo_id,
             RepoActionKind::RenameBranch,
             context,
             branch,
-            WorktreeRedirect::RunThere,
             move |repo| repo.rename_branch_force(&old_name, &new_name),
         );
         return;

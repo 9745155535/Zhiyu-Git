@@ -2,11 +2,13 @@
 //! Prompt submission and the settings it mirrors live in child modules.
 
 use super::*;
+use crate::i18n::tr;
 
 mod branch_prompts;
 mod remote_prompts;
 mod repository_prompts;
 mod settings_sync;
+mod workspace_branches;
 #[cfg(test)]
 pub(super) use remote_prompts::upstream_prompt_submission;
 
@@ -242,18 +244,7 @@ impl PopoverHost {
 
             // Closing clears `this.popover`, so the per-event work below still
             // runs and simply finds no popover to fingerprint.
-            match stale_checkout_remote_branch_prompt(&this.state, this.popover.as_ref()) {
-                Some(StaleCheckoutPrompt::BranchGone(branch)) => {
-                    this.close_popover(cx);
-                    this.push_toast(
-                        components::ToastKind::Warning,
-                        format!("Remote branch {branch} no longer exists."),
-                        cx,
-                    );
-                }
-                Some(StaleCheckoutPrompt::RepoClosed) => this.close_popover(cx),
-                None => {}
-            }
+            this.sync_branch_prompt_scope(cx);
 
             // Prefill the squash prompt from the message preview when it lands,
             // rather than in the render path, so the generated message never
@@ -313,7 +304,7 @@ impl PopoverHost {
         let create_tag_message_input = cx.new(|cx| {
             let mut input = components::TextInput::new(
                 components::TextInputOptions {
-                    placeholder: "Annotation message (optional)".into(),
+                    placeholder: tr("Annotation message (optional)").into(),
                     multiline: true,
                     soft_wrap: true,
                     min_lines: 3,
@@ -346,7 +337,7 @@ impl PopoverHost {
         let squash_message_input = cx.new(|cx| {
             components::TextInput::new(
                 components::TextInputOptions {
-                    placeholder: "Commit message".into(),
+                    placeholder: crate::i18n::tr("Commit message").into(),
                     ..Default::default()
                 },
                 window,
@@ -418,7 +409,7 @@ impl PopoverHost {
         let stash_message_input = cx.new(|cx| {
             components::TextInput::new(
                 components::TextInputOptions {
-                    placeholder: "Stash message".into(),
+                    placeholder: tr("Stash message").into(),
                     ..Default::default()
                 },
                 window,
@@ -460,7 +451,7 @@ impl PopoverHost {
         let commit_prompt_message_input = cx.new(|cx| {
             let mut input = components::TextInput::new(
                 components::TextInputOptions {
-                    placeholder: "Commit message".into(),
+                    placeholder: crate::i18n::tr("Commit message").into(),
                     multiline: true,
                     soft_wrap: true,
                     ..Default::default()
@@ -512,7 +503,7 @@ impl PopoverHost {
         let worktree_new_branch_input = cx.new(|cx| {
             components::TextInput::new(
                 components::TextInputOptions {
-                    placeholder: "Defaults to the folder name".into(),
+                    placeholder: tr("Defaults to the folder name").into(),
                     ..Default::default()
                 },
                 window,
@@ -578,7 +569,7 @@ impl PopoverHost {
         let rebase_reword_input = cx.new(|cx| {
             components::TextInput::new(
                 components::TextInputOptions {
-                    placeholder: "Commit subject".into(),
+                    placeholder: tr("Commit subject").into(),
                     ..Default::default()
                 },
                 window,
@@ -797,8 +788,7 @@ impl PopoverHost {
         let filesystem_conflict_apply_to_all_focus_handle = focus_order::field(cx);
         let worktree_remove_delete_branch_focus_handle = focus_order::field(cx);
         let worktree_add_create_branch_focus_handle = focus_order::field(cx);
-        let remote_add_focus = DialogFocus::new(cx);
-        let remote_edit_focus = DialogFocus::new(cx);
+        let [remote_add_focus, remote_edit_focus] = [DialogFocus::new(cx), DialogFocus::new(cx)];
         let push_upstream_focus = DialogFocus::new(cx);
         let push_upstream_remote_focus_handle = focus_order::field(cx);
         let worktree_browse_focus_handle = focus_order::field(cx);
@@ -809,6 +799,10 @@ impl PopoverHost {
 
         Self {
             history_store: store.clone().into(),
+            workspace_branch_scope: None,
+            sidebar_checkout_target: None,
+            remote_management: Default::default(),
+            _workspace_branch_subscription: Self::observe_project_scope(cx),
             store: store.into(),
             primary_diff_renderer: diff_renderer.clone(),
             main_pane,
@@ -1370,6 +1364,9 @@ impl PopoverHost {
     }
 
     fn close_popover_with_resolution(&mut self, resolved: bool, cx: &mut gpui::Context<Self>) {
+        self.workspace_branch_scope = None;
+        self.sidebar_checkout_target = None;
+        self.remote_management.reset();
         if !resolved {
             self.dismiss_open_force_prompt();
         }
@@ -1690,7 +1687,7 @@ impl PopoverHost {
                 Some(*repo_id)
             }
             PopoverKind::PreviousCommitMessagesMenu { repo_id } => Some(*repo_id),
-            PopoverKind::BranchPicker { .. } => self.state.active_repo,
+            PopoverKind::BranchPicker { .. } => self.active_repo_id(),
             PopoverKind::UpstreamPicker { repo_id, .. } => Some(*repo_id),
             _ => None,
         };
@@ -1749,15 +1746,7 @@ impl PopoverHost {
             markdown_image_approval,
             extension_items,
         } = kind.into();
-        if let Some(repo_id) = kind.working_tree_repository(self.active_repo_id())
-            && self
-                .state
-                .repos
-                .iter()
-                .find(|repo| repo.id == repo_id)
-                .is_some_and(RepoState::is_bare)
-        {
-            self.explain_working_tree_required(cx);
+        if !self.admit_project_branch_prompt(&kind, new_source, cx) {
             return;
         }
         self.focus_return = focus_return;
@@ -1881,7 +1870,7 @@ impl PopoverHost {
                     // Scoped to Checkout: the Delete picker is opened from the
                     // sidebar context menu, whose invoker must still be cleared.
                     | PopoverKind::BranchPicker {
-                        purpose: BranchPickerPurpose::Checkout,
+                        purpose: BranchPickerPurpose::Checkout | BranchPickerPurpose::WorkspaceCheckout(_),
                     }
                     | PopoverKind::UpstreamPicker { .. }
                     | PopoverKind::Repo {
@@ -2202,20 +2191,10 @@ impl PopoverHost {
                 }
                 PopoverKind::Repo {
                     repo_id,
-                    kind: RepoPopoverKind::Remote(RemotePopoverKind::EditUrlPrompt { name, .. }),
+                    kind: RepoPopoverKind::Remote(RemotePopoverKind::EditUrlPrompt { name, kind }),
                 } => {
                     let text = self
-                        .state
-                        .repos
-                        .iter()
-                        .find(|r| r.id == *repo_id)
-                        .and_then(|r| match &r.remotes {
-                            Loadable::Ready(remotes) => remotes
-                                .iter()
-                                .find(|remote| remote.name.as_str() == name.as_str())
-                                .and_then(|remote| remote.url.clone()),
-                            _ => None,
-                        })
+                        .configured_remote_url(*repo_id, name, *kind)
                         .unwrap_or_default();
                     self.remote_url_edit_input.update(cx, |input, cx| {
                         input.set_text(text, cx);
@@ -2477,6 +2456,9 @@ impl PopoverHost {
     }
 
     pub(super) fn active_repo(&self) -> Option<&RepoState> {
+        if let Some(scope) = self.workspace_branch_scope {
+            return scope.repository(&self.state);
+        }
         if let Some(binding) = self.store.binding {
             return binding.repository(&self.state);
         }

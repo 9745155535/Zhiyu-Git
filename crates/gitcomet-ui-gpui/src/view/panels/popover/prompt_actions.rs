@@ -1,4 +1,5 @@
 use super::*;
+use crate::i18n::tr;
 use crate::kit::click::PointerClickExt as _;
 
 impl PopoverHost {
@@ -8,6 +9,9 @@ impl PopoverHost {
         window: &Window,
         cx: &mut gpui::Context<Self>,
     ) -> impl IntoElement {
+        if let Some(id) = extension_dialog::drawer_id(self, &kind) {
+            return extension_dialog::drawer_layer(self, id, window, cx);
+        }
         let theme = AppTheme::current(cx);
         let ui_scale = popover_ui_scale(cx);
         let ui_scale_percent = ui_scale.percent();
@@ -19,7 +23,6 @@ impl PopoverHost {
         let anchor_is_bounds = matches!(&anchor_source, PopoverAnchor::Bounds(_));
         let surface = crate::kit::window_chrome::window_surface_bounds(window);
         let margin_x = scaled_px(16.0);
-
         let is_context_menu = popover_is_context_menu(&kind);
         if is_context_menu {
             let now = cx.background_executor().now();
@@ -30,7 +33,6 @@ impl PopoverHost {
             is_context_menu.then(|| self.context_menu_layout(&kind, window, ui_scale));
         let center_hook_workflow = matches!(&kind, PopoverKind::HookActivity { .. });
         let mut anchor_corner = popover_anchor_corner(&kind);
-
         let anchor_for_corner = |corner: Anchor| match &anchor_source {
             PopoverAnchor::Point(point) => *point,
             PopoverAnchor::Bounds(bounds) => match corner {
@@ -41,7 +43,6 @@ impl PopoverHost {
             },
             PopoverAnchor::Centered => point(px(0.0), px(0.0)),
         };
-
         // Some popovers have large minimum widths. If the anchor is close to the edge, the popover
         // can end up constrained to a very narrow width (making inputs unusably small). Prefer the
         // side with more horizontal space in those cases.
@@ -56,7 +57,7 @@ impl PopoverHost {
         let panel = match kind {
             // An extension's menu is a context menu; its dialogs are panels.
             kind @ PopoverKind::Hosted { menu: true, .. } => self.context_menu_view(kind, cx),
-            PopoverKind::Hosted { id, .. } => extension_dialog::panel(self, id, cx),
+            PopoverKind::Hosted { id, .. } => extension_dialog::panel(self, id, window, cx),
             PopoverKind::HookActivity {
                 repo_id,
                 operation_id,
@@ -135,26 +136,9 @@ impl PopoverHost {
                     cx,
                 ),
                 RepoPopoverKind::DisableBareModeConfirm => bare_mode::panel(self, repo_id, cx),
-                RepoPopoverKind::Remote(remote_kind) => match remote_kind {
-                    RemotePopoverKind::AddPrompt => remote_add_prompt::panel(self, repo_id, cx),
-                    RemotePopoverKind::EditUrlPrompt { name, kind } => {
-                        remote_edit_url_prompt::panel(self, repo_id, name, kind, cx)
-                    }
-                    RemotePopoverKind::RemoveConfirm { name } => {
-                        remote_remove_confirm::panel(self, repo_id, name, cx)
-                    }
-                    RemotePopoverKind::DeleteBranchConfirm { remote, branch } => {
-                        delete_remote_branch_confirm::panel(self, repo_id, remote, branch, cx)
-                    }
-                    RemotePopoverKind::Menu { name } => self.context_menu_view(
-                        PopoverKind::remote(repo_id, RemotePopoverKind::Menu { name }),
-                        cx,
-                    ),
-                    RemotePopoverKind::OpenInBrowserMenu => self.context_menu_view(
-                        PopoverKind::remote(repo_id, RemotePopoverKind::OpenInBrowserMenu),
-                        cx,
-                    ),
-                },
+                RepoPopoverKind::Remote(remote_kind) => {
+                    remote_management::dispatch(self, repo_id, remote_kind, cx)
+                }
                 RepoPopoverKind::Worktree(worktree_kind) => match worktree_kind {
                     WorktreePopoverKind::SectionMenu => self.context_menu_view(
                         PopoverKind::worktree(repo_id, WorktreePopoverKind::SectionMenu),
@@ -700,7 +684,7 @@ impl PopoverHost {
                             .py_1()
                             .text_size(theme.ui_text(14.0))
                             .font_weight(FontWeight::BOLD)
-                            .child("Reword commit message"),
+                            .child(tr("Reword commit message")),
                     )
                     .child(super::popover_rule(theme))
                     .child(
@@ -715,7 +699,7 @@ impl PopoverHost {
                                 div()
                                     .text_size(theme.ui_text(12.0))
                                     .text_color(theme.colors.foreground.secondary)
-                                    .child("Commit message"),
+                                    .child(tr("Commit message")),
                             )
                             .child(self.rebase_reword_input.clone()),
                     )
@@ -731,7 +715,7 @@ impl PopoverHost {
                                 div()
                                     .text_size(theme.ui_text(12.0))
                                     .text_color(theme.colors.foreground.secondary)
-                                    .child("Description"),
+                                    .child(tr("Description")),
                             )
                             .child(
                                 components::ScrollContainer::vertical(
@@ -750,15 +734,15 @@ impl PopoverHost {
                             .pb_1()
                             .text_size(theme.ui_text(12.0))
                             .text_color(theme.colors.foreground.secondary)
-                            .child(
+                            .child(tr(
                                 "Clear the message and save to keep the original commit message.",
-                            ),
+                            )),
                     )
                     .child(super::popover_rule(theme))
                     .child(
                         super::prompt_footer_row()
                             .child(
-                                components::Button::new("reword_cancel", "Cancel")
+                                components::Button::new("reword_cancel", tr("Cancel"))
                                     .separated_end_slot(hotkey_hint(
                                         theme,
                                         "reword_cancel_hint",
@@ -768,7 +752,7 @@ impl PopoverHost {
                                     .on_click_handler(theme, ui_scale_percent, cancel),
                             )
                             .child(
-                                components::Button::new(submit_button_id, "Save message")
+                                components::Button::new(submit_button_id, tr("Save message"))
                                     .style(components::ButtonStyle::Filled)
                                     .on_click_handler(theme, ui_scale_percent, submit),
                             ),
@@ -856,26 +840,8 @@ impl PopoverHost {
         } else {
             components::popover_surface(theme).border_color(popover_border_color)
         };
-        let mut popover_container = popover_surface
-            .id("app_popover")
-            .debug_selector(|| "app_popover".to_string())
-            .on_any_mouse_down(cx.listener(|this, _e: &MouseDownEvent, _w, cx| {
-                this.latch_context_menu_placement();
-                cx.stop_propagation();
-            }))
-            // `occlude` keeps the root view's mouse-move listener from firing
-            // over the popover, so the tooltip host would otherwise anchor
-            // truncated-text tooltips to wherever the pointer was before the
-            // popover opened. Feed it positions from inside the popover.
-            .on_mouse_move(cx.listener(|this, e: &MouseMoveEvent, _window, cx| {
-                this.latch_context_menu_placement();
-                let _ = this
-                    .tooltip_host
-                    .update(cx, |host, cx| host.on_mouse_moved(e.position, cx));
-            }))
-            .occlude()
-            .p_1()
-            .child(panel);
+        let mut popover_container =
+            self.frame_popover(popover_surface, panel, is_centered, window, cx);
 
         if popover_is_prompt || center_hook_workflow {
             popover_container = popover_container
@@ -884,7 +850,7 @@ impl PopoverHost {
         }
 
         if is_centered {
-            let top_offset = scaled_px(80.0);
+            let top_offset = scaled_px(CENTERED_PROMPT_TOP_OFFSET_PX);
             let scrim_close = cx.listener(|this, _: &MouseDownEvent, window, cx| {
                 this.resolve_open_branch_exists_prompt(BranchExistsChoice::Cancel);
                 if !this.dismiss_hook_activity_workflow(window, cx) {
@@ -930,5 +896,44 @@ impl PopoverHost {
                 .child(popover_container)
                 .into_any_element()
         }
+    }
+}
+
+impl PopoverHost {
+    fn frame_popover(
+        &self,
+        surface: gpui::Div,
+        panel: AnyElement,
+        is_centered: bool,
+        window: &Window,
+        cx: &mut gpui::Context<Self>,
+    ) -> gpui::Stateful<gpui::Div> {
+        let scaled_px = crate::ui_scale::scaler(popover_ui_scale(cx));
+        surface
+            .id("app_popover")
+            .debug_selector(|| "app_popover".to_string())
+            .on_any_mouse_down(cx.listener(|this, _e: &MouseDownEvent, _w, cx| {
+                this.latch_context_menu_placement();
+                cx.stop_propagation();
+            }))
+            // `occlude` keeps the root view's mouse-move listener from firing
+            // over the popover, so the tooltip host would otherwise anchor
+            // truncated-text tooltips to wherever the pointer was before the
+            // popover opened. Feed it positions from inside the popover.
+            .on_mouse_move(cx.listener(|this, e: &MouseMoveEvent, _window, cx| {
+                this.latch_context_menu_placement();
+                let _ = this
+                    .tooltip_host
+                    .update(cx, |host, cx| host.on_mouse_moved(e.position, cx));
+            }))
+            .occlude()
+            .p_1()
+            .max_w((window.viewport_size().width - scaled_px(32.0)).max(px(32.0)))
+            .when(is_centered, |panel| {
+                panel
+                    .max_h((window.viewport_size().height - scaled_px(104.0)).max(px(80.0)))
+                    .overflow_y_scroll()
+            })
+            .child(panel)
     }
 }

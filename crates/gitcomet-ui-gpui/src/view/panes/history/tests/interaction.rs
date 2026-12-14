@@ -290,6 +290,7 @@ fn a_worktree_reveal_caches_the_commits_row_not_the_worktree_row(cx: &mut gpui::
                 commit_id: CommitId("tip".into()),
                 fallback_scope: None,
                 missing_tag: None,
+                missing_branch: None,
             });
             history.drive_pending_history_reveal(cx);
 
@@ -1037,6 +1038,12 @@ fn history_refs_hover_lists_refs_and_opens_item_menus_in_mode(
         let row = cx
             .debug_bounds(selector)
             .expect("history row should be rendered");
+        if mode == HistoryBranchNamesMode::Inline
+            && cx.debug_bounds("history_graph_header_cell").is_some()
+        {
+            return super::branch_names::painted_graph_ref_point(cx, selector)
+                .expect("the visible graph contains the real refs marker");
+        }
         let left = if mode == HistoryBranchNamesMode::Inline {
             cx.debug_bounds("history_message_header_cell")
                 .expect("message header")
@@ -1797,6 +1804,11 @@ fn history_refs_hover_closes_when_history_scrolls_without_mouse_move(
     let (store, events) = AppStore::new_test(Arc::new(BlockingBackend));
     let (view, cx) =
         cx.add_window_view(|window, cx| GitCometView::new(store, events, None, window, cx));
+    cx.update(|_, app| {
+        view.update(app, |view, cx| {
+            view.set_history_branch_names(HistoryBranchNamesMode::SeparateColumn, cx)
+        })
+    });
 
     let repo_id = RepoId(1);
     let commits = (0..80)
@@ -2000,6 +2012,11 @@ fn history_refs_hover_closes_when_click_selects_another_commit_without_mouse_mov
     let (store, events) = AppStore::new_test(Arc::new(BlockingBackend));
     let (view, cx) =
         cx.add_window_view(|window, cx| GitCometView::new(store, events, None, window, cx));
+    cx.update(|_, app| {
+        view.update(app, |view, cx| {
+            view.set_history_branch_names(HistoryBranchNamesMode::SeparateColumn, cx)
+        })
+    });
 
     let repo_id = RepoId(1);
     let commits = vec![
@@ -2100,6 +2117,11 @@ fn history_refs_hover_item_click_keeps_existing_history_selection(cx: &mut gpui:
     let (store, events) = AppStore::new_test(Arc::new(BlockingBackend));
     let (view, cx) =
         cx.add_window_view(|window, cx| GitCometView::new(store, events, None, window, cx));
+    cx.update(|_, app| {
+        view.update(app, |view, cx| {
+            view.set_history_branch_names(HistoryBranchNamesMode::SeparateColumn, cx)
+        })
+    });
 
     let repo_id = RepoId(1);
     let selected_commit = CommitId("c0".into());
@@ -2243,6 +2265,11 @@ fn history_refs_hover_and_item_menu_close_when_history_page_changes_without_mous
     let (store, events) = AppStore::new_test(Arc::new(BlockingBackend));
     let (view, cx) =
         cx.add_window_view(|window, cx| GitCometView::new(store, events, None, window, cx));
+    cx.update(|_, app| {
+        view.update(app, |view, cx| {
+            view.set_history_branch_names(HistoryBranchNamesMode::SeparateColumn, cx)
+        })
+    });
 
     let repo_id = RepoId(1);
     let base_commit_id = CommitId("base".into());
@@ -2449,6 +2476,11 @@ fn history_refs_hover_closes_when_history_scrolls_programmatically(cx: &mut gpui
     let (store, events) = AppStore::new_test(Arc::new(BlockingBackend));
     let (view, cx) =
         cx.add_window_view(|window, cx| GitCometView::new(store, events, None, window, cx));
+    cx.update(|_, app| {
+        view.update(app, |view, cx| {
+            view.set_history_branch_names(HistoryBranchNamesMode::SeparateColumn, cx)
+        })
+    });
 
     let repo_id = RepoId(1);
     let selected_commit = CommitId("c50".into());
@@ -2574,6 +2606,11 @@ fn history_refs_hover_survives_index_build_progress(cx: &mut gpui::TestAppContex
     let store_for_test = store.clone();
     let (view, cx) =
         cx.add_window_view(|window, cx| GitCometView::new(store, events, None, window, cx));
+    cx.update(|_, app| {
+        view.update(app, |view, cx| {
+            view.set_history_branch_names(HistoryBranchNamesMode::SeparateColumn, cx)
+        })
+    });
 
     let repo_id = RepoId(1);
     let page = Arc::new(log_page(vec![commit("c00", &[], "commit 00")], None));

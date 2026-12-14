@@ -1,5 +1,26 @@
 mod comparison;
 
+#[test]
+fn aggregate_branch_range_composes_with_mainline_and_explicit_ref_toggles() {
+    use crate::services::{HistoryRefFilter, HistoryWalk};
+    let all = super::HistoryFocusSet::all_branches();
+    let walk = HistoryWalk::for_focus(super::HistoryMode::FirstParent, ["backup"], &all)
+        .with_hidden_refs(HistoryRefFilter::excluding(["refs/internal"]));
+    assert_eq!(walk.mode(), super::HistoryMode::FirstParent);
+    assert_eq!(walk.hidden_remotes()[0].as_ref(), "backup");
+    assert!(walk.hidden_refs().excludes(b"refs/internal/hidden"));
+    assert_ne!(walk, HistoryWalk::from(super::HistoryMode::FirstParent));
+    assert!(!all.head_is_first(super::HistoryMode::FirstParent));
+    let branch = super::HistoryFocus::local_branch("功能/审批");
+    let selected = all.with_refs_focused(&[branch.clone()], true, |_| vec![]);
+    assert_eq!(selected.single(), Some(&branch));
+    assert!(!selected.is_all_branches());
+    assert_eq!(
+        super::HistoryFocusSet::from_iter([branch, super::HistoryFocus::AllBranches]),
+        all
+    );
+}
+
 use super::*;
 use rustc_hash::FxHashMap;
 use rustc_hash::FxHashSet;

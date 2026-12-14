@@ -198,6 +198,9 @@ pub type LogScope = HistoryMode;
 /// is what makes one branch's line of development readable in a busy repository.
 #[derive(Clone, Debug, Eq, Ord, PartialEq, PartialOrd, Hash)]
 pub enum HistoryFocus {
+    /// Every visible branch. Kept as a live aggregate so branches created by
+    /// a later fetch appear without rewriting a saved selection.
+    AllBranches,
     /// `refs/heads/<name>`.
     LocalBranch { name: Arc<str> },
     /// `refs/remotes/<remote>/<branch>`.
@@ -237,6 +240,7 @@ impl HistoryFocus {
     /// What the user sees: the branch or tag name, `remote/branch`, or the remote.
     pub fn label(&self) -> String {
         match self {
+            Self::AllBranches => "All branches".to_owned(),
             Self::LocalBranch { name } => name.to_string(),
             Self::RemoteBranch { remote, branch } => format!("{remote}/{branch}"),
             Self::Remote { name } | Self::Tag { name } => name.to_string(),
@@ -247,6 +251,7 @@ impl HistoryFocus {
     /// which has no one ref.
     pub fn ref_name(&self) -> Option<String> {
         match self {
+            Self::AllBranches => None,
             Self::LocalBranch { name } => Some(format!("refs/heads/{name}")),
             Self::RemoteBranch { remote, branch } => {
                 Some(format!("refs/remotes/{remote}/{branch}"))
@@ -270,6 +275,14 @@ impl HistoryFocus {
 pub struct HistoryFocusSet(Arc<[HistoryFocus]>);
 
 impl HistoryFocusSet {
+    pub fn all_branches() -> Self {
+        Self::from_iter([HistoryFocus::AllBranches])
+    }
+
+    pub fn is_all_branches(&self) -> bool {
+        self.contains(&HistoryFocus::AllBranches)
+    }
+
     pub fn is_empty(&self) -> bool {
         self.0.is_empty()
     }
@@ -303,6 +316,7 @@ impl HistoryFocusSet {
     /// [`Self::contains`], is what "is this ref focused" means to the user.
     pub fn covers(&self, target: &HistoryFocus) -> bool {
         match target {
+            HistoryFocus::AllBranches => self.is_all_branches(),
             HistoryFocus::LocalBranch { name } => self.covers_local_branch(name),
             HistoryFocus::RemoteBranch { remote, branch } => {
                 self.covers_remote_branch(remote, branch)
@@ -334,7 +348,9 @@ impl HistoryFocusSet {
                 branch: held_branch,
             } => held_remote.as_ref() == remote && held_branch.as_ref() == branch,
             HistoryFocus::Remote { name } => name.as_ref() == remote,
-            HistoryFocus::LocalBranch { .. } | HistoryFocus::Tag { .. } => false,
+            HistoryFocus::AllBranches
+            | HistoryFocus::LocalBranch { .. }
+            | HistoryFocus::Tag { .. } => false,
         })
     }
 
@@ -354,12 +370,15 @@ impl HistoryFocusSet {
     ) -> Self {
         if focused {
             return Self::from_iter(
-                self.iter().cloned().chain(
-                    targets
-                        .iter()
-                        .filter(|target| !self.covers(target))
-                        .cloned(),
-                ),
+                self.iter()
+                    .filter(|held| !matches!(held, HistoryFocus::AllBranches))
+                    .cloned()
+                    .chain(
+                        targets
+                            .iter()
+                            .filter(|target| !self.covers(target))
+                            .cloned(),
+                    ),
             );
         }
         let mut kept = Vec::with_capacity(self.len());
@@ -407,6 +426,9 @@ impl HistoryFocusSet {
 impl FromIterator<HistoryFocus> for HistoryFocusSet {
     fn from_iter<T: IntoIterator<Item = HistoryFocus>>(iter: T) -> Self {
         let mut targets: Vec<_> = iter.into_iter().collect();
+        if targets.contains(&HistoryFocus::AllBranches) {
+            return Self(Arc::from([HistoryFocus::AllBranches]));
+        }
         targets.sort();
         targets.dedup();
         Self(Arc::from(targets))

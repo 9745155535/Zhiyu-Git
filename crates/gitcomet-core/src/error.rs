@@ -130,6 +130,8 @@ pub enum GitFailureId {
     CommandFailed,
     Timeout,
     BranchAlreadyExists,
+    /// A local branch operation would act on another checkout's branch.
+    BranchCheckedOutElsewhere,
     StashApplyConflict,
     /// `git apply --3way` left the file conflicted in the index and worktree.
     ApplyChangeConflict,
@@ -198,6 +200,20 @@ struct GitFailureExtras {
 }
 
 impl GitFailure {
+    pub fn branch_checked_out_elsewhere(command: &str, branch: &str, worktree: &Path) -> Self {
+        Self::new(
+            command,
+            GitFailureId::BranchCheckedOutElsewhere,
+            None,
+            Vec::new(),
+            Vec::new(),
+            Some(format!(
+                "Branch '{branch}' is already checked out at '{}'.",
+                worktree.display()
+            )),
+        )
+    }
+
     pub fn new(
         command: impl Into<String>,
         id: GitFailureId,

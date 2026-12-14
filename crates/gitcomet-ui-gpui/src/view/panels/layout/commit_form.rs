@@ -1,6 +1,7 @@
 //! The commit message form: submit gating, submission, and the commit box.
 
 use super::*;
+use crate::i18n::tr;
 use crate::view::pending_commit::PendingCommit;
 use gitcomet_core::services::GitHooks;
 
@@ -17,6 +18,11 @@ pub(super) struct CommitOptions {
 }
 
 impl CommitOptions {
+    fn localized_button_text(self) -> (&'static str, &'static str) {
+        let (label, tooltip) = self.button_text();
+        (tr(label), tr(tooltip))
+    }
+
     pub(super) fn msg(self, repo_id: RepoId, message: String) -> Msg {
         let hooks = GitHooks::from_skip(self.skip_hooks);
         Msg::Commit {
@@ -159,8 +165,8 @@ impl DetailsPaneView {
         };
         let options = self.commit_options(false);
         let amend = options.amend;
-        let (commit_label, commit_tooltip) = options.button_text();
-        let (push_label, push_tooltip) = self.commit_options(true).button_text();
+        let (commit_label, commit_tooltip) = options.localized_button_text();
+        let (push_label, push_tooltip) = self.commit_options(true).localized_button_text();
         let previous_messages_invoker: SharedString = "previous_commit_messages".into();
         let previous_messages_active = self
             .active_context_menu_invoker
@@ -273,7 +279,7 @@ impl DetailsPaneView {
                     div()
                         .text_size(theme.ui_text(13.0))
                         .text_color(theme.colors.foreground.primary)
-                        .child(label),
+                        .child(tr(label)),
                 )
         };
         let amend_toggle = checkbox("commit_amend_toggle", "Amend previous commit", amend)
@@ -347,7 +353,7 @@ impl DetailsPaneView {
                     .text_size(theme.ui_text(13.0))
                     .font_weight(FontWeight::MEDIUM)
                     .text_color(theme.colors.foreground.primary)
-                    .child("Commit Message"),
+                    .child(tr("Commit Message")),
             )
             .child(div().px_3().py_2().child(commit_message));
         div()

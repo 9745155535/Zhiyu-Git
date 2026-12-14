@@ -14,13 +14,19 @@ pub(super) fn panel(
         .flex()
         .flex_col()
         .w(scaled_px(420.0))
-        .child(popover_title(theme, "Change submodule pointer"))
+        .child(popover_title(
+            theme,
+            crate::i18n::tr("Change submodule pointer"),
+        ))
         .child(super::popover_rule(theme))
         .child(super::popover_detail(
             theme,
             format!("Submodule: {}", path.display()),
         ))
-        .child(input_label(theme, "Target ref / branch / tag / commit"))
+        .child(input_label(
+            theme,
+            crate::i18n::tr("Target ref / branch / tag / commit"),
+        ))
         .child(
             div()
                 .px_2()
@@ -43,17 +49,20 @@ pub(super) fn panel(
                     }),
                 )
                 .child(
-                    components::Button::new("submodule_change_pointer_go", "Change")
-                        .separated_end_slot(super::hotkey_hint(
-                            theme,
-                            "submodule_change_pointer_go_hint",
-                            "Enter",
-                        ))
-                        .style(components::ButtonStyle::Filled)
-                        .disabled(!can_submit)
-                        .on_click(theme, cx, |this, _e, window, cx| {
-                            this.submit_submodule_change_pointer(window, cx);
-                        }),
+                    components::Button::new(
+                        "submodule_change_pointer_go",
+                        crate::i18n::tr("Change"),
+                    )
+                    .separated_end_slot(super::hotkey_hint(
+                        theme,
+                        "submodule_change_pointer_go_hint",
+                        "Enter",
+                    ))
+                    .style(components::ButtonStyle::Filled)
+                    .disabled(!can_submit)
+                    .on_click(theme, cx, |this, _e, window, cx| {
+                        this.submit_submodule_change_pointer(window, cx);
+                    }),
                 ),
         )
 }

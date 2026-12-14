@@ -705,7 +705,7 @@ fn operation_detail(
         .child(
             components::Button::new(
                 format!("hook_activity_copy_{}", operation_id.0),
-                "Copy output",
+                crate::i18n::tr("Copy output"),
             )
             .style(components::ButtonStyle::Outlined)
             .disabled(copy_output.is_empty())
@@ -721,7 +721,7 @@ fn operation_detail(
             actions.child(
                 components::Button::new(
                     format!("hook_activity_copy_command_{}", operation_id.0),
-                    "Copy command",
+                    crate::i18n::tr("Copy command"),
                 )
                 .style(components::ButtonStyle::Outlined)
                 .on_click(theme, cx, move |_this, _e, _window, cx| {

@@ -1,0 +1,38 @@
+{
+  "source": "icon.png",
+  "source_sha256": "3d74fb949e7f06d59185e10c5f83b25d0dfe0d04dd028c7ee46b3bac7c2a332b",
+  "selected_candidate": "B",
+  "ico_sizes": [
+    16,
+    20,
+    24,
+    32,
+    40,
+    48,
+    64,
+    128,
+    256
+  ],
+  "outputs": [
+    {
+      "file": "app-icon.png",
+      "sha256": "4d52d1a4710436f3d7859008e2a649bf610f33c03ca6ba488cfb7e4e34c1db9c"
+    },
+    {
+      "file": "window-icon.png",
+      "sha256": "f259e9737e8a3cdf8121526b1931b9d669942de79995a0c9768a9272ffd9ee94"
+    },
+    {
+      "file": "logo.svg",
+      "sha256": "fad3f8f49448c2518d7e3b5226e152b829b37d11255fc2076e82350160a1a177"
+    },
+    {
+      "file": "mark.svg",
+      "sha256": "3d2e35a3695a707955b8b319356ee566fb5eb8ea79e6342d9fdeb83b0803e8c4"
+    },
+    {
+      "file": "icon.ico",
+      "sha256": "05ae0b42686b091a4a10f2c8d5ab24ad0af5e6b1e8d26737b716ed03a4e672b8"
+    }
+  ]
+}

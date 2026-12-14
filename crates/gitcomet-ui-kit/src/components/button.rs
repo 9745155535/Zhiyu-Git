@@ -17,8 +17,8 @@ use super::{
 };
 
 /// Gap between a button's icon and its label.
-const CONTENT_GAP_PX: f32 = 4.0;
-const CONTENT_GAP_COMFORTABLE_PX: f32 = 6.0;
+const CONTENT_GAP_PX: f32 = 6.0;
+const CONTENT_GAP_COMFORTABLE_PX: f32 = 8.0;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum ButtonStyle {
@@ -68,6 +68,14 @@ impl ButtonSlot {
 
     pub fn custom<E: IntoElement>(build: impl FnOnce(bool) -> E + 'static) -> Self {
         Self::Custom(Box::new(move |disabled| build(disabled).into_any_element()))
+    }
+
+    fn on_filled_surface(self, color: Rgba) -> Self {
+        match self {
+            Self::Icon(icon) => Self::Icon(Box::new((*icon).text_color(color))),
+            Self::Spinner { id, size, .. } => Self::Spinner { id, color, size },
+            other => other,
+        }
     }
 
     fn dimmed(self, interaction: &InteractionStyle, state: InteractionState) -> Self {
@@ -386,129 +394,8 @@ impl Button {
         let ui_scale = scale.unwrap_or_else(|| ui_scale.into().with_appearance(theme.metrics));
 
         let transparent = gpui::rgba(0x00000000);
-        let outlined_border = if theme.is_dark {
-            with_alpha(theme.colors.foreground.secondary, 0.38)
-        } else {
-            theme.colors.stroke.control
-        };
-        let hover_overlay = theme.hover_overlay();
-        let active_overlay = theme.active_overlay();
-        let (bg, hover_bg, active_bg, border, hover_border, active_border, text) = match style {
-            ButtonStyle::Filled => (
-                transparent,
-                hover_overlay,
-                active_overlay,
-                with_alpha(theme.colors.accent.foreground, 0.90),
-                with_alpha(theme.colors.accent.foreground, 1.00),
-                with_alpha(theme.colors.accent.foreground, 1.00),
-                theme.colors.accent.foreground,
-            ),
-            ButtonStyle::Outlined => (
-                transparent,
-                hover_overlay,
-                active_overlay,
-                outlined_border,
-                if theme.is_dark {
-                    with_alpha(theme.colors.foreground.secondary, 0.55)
-                } else {
-                    theme.colors.interaction.selected_indicator
-                },
-                if theme.is_dark {
-                    with_alpha(theme.colors.foreground.secondary, 0.62)
-                } else {
-                    theme.colors.interaction.selected_indicator
-                },
-                theme.colors.foreground.primary,
-            ),
-            ButtonStyle::Solid => {
-                let bg = theme.colors.surface.raised;
-                let hover_bg = if theme.is_dark {
-                    mix_rgba(bg, theme.colors.foreground.primary, 0.06)
-                } else {
-                    composite_over(bg, hover_overlay)
-                };
-                let active_bg = if theme.is_dark {
-                    mix_rgba(bg, theme.colors.foreground.primary, 0.10)
-                } else {
-                    composite_over(bg, active_overlay)
-                };
-                (
-                    bg,
-                    hover_bg,
-                    active_bg,
-                    if theme.is_dark {
-                        with_alpha(theme.colors.foreground.secondary, 0.34)
-                    } else {
-                        theme.colors.stroke.control
-                    },
-                    if theme.is_dark {
-                        with_alpha(theme.colors.foreground.secondary, 0.55)
-                    } else {
-                        theme.colors.interaction.selected_indicator
-                    },
-                    if theme.is_dark {
-                        with_alpha(theme.colors.foreground.secondary, 0.62)
-                    } else {
-                        theme.colors.interaction.selected_indicator
-                    },
-                    theme.colors.foreground.primary,
-                )
-            }
-            ButtonStyle::Subtle => (
-                transparent,
-                hover_overlay,
-                active_overlay,
-                transparent,
-                with_alpha(
-                    theme.colors.foreground.secondary,
-                    if theme.is_dark { 0.45 } else { 0.32 },
-                ),
-                with_alpha(
-                    theme.colors.foreground.secondary,
-                    if theme.is_dark { 0.52 } else { 0.38 },
-                ),
-                theme.colors.foreground.primary,
-            ),
-            ButtonStyle::Transparent => (
-                transparent,
-                hover_overlay,
-                active_overlay,
-                transparent,
-                with_alpha(
-                    theme.colors.foreground.secondary,
-                    if theme.is_dark { 0.40 } else { 0.30 },
-                ),
-                with_alpha(
-                    theme.colors.foreground.secondary,
-                    if theme.is_dark { 0.46 } else { 0.34 },
-                ),
-                theme.colors.foreground.secondary,
-            ),
-            ButtonStyle::Danger => {
-                let danger = theme.colors.status.danger;
-                if theme.is_dark {
-                    (
-                        with_alpha(danger.foreground, 0.18),
-                        with_alpha(danger.foreground, 0.26),
-                        with_alpha(danger.foreground, 0.32),
-                        with_alpha(danger.foreground, 0.42),
-                        with_alpha(danger.foreground, 0.46),
-                        with_alpha(danger.foreground, 0.52),
-                        theme.colors.foreground.primary,
-                    )
-                } else {
-                    (
-                        danger.background,
-                        composite_over(danger.background, hover_overlay),
-                        composite_over(danger.background, active_overlay),
-                        danger.border,
-                        danger.foreground,
-                        danger.foreground,
-                        danger.foreground,
-                    )
-                }
-            }
-        };
+        let (bg, hover_bg, active_bg, border, hover_border, active_border, text) =
+            button_colors(theme, style);
 
         let hover_bg = hover_bg_override.unwrap_or(hover_bg);
         let active_bg = hover_bg_override.unwrap_or(active_bg);
@@ -542,16 +429,29 @@ impl Button {
             .disabled(disabled);
         let state_color = |color: Rgba| interaction.color(color, state);
         let bg = state_color(bg_override.unwrap_or(bg));
-        let text = state_color(text_color_override.unwrap_or(text));
+        let base_text = text_color_override.unwrap_or(text);
+        let text = state_color(base_text);
         let border = state_color(border);
         let separator_color = state_color(with_alpha(
             theme.colors.foreground.secondary,
             if theme.is_dark { 0.34 } else { 0.26 },
         ));
-        let start_slot = start_slot.map(|slot| slot.into_element(&interaction, state));
-        let end_slot = end_slot.map(|slot| slot.into_element(&interaction, state));
+        let paint_slot = |slot: ButtonSlot| {
+            let slot = if style == ButtonStyle::Filled {
+                slot.on_filled_surface(base_text)
+            } else {
+                slot
+            };
+            slot.into_element(&interaction, state)
+        };
+        let start_slot = start_slot.map(&paint_slot);
+        let end_slot = end_slot.map(paint_slot);
         let icon_only = looks_like_icon_button(label.as_ref());
-        let control_height = control_height(ui_scale);
+        let control_height = if icon_only {
+            ui_scale.px(ui_scale.appearance.ramp(22.0, 30.0))
+        } else {
+            control_height(ui_scale)
+        };
         let control_pad_x = control_pad_x(ui_scale);
         let control_pad_y = control_pad_y(ui_scale);
         let icon_pad_x = icon_pad_x(ui_scale);
@@ -599,7 +499,7 @@ impl Button {
             (_, None) => leading,
         };
 
-        let control_radius = px(theme.radii.control);
+        let control_radius = ui_scale.px(theme.radii.control);
         let mut base = div()
             .id(id.clone())
             .debug_selector(move || id.to_string())
@@ -621,7 +521,7 @@ impl Button {
                 d.rounded_tr(control_radius).rounded_br(control_radius)
             })
             .bg(bg)
-            .text_size(ui_scale.ui_text(14.0))
+            .text_size(ui_scale.design_text(16.0))
             .text_color(text)
             .child(inner);
 
@@ -636,6 +536,161 @@ impl Button {
             base = base.border_1().border_color(border);
         }
         interaction.apply(base, state)
+    }
+}
+
+type ButtonColors = (Rgba, Rgba, Rgba, Rgba, Rgba, Rgba, Rgba);
+
+fn button_colors(theme: AppTheme, style: ButtonStyle) -> ButtonColors {
+    let transparent = gpui::rgba(0x00000000);
+    let outlined_border = if theme.is_dark {
+        with_alpha(theme.colors.foreground.secondary, 0.38)
+    } else {
+        theme.colors.stroke.control
+    };
+    let hover_overlay = theme.hover_overlay();
+    let active_overlay = theme.active_overlay();
+    match style {
+        ButtonStyle::Filled => {
+            let fill = composite_over(theme.colors.surface.canvas, theme.colors.accent.foreground);
+            let text = filled_label_color(fill);
+            let shade = if text.red > 0.5 {
+                gpui::rgb(0x000000)
+            } else {
+                gpui::rgb(0xffffff)
+            };
+            (
+                fill,
+                mix_rgba(fill, shade, 0.08),
+                mix_rgba(fill, shade, 0.14),
+                fill,
+                fill,
+                fill,
+                text,
+            )
+        }
+        ButtonStyle::Outlined => (
+            transparent,
+            hover_overlay,
+            active_overlay,
+            outlined_border,
+            if theme.is_dark {
+                with_alpha(theme.colors.foreground.secondary, 0.55)
+            } else {
+                theme.colors.interaction.selected_indicator
+            },
+            if theme.is_dark {
+                with_alpha(theme.colors.foreground.secondary, 0.62)
+            } else {
+                theme.colors.interaction.selected_indicator
+            },
+            theme.colors.foreground.primary,
+        ),
+        ButtonStyle::Solid => {
+            let bg = theme.colors.surface.raised;
+            let hover_bg = if theme.is_dark {
+                mix_rgba(bg, theme.colors.foreground.primary, 0.06)
+            } else {
+                composite_over(bg, hover_overlay)
+            };
+            let active_bg = if theme.is_dark {
+                mix_rgba(bg, theme.colors.foreground.primary, 0.10)
+            } else {
+                composite_over(bg, active_overlay)
+            };
+            (
+                bg,
+                hover_bg,
+                active_bg,
+                if theme.is_dark {
+                    with_alpha(theme.colors.foreground.secondary, 0.34)
+                } else {
+                    theme.colors.stroke.control
+                },
+                if theme.is_dark {
+                    with_alpha(theme.colors.foreground.secondary, 0.55)
+                } else {
+                    theme.colors.interaction.selected_indicator
+                },
+                if theme.is_dark {
+                    with_alpha(theme.colors.foreground.secondary, 0.62)
+                } else {
+                    theme.colors.interaction.selected_indicator
+                },
+                theme.colors.foreground.primary,
+            )
+        }
+        ButtonStyle::Subtle => (
+            transparent,
+            hover_overlay,
+            active_overlay,
+            transparent,
+            with_alpha(
+                theme.colors.foreground.secondary,
+                if theme.is_dark { 0.45 } else { 0.32 },
+            ),
+            with_alpha(
+                theme.colors.foreground.secondary,
+                if theme.is_dark { 0.52 } else { 0.38 },
+            ),
+            theme.colors.foreground.primary,
+        ),
+        ButtonStyle::Transparent => (
+            transparent,
+            hover_overlay,
+            active_overlay,
+            transparent,
+            with_alpha(
+                theme.colors.foreground.secondary,
+                if theme.is_dark { 0.40 } else { 0.30 },
+            ),
+            with_alpha(
+                theme.colors.foreground.secondary,
+                if theme.is_dark { 0.46 } else { 0.34 },
+            ),
+            theme.colors.foreground.secondary,
+        ),
+        ButtonStyle::Danger => {
+            let danger = theme.colors.status.danger;
+            if theme.is_dark {
+                (
+                    with_alpha(danger.foreground, 0.18),
+                    with_alpha(danger.foreground, 0.26),
+                    with_alpha(danger.foreground, 0.32),
+                    with_alpha(danger.foreground, 0.42),
+                    with_alpha(danger.foreground, 0.46),
+                    with_alpha(danger.foreground, 0.52),
+                    theme.colors.foreground.primary,
+                )
+            } else {
+                (
+                    danger.background,
+                    composite_over(danger.background, hover_overlay),
+                    composite_over(danger.background, active_overlay),
+                    danger.border,
+                    danger.foreground,
+                    danger.foreground,
+                    danger.foreground,
+                )
+            }
+        }
+    }
+}
+
+fn filled_label_color(fill: Rgba) -> Rgba {
+    let linear = |value: f32| {
+        if value <= 0.04045 {
+            value / 12.92
+        } else {
+            ((value + 0.055) / 1.055).powf(2.4)
+        }
+    };
+    let luminance =
+        0.2126 * linear(fill.red) + 0.7152 * linear(fill.green) + 0.0722 * linear(fill.blue);
+    if luminance > 0.179 {
+        gpui::rgb(0x000000)
+    } else {
+        gpui::rgb(0xffffff)
     }
 }
 

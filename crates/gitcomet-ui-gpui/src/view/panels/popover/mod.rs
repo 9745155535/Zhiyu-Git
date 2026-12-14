@@ -5,6 +5,8 @@ use gitcomet_core::services::InteractiveRebaseAction;
 use gitcomet_ui_kit::focus_order::{self, TabScope};
 use std::rc::Rc;
 
+const CENTERED_PROMPT_TOP_OFFSET_PX: f32 = 80.0;
+
 mod add_repo_menu;
 mod add_to_gitignore_prompt;
 mod annex_prompt;
@@ -32,6 +34,7 @@ mod discard_changes_confirm;
 mod discard_folder_changes_confirm;
 mod error_details;
 mod extension_dialog;
+pub(in crate::view) use extension_dialog::ExtensionDialogPresentation;
 pub(in crate::view) use extension_dialog::OnClosed;
 mod file_history_file_picker;
 mod filesystem_conflict_prompt;
@@ -53,6 +56,7 @@ mod push_set_upstream_prompt;
 mod rebase_onto_confirm;
 mod remote_add_prompt;
 mod remote_edit_url_prompt;
+mod remote_management;
 mod remote_remove_confirm;
 mod rename_branch_prompt;
 mod repo_picker;
@@ -184,6 +188,10 @@ impl DialogFocus {
 pub(in super::super) struct PopoverHost {
     store: crate::view::pane_store::PaneStore,
     history_store: crate::view::pane_store::PaneStore,
+    workspace_branch_scope: Option<crate::view::workspace_branches::WorkspaceBranchScope>,
+    sidebar_checkout_target: Option<crate::view::workspace_branches::SidebarCheckoutTarget>,
+    remote_management: remote_management::RemoteManagement,
+    _workspace_branch_subscription: gpui::Subscription,
     primary_diff_renderer: Entity<DiffRenderer>,
     main_pane: Entity<MainPaneView>,
     extension_dialog: Option<extension_dialog::ExtensionDialog>,
@@ -717,6 +725,7 @@ fn popover_is_confirm_dialog(kind: &PopoverKind) -> bool {
     matches!(
         kind,
         PopoverKind::StashDropConfirm { .. }
+            | PopoverKind::Hosted { menu: false, .. }
             | PopoverKind::Repo {
                 kind: RepoPopoverKind::DisableBareModeConfirm,
                 ..
@@ -850,9 +859,8 @@ impl ConfirmDialog {
     pub(super) fn text(mut self, theme: AppTheme, text: impl Into<SharedString>) -> Self {
         self.sections.push(
             div()
-                .px_2()
                 .py_1()
-                .text_size(theme.ui_text(14.0))
+                .text_size(theme.design_text(16.0))
                 .text_color(theme.colors.foreground.secondary)
                 .child(text.into())
                 .into_any_element(),
@@ -864,9 +872,8 @@ impl ConfirmDialog {
     pub(super) fn note(mut self, theme: AppTheme, text: impl Into<SharedString>) -> Self {
         self.sections.push(
             div()
-                .px_2()
                 .pb_1()
-                .text_size(theme.ui_text(12.0))
+                .text_size(theme.design_text(14.0))
                 .text_color(theme.colors.foreground.secondary)
                 .child(text.into())
                 .into_any_element(),
@@ -878,9 +885,8 @@ impl ConfirmDialog {
     pub(super) fn mono_value(mut self, theme: AppTheme, text: impl Into<SharedString>) -> Self {
         self.sections.push(
             div()
-                .px_2()
                 .py_1()
-                .text_size(theme.ui_text(14.0))
+                .text_size(theme.design_text(16.0))
                 .child(
                     div()
                         .font_family(crate::font_preferences::EDITOR_MONOSPACE_FONT_FAMILY)
@@ -896,9 +902,8 @@ impl ConfirmDialog {
     pub(super) fn command(mut self, theme: AppTheme, text: impl Into<SharedString>) -> Self {
         self.sections.push(
             div()
-                .px_2()
                 .pb_1()
-                .text_size(theme.ui_text(12.0))
+                .text_size(theme.design_text(14.0))
                 .font_family(crate::font_preferences::EDITOR_MONOSPACE_FONT_FAMILY)
                 .text_color(theme.colors.foreground.secondary)
                 .child(text.into())
@@ -916,9 +921,8 @@ impl ConfirmDialog {
     pub(super) fn file_list(mut self, theme: AppTheme, files: &[SharedString]) -> Self {
         self.sections.push(
             div()
-                .px_2()
                 .pb_1()
-                .text_size(theme.ui_text(14.0))
+                .text_size(theme.design_text(16.0))
                 .text_color(theme.colors.foreground.secondary)
                 .child(
                     div()
@@ -958,6 +962,8 @@ impl ConfirmDialog {
         div()
             .flex()
             .flex_col()
+            .p(ui_scale.px(28.0))
+            .gap(ui_scale.px(14.0))
             .min_w(self.width.preferred_px(ui_scale))
             .max_w(self.width.max_px(ui_scale))
             .child(popover_title(theme, self.title))
@@ -985,15 +991,22 @@ pub(super) fn popover_title(theme: AppTheme, title: impl Into<SharedString>) -> 
     div()
         .px_2()
         .py_1()
-        .text_size(theme.ui_text(14.0))
-        .font_weight(FontWeight::BOLD)
+        .text_size(theme.design_text(26.0))
+        .line_height(theme.design_text(34.0))
+        .font_weight(FontWeight::SEMIBOLD)
         .child(title)
 }
 
 /// A prompt's action row: cancel on the left, the action button(s) on the
 /// right. The caller adds those two as children.
 pub(super) fn prompt_footer_row() -> gpui::Div {
-    div().px_2().py_1().flex().items_center().justify_between()
+    div()
+        .pt(gpui::rems(12.0 / 16.0))
+        .flex()
+        .flex_wrap()
+        .items_center()
+        .gap(gpui::rems(12.0 / 16.0))
+        .justify_between()
 }
 
 /// The rule between a prompt's sections.
@@ -1109,6 +1122,10 @@ fn popover_anchor_corner(kind: &PopoverKind) -> Anchor {
 pub(in super::super) fn popover_width_spec(kind: &PopoverKind) -> Option<PopoverWidthSpec> {
     match kind {
         PopoverKind::Repo {
+            kind: RepoPopoverKind::Remote(remote),
+            ..
+        } => Some(remote_management::width_spec(remote)),
+        PopoverKind::Repo {
             kind: RepoPopoverKind::RepositoryModeMenu,
             ..
         } => Some(DEFAULT_CONTEXT_MENU_WIDTH),
@@ -1121,7 +1138,7 @@ pub(in super::super) fn popover_width_spec(kind: &PopoverKind) -> Option<Popover
             purpose: BranchPickerPurpose::Delete | BranchPickerPurpose::RebaseOnto,
         } => Some(PICKER_WIDTH),
         PopoverKind::BranchPicker {
-            purpose: BranchPickerPurpose::Checkout,
+            purpose: BranchPickerPurpose::Checkout | BranchPickerPurpose::WorkspaceCheckout(_),
         }
         | PopoverKind::UpstreamPicker { .. } => Some(LARGE_PICKER_WIDTH),
         PopoverKind::StashPrompt
@@ -1140,14 +1157,6 @@ pub(in super::super) fn popover_width_spec(kind: &PopoverKind) -> Option<Popover
         | PopoverKind::StashBranchPrompt { .. }
         | PopoverKind::CheckoutRemoteBranchPrompt { .. } => Some(DIALOG_540_WIDTH),
         PopoverKind::StashDropConfirm { .. }
-        | PopoverKind::Repo {
-            kind:
-                RepoPopoverKind::Remote(
-                    RemotePopoverKind::RemoveConfirm { .. }
-                    | RemotePopoverKind::DeleteBranchConfirm { .. },
-                ),
-            ..
-        }
         | PopoverKind::Repo {
             kind: RepoPopoverKind::Worktree(WorktreePopoverKind::RemoveConfirm { .. }),
             ..
@@ -1179,13 +1188,6 @@ pub(in super::super) fn popover_width_spec(kind: &PopoverKind) -> Option<Popover
             Some(DIALOG_440_WIDTH)
         }
         PopoverKind::Repo {
-            kind:
-                RepoPopoverKind::Remote(
-                    RemotePopoverKind::AddPrompt | RemotePopoverKind::EditUrlPrompt { .. },
-                ),
-            ..
-        }
-        | PopoverKind::Repo {
             kind: RepoPopoverKind::Worktree(WorktreePopoverKind::AddPrompt),
             ..
         }
@@ -1254,10 +1256,6 @@ pub(in super::super) fn popover_width_spec(kind: &PopoverKind) -> Option<Popover
         | PopoverKind::BranchSectionMenu { .. }
         | PopoverKind::SubmoduleInnerDiffMenu { .. }
         | PopoverKind::Repo {
-            kind: RepoPopoverKind::Remote(RemotePopoverKind::Menu { .. }),
-            ..
-        }
-        | PopoverKind::Repo {
             kind:
                 RepoPopoverKind::Worktree(
                     WorktreePopoverKind::SectionMenu
@@ -1293,10 +1291,6 @@ pub(in super::super) fn popover_width_spec(kind: &PopoverKind) -> Option<Popover
         | PopoverKind::FileListFolderMenu { .. }
         | PopoverKind::BrowseHistoryMenu { .. } => Some(DEFAULT_CONTEXT_MENU_WIDTH),
         PopoverKind::RepoTabMenu { .. } => Some(REPO_TAB_MENU_WIDTH),
-        PopoverKind::Repo {
-            kind: RepoPopoverKind::Remote(RemotePopoverKind::OpenInBrowserMenu),
-            ..
-        } => Some(REMOTE_WEB_PICKER_WIDTH),
         PopoverKind::CommitFileSortMenu { .. } => Some(SORT_CONTEXT_MENU_WIDTH),
         PopoverKind::FileListLayoutMenu { .. } => Some(NARROW_CONTEXT_MENU_WIDTH),
         PopoverKind::HistoryBranchFilter { .. }

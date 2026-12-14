@@ -98,11 +98,18 @@ fn the_stashes_menu_says_why_its_entries_are_off(cx: &mut gpui::TestAppContext) 
     );
     let (disabled, reason, _) = entry(&model, "Stash changes…");
     assert!(disabled);
-    assert_eq!(reason.map(AsRef::as_ref), Some("No changes to stash"));
+    assert_eq!(
+        reason.map(AsRef::as_ref),
+        Some(crate::i18n::git_menus::text("No changes to stash"))
+    );
     for label in ["Apply stash…", "Pop stash…", "Drop stash…"] {
         let (disabled, reason, _) = entry(&model, label);
         assert!(disabled, "{label}");
-        assert_eq!(reason.map(AsRef::as_ref), Some("No stashes"), "{label}");
+        assert_eq!(
+            reason.map(AsRef::as_ref),
+            Some(crate::i18n::git_menus::text("No stashes")),
+            "{label}"
+        );
     }
     assert!(!entry(&model, "Refresh stashes").0);
 }
@@ -198,7 +205,10 @@ fn the_tags_menu_fetches_tags_from_each_remote(cx: &mut gpui::TestAppContext) {
     );
     let (disabled, reason, _) = entry(&without_remotes, "Fetch tags");
     assert!(disabled);
-    assert_eq!(reason.map(AsRef::as_ref), Some("No remotes"));
+    assert_eq!(
+        reason.map(AsRef::as_ref),
+        Some(crate::i18n::git_menus::text("No remotes"))
+    );
 }
 
 #[gpui::test]

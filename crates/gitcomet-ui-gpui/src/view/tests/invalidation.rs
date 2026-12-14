@@ -441,8 +441,14 @@ fn full_chrome_layout_caches_the_pane_subviews() {
             .contains("MainPaneContent::Diff=>self.diff_renderer.clone().into_any_element()"),
         "expected the cached compositor to render its retained diff renderer"
     );
+    let workspace_surface: String = include_str!("../workspace_manager.rs")
+        .chars()
+        .filter(|c| !c.is_whitespace())
+        .collect();
     assert!(
-        normalized.contains("content.child(stable_cached_fill_view(self.sidebar_pane.clone()"),
+        normalized.contains("self.workspace_sidebar_surface(cx)")
+            && workspace_surface
+                .contains("super::stable_cached_fill_view(self.sidebar_pane.clone())"),
         "expected the expanded sidebar pane to mount behind the stable cache boundary"
     );
     assert!(
@@ -919,7 +925,7 @@ fn a_theme_change_redraws_the_cached_panes_with_the_new_theme(cx: &mut gpui::Tes
         for (before, after) in before.into_iter().zip(renders(cx)) {
             assert!(after > before, "a pane kept the frame it drew before");
         }
-        let chrome: gpui::Background = theme.colors.surface.chrome.into();
+        let chrome: gpui::Background = theme.colors.surface.canvas.into();
         assert!(
             crate::kit::test_support::painted_control_quads(cx, "action_bar")
                 .iter()

@@ -15,7 +15,7 @@ impl PopoverHost {
             let input = cx.new(|cx| {
                 components::TextInput::new(
                     components::TextInputOptions {
-                        placeholder: placeholder.into(),
+                        placeholder: crate::i18n::tr(placeholder).into(),
                         // Tab walks the picker's results.
                         tab: components::TextInputTab::Report,
                         ..Default::default()
@@ -70,7 +70,7 @@ impl PopoverHost {
     ///
     /// `viewport_px` must be the same height the panel gave the picker as its
     /// `max_height`, since that is the viewport the window was built for.
-    fn scroll_picker_prompt_to_row(
+    pub(super) fn scroll_picker_prompt_to_row(
         &self,
         geometry: &components::PickerPromptGeometry,
         sel: usize,

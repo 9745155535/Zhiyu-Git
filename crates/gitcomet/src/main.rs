@@ -1,11 +1,6 @@
-// Use the GUI subsystem on Windows for packaged builds so launching
-// `gitcomet.exe` from Explorer or Start Menu shortcuts does not create a
-// separate console window. Keep debug/test builds attached to the invoking
-// console so subprocess-heavy Windows test runs do not pop extra terminals.
-#![cfg_attr(
-    all(target_os = "windows", not(debug_assertions), not(test)),
-    windows_subsystem = "windows"
-)]
+// Local trial builds are GUI applications too. CLI diagnostics still accept
+// redirected standard handles; only the test harness uses a console subsystem.
+#![cfg_attr(all(target_os = "windows", not(test)), windows_subsystem = "windows")]
 
 #[cfg(not(feature = "perf-alloc"))]
 use rustfs_mimalloc::MiMalloc;
@@ -25,6 +20,10 @@ static GLOBAL: MiMalloc = MiMalloc;
 static GLOBAL: &gitcomet_ui_gpui::perf_alloc::PerfTrackingAllocator =
     &gitcomet_ui_gpui::perf_alloc::TRACKING_MIMALLOC;
 
+mod fork_identity;
+
 fn main() -> ! {
-    gitcomet_app::App::new().run()
+    gitcomet_app::App::new()
+        .identity(fork_identity::identity())
+        .run()
 }

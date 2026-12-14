@@ -1088,7 +1088,7 @@ fn comfortable_stage_and_commit_targets_fit_rows_at_laptop_and_4k_sizes(
 
 #[gpui::test]
 fn commit_details_signature_icon_follows_ui_scale(cx: &mut gpui::TestAppContext) {
-    let (_view, cx) = commit_details_signature_fixture(
+    let (view, cx) = commit_details_signature_fixture(
         cx,
         Some(test_signature(gitcomet_core::domain::SignatureStatus::Good)),
     );
@@ -1101,6 +1101,12 @@ fn commit_details_signature_icon_follows_ui_scale(cx: &mut gpui::TestAppContext)
         .debug_bounds("commit_details_signature_icon")
         .expect("signature icon")
         .size;
+    let nominal = cx.update(|window, app| {
+        view.read(app)
+            .theme
+            .ui_text(12.0)
+            .to_pixels(window.rem_size())
+    });
     cx.update(|window, app| {
         crate::ui_scale::apply_to_window(window, 200);
         window.refresh();
@@ -1110,8 +1116,22 @@ fn commit_details_signature_icon_follows_ui_scale(cx: &mut gpui::TestAppContext)
         .debug_bounds("commit_details_signature_icon")
         .expect("scaled signature icon")
         .size;
-    assert_eq!(enlarged.width, normal.width * 2.0);
-    assert_eq!(enlarged.height, normal.height * 2.0);
+    let rounding = cx.update(|window, _| px(1.0 / window.scale_factor()));
+    assert!(
+        (normal.width - nominal).abs() <= rounding && (normal.height - nominal).abs() <= rounding
+    );
+    assert!(
+        (enlarged.width - nominal * 2.0).abs() <= rounding
+            && (enlarged.height - nominal * 2.0).abs() <= rounding
+    );
+    assert!(
+        (enlarged.width - normal.width * 2.0).abs() <= rounding,
+        "zoomed icon width only differs by device-pixel edge snapping"
+    );
+    assert!(
+        (enlarged.height - normal.height * 2.0).abs() <= rounding,
+        "zoomed icon height only differs by device-pixel edge snapping"
+    );
 }
 
 /// Unlike the signature icon, the close icon is sized in design px, so it

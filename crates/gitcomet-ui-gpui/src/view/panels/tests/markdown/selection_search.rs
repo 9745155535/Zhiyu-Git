@@ -2201,7 +2201,11 @@ fn dragging_the_split_markdown_preview_divider_resizes_its_columns(cx: &mut gpui
     let before = left_width(cx);
 
     let from = handle.center();
-    let to = point(from.x + px(150.0), from.y);
+    // Stay inside the split's minimum-column clamps even when the surrounding
+    // navigation/details panes use their larger saved/default widths.
+    let distance = (before * 0.4).min(px(150.0));
+    assert!(distance >= px(40.0), "the drag exercises a real resize");
+    let to = point(from.x + distance, from.y);
     cx.simulate_mouse_move(from, None, Modifiers::default());
     cx.simulate_mouse_down(from, MouseButton::Left, Modifiers::default());
     cx.simulate_mouse_move(
@@ -2217,7 +2221,7 @@ fn dragging_the_split_markdown_preview_divider_resizes_its_columns(cx: &mut gpui
     assert!(ratio > 0.55, "the drag moves the split, got ratio {ratio}");
     let grown = left_width(cx) - before;
     assert!(
-        (grown - px(150.0)).abs() <= px(2.0),
+        (grown - distance).abs() <= px(2.0),
         "the old side widens by as much as the divider moved, got {grown:?}"
     );
     let moved = cx
@@ -2827,8 +2831,12 @@ fn aligned_rows_are_highlighted_where_their_lines_are_painted(cx: &mut gpui::Tes
     );
     for rect in wrapped {
         let (left, right) = gaps(text, *rect);
+        // A nearly full centred line can place its trailing selected space
+        // beyond the text box. Painting clips that overhang at the right edge.
+        let clipped_space =
+            rect.right() == text.right() && left >= px(0.0) && left <= space + px(1.0);
         assert!(
-            (left - right - space).abs() <= px(1.0) && left > px(0.0),
+            ((left - right - space).abs() <= px(1.0) && left > px(0.0)) || clipped_space,
             "every wrapped line is centred on its words: rect={rect:?} text={text:?}"
         );
     }

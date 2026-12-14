@@ -146,7 +146,14 @@ impl EntityInputHandler for TextInput {
         let starts = self.layout.line_starts.as_ref()?;
         let range = self.range_from_utf16(&range_utf16);
         let offset = range.start.min(self.content.len());
-        let line_height = self.effective_line_height(window);
+        // Platform callbacks run outside the input's inherited text style.
+        // Use the line height that shaped the retained layout, just as painted
+        // caret/hotspot geometry does, rather than the caller's ambient style.
+        let line_height = if self.layout.line_height.is_zero() {
+            self.effective_line_height(window)
+        } else {
+            self.layout.line_height
+        };
 
         let (line_ix, local_ix, y_offset) = match layout {
             TextInputLayout::Plain(lines) => {
@@ -206,7 +213,11 @@ impl EntityInputHandler for TextInput {
         let local = self.current_text_bounds()?.localize(&p)?;
         let layout = self.layout.last.as_ref()?;
         let starts = self.layout.line_starts.as_ref()?;
-        let line_height = self.effective_line_height(window);
+        let line_height = if self.layout.line_height.is_zero() {
+            self.effective_line_height(window)
+        } else {
+            self.layout.line_height
+        };
         match layout {
             TextInputLayout::Plain(lines) => {
                 let mut line_ix = (local.y / line_height).floor() as isize;

@@ -498,6 +498,7 @@ fn comfortable_density_makes_picker_rows_taller() {
 #[test]
 fn a_detail_line_adds_one_line_box_when_content_determines_row_height() {
     let ui_scale = UiScale::from_percent(100).with_appearance(crate::appearance::Appearance {
+        ui_font_size_px: 16,
         density: crate::appearance::UiDensity::Compact,
         ..crate::appearance::Appearance::default()
     });
@@ -506,6 +507,28 @@ fn a_detail_line_adds_one_line_box_when_content_determines_row_height() {
         row_height(ui_scale, true) - row_height(ui_scale, false),
         text_line_height(ui_scale, SECONDARY_TEXT_REMS)
     );
+}
+
+#[test]
+fn picker_row_heights_keep_the_font_line_boxes_and_control_minimum() {
+    for (font, compact, comfortable, detail) in [
+        (14, 34.0, 38.0, 51.0),
+        (16, 34.0, 38.0, 57.0),
+        (24, 47.0, 47.0, 81.0),
+    ] {
+        for (density, single) in [
+            (crate::appearance::UiDensity::Compact, compact),
+            (crate::appearance::UiDensity::Comfortable, comfortable),
+        ] {
+            let scale = UiScale::from_percent(100).with_appearance(crate::appearance::Appearance {
+                ui_font_size_px: font,
+                density,
+                ..crate::appearance::Appearance::default()
+            });
+            assert_eq!(row_height(scale, false), px(single));
+            assert_eq!(row_height(scale, true), px(detail));
+        }
+    }
 }
 
 #[test]

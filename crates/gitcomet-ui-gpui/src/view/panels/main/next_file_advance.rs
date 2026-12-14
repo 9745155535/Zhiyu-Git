@@ -28,6 +28,9 @@ impl DiffRenderer {
         msg: Msg,
         cx: &mut gpui::Context<Self>,
     ) {
+        if self.dispatch_owner_index_change(&msg, cx) {
+            return;
+        }
         let armed = self.arm_for(&msg);
         self.store.dispatch(msg);
         let Some(armed) = armed else {

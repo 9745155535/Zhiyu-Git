@@ -223,14 +223,20 @@ impl DetailsPaneView {
         theme: AppTheme,
         repo_id: RepoId,
     ) -> AnyElement {
-        components::ScrollContainer::vertical(
-            ("commit_details_message_scroll_surface", repo_id.0),
-            ("commit_details_message_scrollbar", repo_id.0),
-            self.commit_scroll.clone(),
-            self.ui_scale().px(COMMIT_DETAILS_MESSAGE_MAX_HEIGHT_PX),
-        )
-        .container_id(("commit_details_message_container", repo_id.0))
-        .debug_selector("commit_details_message_scroll_surface")
-        .render(theme, self.commit_details_message_link_menu.clone())
+        div()
+            .text_size(theme.design_text(22.0))
+            .line_height(self.ui_scale().design_text(30.0))
+            .child(
+                components::ScrollContainer::vertical(
+                    ("commit_details_message_scroll_surface", repo_id.0),
+                    ("commit_details_message_scrollbar", repo_id.0),
+                    self.commit_scroll.clone(),
+                    self.ui_scale().px(COMMIT_DETAILS_MESSAGE_MAX_HEIGHT_PX),
+                )
+                .container_id(("commit_details_message_container", repo_id.0))
+                .debug_selector("commit_details_message_scroll_surface")
+                .render(theme, self.commit_details_message_link_menu.clone()),
+            )
+            .into_any_element()
     }
 }

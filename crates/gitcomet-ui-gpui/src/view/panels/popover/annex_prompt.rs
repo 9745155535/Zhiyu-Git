@@ -284,22 +284,25 @@ pub(super) fn panel(
         _ => "Apply",
     };
     let force_unused = is_unused.then(|| {
-        components::Button::new("annex_prompt_force_unused", "Drop without verified copies")
-            .style(components::ButtonStyle::Danger)
-            .disabled(!can_drop_unused)
-            .on_click(theme, cx, move |this, _e, window, cx| {
-                let Some(unused) = unused.clone() else {
-                    return;
-                };
-                this.store.dispatch(Msg::RunLargeFileCommand {
-                    repo_id,
-                    command: LargeFileCommand::AnnexDropUnused {
-                        unused,
-                        force: true,
-                    },
-                });
-                this.dismiss_inline_popover(window, cx);
-            })
+        components::Button::new(
+            "annex_prompt_force_unused",
+            crate::i18n::tr("Drop without verified copies"),
+        )
+        .style(components::ButtonStyle::Danger)
+        .disabled(!can_drop_unused)
+        .on_click(theme, cx, move |this, _e, window, cx| {
+            let Some(unused) = unused.clone() else {
+                return;
+            };
+            this.store.dispatch(Msg::RunLargeFileCommand {
+                repo_id,
+                command: LargeFileCommand::AnnexDropUnused {
+                    unused,
+                    force: true,
+                },
+            });
+            this.dismiss_inline_popover(window, cx);
+        })
     });
     body.child(super::popover_rule(theme)).child(
         super::prompt_footer_row()

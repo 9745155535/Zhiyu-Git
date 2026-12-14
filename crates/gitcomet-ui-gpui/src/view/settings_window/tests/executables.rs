@@ -86,10 +86,11 @@ fn environment_copy_matches_displayed_rows_and_refreshes_windows(cx: &mut gpui::
 
 #[gpui::test]
 fn environment_values_select_with_the_mouse_and_copy(cx: &mut gpui::TestAppContext) {
-    let (_view, cx) = open_environment_page(cx);
+    let (view, cx) = open_environment_page(cx);
     cx.write_to_clipboard(gpui::ClipboardItem::new_string("stale".into()));
 
     let drag = |cx: &mut gpui::VisualTestContext, selector: &'static str| {
+        reveal_settings_control(&view, cx, selector);
         let value = cx
             .debug_bounds(selector)
             .unwrap_or_else(|| panic!("expected `{selector}` bounds"));
@@ -127,16 +128,21 @@ fn environment_copy_button_sits_compact_in_the_card_header(cx: &mut gpui::TestAp
     let card = bounds(cx, "settings_window_environment");
     let button = bounds(cx, "settings_window_copy_environment");
     let first_row = bounds(cx, "settings_window_build");
+    let (inset_x, inset_y) = view.update(cx, |settings, cx| {
+        let scale = settings.row_scale(AppTheme::current(cx));
+        (scale.px(20.0) + px(1.0), scale.px(17.0) + px(1.0))
+    });
     assert!(
         button.size.width < card.size.width / 4.0,
         "button spans the card: button={button:?}, card={card:?}"
     );
     assert!(
-        button.right() <= card.right() && card.right() - button.right() < px(16.0),
+        (card.right() - button.right() - inset_x).abs() <= px(1.0),
         "button is not at the trailing edge: button={button:?}, card={card:?}"
     );
     assert!(
-        button.top() - card.top() < px(8.0) && button.bottom() <= first_row.top(),
+        (button.top() - card.top() - inset_y).abs() <= px(1.0)
+            && button.bottom() <= first_row.top(),
         "button is not in the header: button={button:?}, card={card:?}, row={first_row:?}"
     );
 
@@ -176,12 +182,17 @@ fn git_runtime_info_from_state_surfaces_unavailable_detail() {
     let info = git_runtime_info_from_state(runtime.clone());
     assert_eq!(info.runtime, runtime);
     assert_eq!(info.compatibility, GitCompatibility::Unavailable);
-    assert_eq!(info.version_display.as_ref(), "Unavailable");
+    assert_eq!(
+        info.version_display.as_ref(),
+        crate::i18n::tr("Unavailable")
+    );
     assert_eq!(
         info.detail.as_ref().map(|detail| detail.as_ref()),
-        Some(
+        Some(if crate::i18n::is_chinese() {
+            "未配置自定义 Git 程序。请选择可执行文件，或改用系统 PATH。"
+        } else {
             "Custom Git executable is not configured. Choose an executable or switch back to System PATH."
-        )
+        })
     );
 }
 
@@ -218,7 +229,7 @@ fn applied_git_executable_path_tracks_runtime_preference() {
 
 #[test]
 fn git_executable_scope_note_mentions_browser_only_scope() {
-    let note = git_executable_scope_note();
+    let note = git_executable_scope_note_for_language(false);
     assert!(
         note.contains("browser window"),
         "expected browser-only scope note, got: {note}"
@@ -226,6 +237,12 @@ fn git_executable_scope_note_mentions_browser_only_scope() {
     assert!(
         note.contains("System PATH"),
         "expected command-mode fallback note, got: {note}"
+    );
+    let chinese = git_executable_scope_note_for_language(true);
+    assert!(chinese.contains("主浏览窗口") && chinese.contains("系统 PATH"));
+    assert_eq!(
+        git_executable_scope_note(),
+        git_executable_scope_note_for_language(crate::i18n::is_chinese())
     );
 }
 
@@ -450,7 +467,7 @@ fn custom_external_editor_browse_prompt_allows_app_bundle_directories() {
     );
     assert_eq!(
         options.prompt.as_ref().map(ToString::to_string),
-        Some("Select external code editor".to_string())
+        Some(crate::i18n::tr("Select external code editor").to_string())
     );
 }
 
@@ -577,7 +594,14 @@ fn a_missing_signing_tool_explains_what_is_lost_and_how_to_fix_it() {
 
     assert_eq!(gpg.status, SigningToolStatus::NotFound);
     let detail = gpg.detail.expect("a missing gpg must explain itself");
-    assert!(detail.contains("not verified"), "{detail}");
+    assert!(
+        detail.contains(if crate::i18n::is_chinese() {
+            "未进行验证"
+        } else {
+            "not verified"
+        }),
+        "{detail}"
+    );
     assert!(detail.contains("gpg.program"), "{detail}");
 }
 
@@ -615,7 +639,10 @@ fn pending_git_discovery_is_displayed_without_an_unavailable_error() {
         availability: gitcomet_core::process::GitExecutableAvailability::Checking,
     });
     assert_eq!(info.compatibility, GitCompatibility::Checking);
-    assert_eq!(info.version_display.as_ref(), "Checking...");
+    assert_eq!(
+        info.version_display.as_ref(),
+        crate::i18n::tr("Checking...")
+    );
     assert!(info.detail.is_none());
 }
 
@@ -739,7 +766,11 @@ fn large_file_tool_rows_report_found_missing_and_detecting() {
         annex
             .detail
             .as_deref()
-            .is_some_and(|detail| detail.contains("Install git-annex where Git can find it")),
+            .is_some_and(|detail| detail.contains(if crate::i18n::is_chinese() {
+                "请安装 git-annex，并确保 Git 可以找到它"
+            } else {
+                "Install git-annex where Git can find it"
+            })),
         "{:?}",
         annex.detail
     );

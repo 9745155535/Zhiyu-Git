@@ -1,4 +1,5 @@
 target/
+/target-design-studio/
 **/*.rs.bk
 .DS_Store
 *.swp

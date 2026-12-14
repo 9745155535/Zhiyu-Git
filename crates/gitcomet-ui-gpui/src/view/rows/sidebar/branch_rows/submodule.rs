@@ -73,7 +73,7 @@ impl SidebarPaneView {
                 row.child(
                     components::Button::new(
                         format!("submodule_placeholder_load_{}", repo_id.0),
-                        "Load",
+                        crate::i18n::tr("Load"),
                     )
                     .borderless()
                     .on_click(theme, cx, move |this, _e, _window, _cx| {

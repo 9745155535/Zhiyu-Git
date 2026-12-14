@@ -4,7 +4,6 @@ use crate::ui_scale::UiScale;
 use gpui::prelude::*;
 use gpui::{CursorStyle, Div, ElementId, Rgba, SharedString, Stateful, WeakEntity, div, px};
 
-use super::control_height_md;
 use super::{TextTruncationProfile, TruncatedText, TruncatedTextTooltipMode, shortcut_keys};
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -16,6 +15,12 @@ pub struct ContextMenuText {
 }
 
 impl ContextMenuText {
+    /// Replace presentation text while retaining truncation and tooltip settings.
+    pub fn map_text(mut self, map: impl FnOnce(SharedString) -> SharedString) -> Self {
+        self.text = map(self.text);
+        self
+    }
+
     pub fn new(text: impl Into<SharedString>) -> Self {
         Self {
             text: text.into(),
@@ -113,13 +118,20 @@ pub fn context_menu(theme: AppTheme, content: impl IntoElement) -> Div {
 /// primary line names the object at the same size as the entries below it, and
 /// the secondary line under it is smaller and muted.
 ///
-/// Both sizes have to be handed to [`TruncatedText`] explicitly. A `.text_size(theme.ui_text(12.0))`
+/// Both sizes have to be handed to [`TruncatedText`] explicitly. A `.text_size(theme.design_text(14.0))`
 /// on the wrapping div never reaches it — it measures and shapes its line from
 /// `window.text_style()` inside a deferred measure closure, after the ancestor
 /// text style has been unwound — so a single-line heading takes the window
 /// default instead. That is what made the two lines render at the same size.
-const MENU_PRIMARY_REMS: f32 = 0.875;
-const MENU_SECONDARY_REMS: f32 = 0.75;
+const MENU_PRIMARY_REMS: f32 = 1.0;
+const MENU_SECONDARY_REMS: f32 = 0.875;
+
+fn menu_row_height(scale: UiScale) -> gpui::Pixels {
+    scale
+        .px(38.0)
+        .max(scale.design_text(24.0) + scale.px(14.0))
+        .max(super::shortcut_keys::shortcut_keycap_height(scale) + scale.px(14.0))
+}
 
 /// The menu's primary heading: what the menu is about.
 pub fn context_menu_header<V: 'static>(
@@ -138,7 +150,8 @@ pub fn context_menu_header<V: 'static>(
         // At least an entry-sized box, not padding around a text run:
         // `TruncatedText` reserves its own line box. A minimum rather than a
         // fixed height so a multi-line heading grows instead of clipping.
-        .min_h(control_height_md(ui_scale))
+        .min_h(menu_row_height(ui_scale))
+        .py(scaled_px(7.0))
         .flex()
         .items_center()
         .overflow_hidden()
@@ -147,8 +160,8 @@ pub fn context_menu_header<V: 'static>(
                 .debug_selector(|| "context_menu_header_text".to_string())
                 .min_w(px(0.0))
                 .overflow_hidden()
-                .text_size(theme.ui_text(MENU_PRIMARY_REMS * 16.0))
-                .line_height(ui_scale.ui_text(18.0))
+                .text_size(theme.design_text(MENU_PRIMARY_REMS * 16.0))
+                .line_height(ui_scale.design_text(24.0))
                 .font_weight(gpui::FontWeight::MEDIUM)
                 .text_color(theme.colors.foreground.primary)
                 .when(max_lines == 1, |s| s.whitespace_nowrap())
@@ -160,7 +173,8 @@ pub fn context_menu_header<V: 'static>(
                     cx,
                     max_lines,
                     theme.colors.foreground.primary,
-                    theme.ui_text(MENU_PRIMARY_REMS * 16.0),
+                    theme.design_text(MENU_PRIMARY_REMS * 16.0),
+                    theme.design_text(24.0),
                     Some(gpui::FontWeight::MEDIUM),
                 )),
         )
@@ -182,8 +196,8 @@ pub fn context_menu_description<V: 'static>(
     div()
         .px(scaled_px(8.0))
         .pb(scaled_px(4.0))
-        .text_size(theme.ui_text(MENU_SECONDARY_REMS * 16.0))
-        .line_height(ui_scale.ui_text(14.0))
+        .text_size(theme.design_text(MENU_SECONDARY_REMS * 16.0))
+        .line_height(ui_scale.design_text(22.0))
         .text_color(theme.colors.foreground.secondary)
         .when(max_lines == 1, |s| s.whitespace_nowrap().overflow_hidden())
         .when(max_lines > 1, |s| s.line_clamp(max_lines))
@@ -194,7 +208,8 @@ pub fn context_menu_description<V: 'static>(
             cx,
             max_lines,
             theme.colors.foreground.secondary,
-            theme.ui_text(MENU_SECONDARY_REMS * 16.0),
+            theme.design_text(MENU_SECONDARY_REMS * 16.0),
+            theme.design_text(22.0),
             None,
         ))
 }
@@ -218,8 +233,8 @@ pub fn context_menu_label<V: 'static>(
     div()
         .px(scaled_px(8.0))
         .pb(scaled_px(4.0))
-        .text_size(theme.ui_text(MENU_SECONDARY_REMS * 16.0))
-        .line_height(ui_scale.ui_text(14.0))
+        .text_size(theme.design_text(MENU_SECONDARY_REMS * 16.0))
+        .line_height(ui_scale.design_text(22.0))
         .text_color(theme.colors.foreground.secondary)
         .when(max_lines == 1, |s| s.whitespace_nowrap().overflow_hidden())
         .when(max_lines > 1, |s| s.line_clamp(max_lines))
@@ -230,7 +245,8 @@ pub fn context_menu_label<V: 'static>(
             cx,
             max_lines,
             theme.colors.foreground.secondary,
-            theme.ui_text(MENU_SECONDARY_REMS * 16.0),
+            theme.design_text(MENU_SECONDARY_REMS * 16.0),
+            theme.design_text(22.0),
             None,
         ))
 }
@@ -308,6 +324,7 @@ pub fn context_menu_group(theme: AppTheme, ui_scale: impl Into<UiScale>, spaced:
 pub struct ContextMenuEntry {
     id: ElementId,
     label: ContextMenuText,
+    debug_label: Option<SharedString>,
     icon: ContextMenuIconSlot,
     tone: ContextMenuTone,
     shortcut: Option<SharedString>,
@@ -322,6 +339,7 @@ impl ContextMenuEntry {
         Self {
             id: id.into(),
             label: label.into(),
+            debug_label: None,
             icon: ContextMenuIconSlot::None,
             tone: ContextMenuTone::Accent,
             shortcut: None,
@@ -334,6 +352,12 @@ impl ContextMenuEntry {
 
     pub fn icon(mut self, icon: ContextMenuIconSlot) -> Self {
         self.icon = icon;
+        self
+    }
+
+    /// Keep icon selectors stable when the displayed caption is localized.
+    pub fn debug_label(mut self, label: impl Into<SharedString>) -> Self {
+        self.debug_label = Some(label.into());
         self
     }
 
@@ -401,6 +425,7 @@ fn context_menu_entry<V: 'static>(
     let ContextMenuEntry {
         id,
         label,
+        debug_label,
         icon,
         tone,
         shortcut,
@@ -419,6 +444,10 @@ fn context_menu_entry<V: 'static>(
     };
     let text_color = context_menu_entry_text_color(theme, disabled, tone);
     let mut row = crate::menu::menu_item(id, theme, ui_scale, selected, disabled)
+        .min_h(menu_row_height(ui_scale))
+        .px(ui_scale.px(12.0))
+        .py(ui_scale.px(7.0))
+        .rounded(ui_scale.px(6.0))
         .text_color(text_color)
         .child(
             div()
@@ -436,7 +465,7 @@ fn context_menu_entry<V: 'static>(
                             .items_center()
                             .justify_center()
                             .when_some(drawn_icon, |this, path| {
-                                let icon_label = label.text.clone();
+                                let icon_label = debug_label.unwrap_or_else(|| label.text.clone());
                                 this.child(
                                     crate::icons::svg_icon(path, icon_color, scaled_px(13.0))
                                         .debug_selector(move || {
@@ -450,8 +479,8 @@ fn context_menu_entry<V: 'static>(
                     div()
                         .flex_1()
                         .min_w(px(0.0))
-                        .text_size(theme.ui_text(MENU_PRIMARY_REMS * 16.0))
-                        .line_height(ui_scale.ui_text(18.0))
+                        .text_size(theme.design_text(MENU_PRIMARY_REMS * 16.0))
+                        .line_height(ui_scale.design_text(24.0))
                         .text_color(text_color)
                         .when(max_lines == 1, |s| s.whitespace_nowrap().overflow_hidden())
                         .when(max_lines > 1, |s| s.line_clamp(max_lines))
@@ -462,7 +491,8 @@ fn context_menu_entry<V: 'static>(
                             cx,
                             max_lines,
                             text_color,
-                            theme.ui_text(MENU_PRIMARY_REMS * 16.0),
+                            theme.design_text(MENU_PRIMARY_REMS * 16.0),
+                            theme.design_text(24.0),
                             None,
                         )),
                 ),
@@ -473,8 +503,8 @@ fn context_menu_entry<V: 'static>(
         .items_center()
         .gap(scaled_px(8.0))
         .font_family(crate::font_preferences::EDITOR_MONOSPACE_FONT_FAMILY)
-        .text_size(theme.ui_text(12.0))
-        .line_height(ui_scale.ui_text(14.0))
+        .text_size(theme.design_text(14.0))
+        .line_height(ui_scale.design_text(22.0))
         .text_color(theme.colors.foreground.secondary);
 
     if let Some(shortcut) = shortcut {
@@ -531,13 +561,16 @@ fn context_menu_text_content<V: 'static>(
     max_lines: usize,
     text_color: Rgba,
     text_size: gpui::Rems,
+    line_height: gpui::Rems,
     font_weight: Option<gpui::FontWeight>,
 ) -> impl IntoElement {
     if max_lines == 1 {
         // `text_size`/`font_weight` are set on the element itself: it shapes its
         // line from `window.text_style()` in a deferred measure closure, so the
         // caller's text styling on the wrapping div does not reach it.
-        let mut truncated = TruncatedText::new(text.text.clone(), text_size).profile(text.profile);
+        let mut truncated = TruncatedText::new(text.text.clone(), text_size)
+            .line_height(line_height)
+            .profile(text.profile);
         // A path's folders recede and the file or folder it names stands
         // out, in a title or a label alike. A disabled or tinted item keeps
         // its one colour.

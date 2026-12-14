@@ -6,7 +6,7 @@
 
 use crate::icons::svg_icon;
 use crate::interaction::{ControlInteractionExt, InteractionState, InteractionStyle};
-use crate::theme::{AppTheme, mix_rgba, with_alpha};
+use crate::theme::{AppTheme, with_alpha};
 use crate::ui_scale::UiScale;
 use gpui::prelude::*;
 use gpui::{AnyElement, Div, FontWeight, Rgba, SharedString, Stateful, div, px};
@@ -31,9 +31,10 @@ pub fn settings_option_row(
     theme: AppTheme,
     ui_scale: impl Into<UiScale>,
 ) -> Stateful<Div> {
-    let ui_scale = ui_scale.into();
+    let ui_scale = ui_scale.into().with_appearance(theme.metrics);
     let id: SharedString = id.into();
     let debug_id = id.clone();
+    let has_detail = detail.is_some();
     let text_color = if selected {
         theme.colors.foreground.primary
     } else {
@@ -48,14 +49,15 @@ pub fn settings_option_row(
         .id(id)
         .debug_selector(move || debug_id.to_string())
         .w_full()
-        .px_2()
-        .py_1()
+        .min_h(ui_scale.px(if has_detail { 64.0 } else { 44.0 }))
+        .px(ui_scale.px(12.0))
+        .py(ui_scale.px(8.0))
         .flex()
         .items_start()
         .gap_2()
         .rounded(px(theme.radii.row))
         .control_interaction(
-            InteractionStyle::new(theme),
+            InteractionStyle::new(theme).selection_outline(false),
             InteractionState::default().selected(selected, selected_bg),
         )
         .child(
@@ -63,7 +65,7 @@ pub fn settings_option_row(
                 .w(ui_scale.px(16.0))
                 // Match the label's line box so the check mark centers on
                 // the first text line instead of hugging the row's top.
-                .h(ui_scale.px(20.0))
+                .h(ui_scale.design_text(24.0))
                 .flex_none()
                 .flex()
                 .items_center()
@@ -85,15 +87,15 @@ pub fn settings_option_row(
                 .gap_0p5()
                 .child(
                     div()
-                        .text_size(theme.ui_text(14.0))
-                        .line_height(theme.ui_text(20.0))
+                        .text_size(ui_scale.design_text(16.0))
+                        .line_height(ui_scale.design_text(24.0))
                         .text_color(text_color)
                         .child(label.into()),
                 )
                 .when_some(detail, |this, detail| {
                     this.child(
                         div()
-                            .text_size(theme.ui_text(12.0))
+                            .text_size(ui_scale.design_text(14.0))
                             .text_color(theme.colors.foreground.secondary)
                             .line_clamp(1)
                             .whitespace_nowrap()
@@ -105,27 +107,11 @@ pub fn settings_option_row(
 }
 
 pub fn settings_row_separator_color(theme: AppTheme) -> Rgba {
-    mix_rgba(
-        theme.colors.surface.canvas,
-        theme.colors.stroke.subtle,
-        if theme.is_dark { 0.14 } else { 0.10 },
-    )
+    theme.colors.stroke.subtle
 }
 
 pub fn settings_dropdown_background(theme: AppTheme) -> Rgba {
-    if theme.is_dark {
-        mix_rgba(
-            theme.colors.surface.raised,
-            theme.colors.surface.canvas,
-            0.58,
-        )
-    } else {
-        mix_rgba(
-            theme.colors.surface.raised,
-            theme.colors.stroke.default,
-            0.55,
-        )
-    }
+    theme.colors.surface.canvas
 }
 
 pub fn settings_dropdown_border_color(theme: AppTheme) -> Rgba {
@@ -148,12 +134,12 @@ fn row_shell(id: &SharedString, theme: AppTheme) -> Stateful<Div> {
         .id(id.clone())
         .debug_selector(move || debug.clone())
         .w_full()
-        .px_2()
-        .pt_1()
-        .pb_3()
+        .min_h(gpui::rems(72.0 / 16.0))
+        .py(gpui::rems(14.0 / 16.0))
         .flex()
+        .flex_wrap()
         .items_center()
-        .gap_2()
+        .gap_4()
         .border_b_1()
         .border_color(settings_row_separator_color(theme))
         .overflow_hidden()
@@ -167,7 +153,8 @@ fn row_label(id: &SharedString, label: SharedString, theme: AppTheme) -> Div {
         .overflow_hidden()
         .child(
             div()
-                .text_size(theme.ui_text(14.0))
+                .text_size(theme.design_text(16.0))
+                .line_height(theme.design_text(24.0))
                 .line_clamp(1)
                 .whitespace_nowrap()
                 .overflow_hidden()
@@ -175,7 +162,7 @@ fn row_label(id: &SharedString, label: SharedString, theme: AppTheme) -> Div {
         )
 }
 
-fn card_shell(id: SharedString) -> Stateful<Div> {
+fn card_shell(id: SharedString, theme: AppTheme) -> Stateful<Div> {
     let debug = id.to_string();
     div()
         .id(id)
@@ -184,13 +171,19 @@ fn card_shell(id: SharedString) -> Stateful<Div> {
         .min_w(px(0.0))
         .flex()
         .flex_col()
-        .gap_2()
+        .px(gpui::rems(20.0 / 16.0))
+        .pt(gpui::rems(17.0 / 16.0))
+        .pb(gpui::rems(6.0 / 16.0))
+        .rounded(gpui::rems(8.0 / 16.0))
+        .border_1()
+        .border_color(theme.colors.stroke.default)
+        .bg(theme.colors.surface.canvas)
 }
 
 fn card_title(title: SharedString, theme: AppTheme) -> Div {
     div()
-        .px_2()
-        .text_size(theme.ui_text(18.0))
+        .text_size(theme.design_text(18.0))
+        .line_height(theme.design_text(26.0))
         .font_weight(FontWeight::BOLD)
         .text_color(theme.colors.foreground.primary)
         .child(title)
@@ -202,7 +195,7 @@ pub fn settings_card(
     title: impl Into<SharedString>,
     theme: AppTheme,
 ) -> Stateful<Div> {
-    card_shell(id.into()).child(card_title(title.into(), theme).pb_2())
+    card_shell(id.into(), theme).child(card_title(title.into(), theme).pb_2())
 }
 
 /// A card whose title row ends in one compact action.
@@ -212,7 +205,7 @@ pub fn settings_card_with_action(
     action: impl IntoElement,
     theme: AppTheme,
 ) -> Stateful<Div> {
-    card_shell(id.into()).child(
+    card_shell(id.into(), theme).child(
         div()
             .w_full()
             .min_w(px(0.0))
@@ -244,10 +237,10 @@ pub fn settings_subsection_heading(
         .id(id)
         .debug_selector(move || debug.clone())
         .w_full()
-        .px_2()
         .pt(ui_scale.px(24.0))
-        .pb_2()
-        .text_size(theme.ui_text(14.0))
+        .pb(ui_scale.px(10.0))
+        .text_size(theme.design_text(18.0))
+        .line_height(theme.design_text(26.0))
         .font_weight(FontWeight::BOLD)
         .text_color(theme.colors.foreground.primary)
         .child(title.into())
@@ -301,17 +294,27 @@ pub fn settings_summary_row_with_value_prefix(
         .child(
             div()
                 .debug_selector(selector(&id, "value"))
+                .w(ui_scale.px(320.0))
+                .max_w_full()
                 .min_w(px(0.0))
+                .flex_none()
+                .min_h(super::control_height(ui_scale))
+                .px(ui_scale.px(12.0))
+                .rounded(ui_scale.px(6.0))
+                .border_1()
+                .border_color(theme.colors.stroke.default)
+                .bg(theme.colors.surface.input)
                 .flex()
                 .items_center()
-                .justify_end()
                 .gap_2()
-                .text_size(theme.ui_text(14.0))
-                .text_color(theme.colors.foreground.secondary)
+                .text_size(ui_scale.design_text(16.0))
+                .line_height(ui_scale.design_text(24.0))
+                .text_color(theme.colors.foreground.primary)
                 .overflow_hidden()
                 .children(prefix.map(|prefix| div().flex_shrink_0().child(prefix)))
                 .child(
                     div()
+                        .flex_1()
                         .min_w(px(0.0))
                         .line_clamp(1)
                         .whitespace_nowrap()
@@ -320,9 +323,9 @@ pub fn settings_summary_row_with_value_prefix(
                 )
                 .child(div().flex_shrink_0().child(svg_icon(
                     if expanded {
-                        "icons/chevron_down.svg"
+                        "icons/chevron_up.svg"
                     } else {
-                        "icons/arrow_right.svg"
+                        "icons/chevron_down.svg"
                     },
                     theme.colors.foreground.secondary,
                     ui_scale.px(12.0),
@@ -452,7 +455,7 @@ pub fn settings_info_row(
                     div()
                         .min_w(px(0.0))
                         .max_w_full()
-                        .text_size(theme.ui_text(14.0))
+                        .text_size(theme.design_text(16.0))
                         .font_family(crate::bundled_fonts::UI_MONOSPACE_FONT_FAMILY)
                         .text_color(theme.colors.foreground.secondary)
                         .line_clamp(1)
@@ -492,7 +495,7 @@ pub fn settings_link_row(
             div()
                 .debug_selector(selector(&id, "label"))
                 .min_w(px(0.0))
-                .text_size(theme.ui_text(14.0))
+                .text_size(ui_scale.design_text(16.0))
                 .child(label.into()),
         )
         .child(
@@ -503,7 +506,7 @@ pub fn settings_link_row(
                 .flex()
                 .items_start()
                 .gap_2()
-                .text_size(theme.ui_text(14.0))
+                .text_size(ui_scale.design_text(16.0))
                 .text_color(theme.colors.accent.foreground)
                 .child(div().flex_1().min_w(px(0.0)).child(value.into()))
                 .child(div().flex_shrink_0().child(svg_icon(
@@ -517,7 +520,7 @@ pub fn settings_link_row(
 /// A settings page in the navigation column. The caller attaches activation.
 pub fn settings_nav_item(
     id: impl Into<SharedString>,
-    icon: impl Into<SharedString>,
+    _icon: impl Into<SharedString>,
     label: impl Into<SharedString>,
     selected: bool,
     theme: AppTheme,
@@ -525,39 +528,42 @@ pub fn settings_nav_item(
 ) -> Stateful<Div> {
     let id = id.into();
     let debug = id.to_string();
-    let icon_color = if selected {
+    let label_debug = selector(&id, "label");
+    let text_color = if selected {
         theme.colors.accent.foreground
     } else {
-        theme.colors.foreground.secondary
+        theme.colors.foreground.primary
     };
     div()
         .id(id)
         .debug_selector(move || debug.clone())
         .w_full()
-        .px_2()
-        .py_1()
+        .min_h(
+            ui_scale
+                .px(36.0)
+                .max(ui_scale.design_text(24.0) + ui_scale.px(8.0)),
+        )
+        .px(ui_scale.px(14.0))
+        .py(ui_scale.px(4.0))
         .flex()
         .items_center()
-        .gap_2()
-        .rounded(px(theme.radii.row))
+        .rounded(ui_scale.px(6.0))
         .overflow_hidden()
         .control_interaction(
-            InteractionStyle::new(theme),
-            InteractionState::default()
-                .selected(selected, theme.colors.interaction.pressed_background),
+            InteractionStyle::new(theme)
+                .selection_outline(false)
+                .hover(gpui::StyleRefinement::default().bg(theme.colors.accent.subtle_background)),
+            InteractionState::default().selected(selected, theme.colors.accent.subtle_background),
         )
         .child(
             div()
-                .flex_shrink_0()
-                .child(svg_icon(icon.into(), icon_color, ui_scale.px(15.0))),
-        )
-        .child(
-            div()
+                .debug_selector(label_debug)
                 .flex_1()
                 .min_w(px(0.0))
-                .text_size(theme.ui_text(14.0))
-                .when(selected, |d| d.font_weight(FontWeight::MEDIUM))
-                .text_color(theme.colors.foreground.primary)
+                .text_size(ui_scale.design_text(17.0))
+                .line_height(ui_scale.design_text(24.0))
+                .when(selected, |d| d.font_weight(FontWeight::BOLD))
+                .text_color(text_color)
                 .line_clamp(1)
                 .whitespace_nowrap()
                 .overflow_hidden()
@@ -701,5 +707,93 @@ mod toggle_row_tests {
             text(&mut disabled),
             Some(theme.disabled_color(theme.colors.foreground.primary)),
         );
+    }
+}
+
+#[cfg(test)]
+mod nav_row_tests {
+    use super::*;
+
+    struct Navigation {
+        before: gpui::FocusHandle,
+        activations: usize,
+    }
+
+    impl gpui::Render for Navigation {
+        fn render(
+            &mut self,
+            _: &mut gpui::Window,
+            cx: &mut gpui::Context<Self>,
+        ) -> impl IntoElement {
+            let theme = AppTheme::gitcomet_light().with_appearance(crate::appearance::Appearance {
+                ui_font_size_px: 16,
+                ..Default::default()
+            });
+            let scale = UiScale::from_percent(100).with_appearance(theme.metrics);
+            let mut row = settings_nav_item(
+                "settings_nav_subject",
+                "icons/folder.svg",
+                "常规",
+                true,
+                theme,
+                scale,
+            );
+            assert!(
+                row.style().box_shadow.is_none(),
+                "a selected page uses a fill, not a button outline"
+            );
+            div()
+                .w(px(252.0))
+                .child(
+                    div()
+                        .id("settings_nav_before")
+                        .h(px(1.0))
+                        .track_focus(&self.before),
+                )
+                .child(row.on_activate(
+                    false,
+                    crate::interaction::ControlActivation::Action,
+                    cx.listener(|this, _, _, cx| {
+                        this.activations += 1;
+                        cx.notify();
+                    }),
+                ))
+        }
+    }
+
+    #[gpui::test]
+    fn settings_navigation_is_text_only_flat_and_keyboard_activatable(
+        cx: &mut gpui::TestAppContext,
+    ) {
+        let (view, cx) = cx.add_window_view(|_, cx| Navigation {
+            before: cx.focus_handle().tab_index(0).tab_stop(true),
+            activations: 0,
+        });
+        crate::test_support::redraw(cx);
+        let nav = cx.debug_bounds("settings_nav_subject").unwrap();
+        let label = cx.debug_bounds("settings_nav_subject_label").unwrap();
+        assert_eq!(nav.size.height, px(36.0));
+        assert_eq!(label.left(), nav.left() + px(14.0));
+        assert_eq!(
+            label.size.width,
+            nav.size.width - px(28.0),
+            "the text has no leading icon column"
+        );
+        cx.update(|window, app| {
+            let before = view.read(app).before.clone();
+            window.focus(&before, app);
+            window.focus_next(app);
+        });
+        cx.simulate_keystrokes("enter");
+        cx.update(|window, app| {
+            window.dispatch_event(
+                gpui::PlatformInput::KeyUp(gpui::KeyUpEvent {
+                    keystroke: gpui::Keystroke::parse("enter").unwrap(),
+                }),
+                app,
+            );
+        });
+        crate::test_support::redraw(cx);
+        cx.update(|_, app| assert_eq!(view.read(app).activations, 1));
     }
 }

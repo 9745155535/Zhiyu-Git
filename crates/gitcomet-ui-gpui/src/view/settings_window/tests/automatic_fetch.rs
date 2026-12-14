@@ -257,7 +257,7 @@ fn remotes_settings_explain_the_schedule_and_how_it_limits_remote_load(
         cx.run_until_parked();
     }
     assert!(cx.debug_bounds("settings_window_auto_fetch_help").is_some());
-    let [schedule, load] = super::super::cards::auto_fetch_help();
+    let [schedule, load] = super::super::cards::auto_fetch_help_for_language(false);
     assert!(schedule.contains("including from the command line, wait until it has passed"));
     assert!(schedule.contains("Worktrees of one repository share a fetch."));
     assert!(load.contains("background tabs that find no new commits wait up to 4× the interval"));
@@ -265,6 +265,13 @@ fn remotes_settings_explain_the_schedule_and_how_it_limits_remote_load(
         "a failed sign-in pauses automatic fetching from that server until you use Fetch all."
     ));
     assert!(load.contains("Nothing is fetched while a sign-in dialog is open."));
+    let [schedule, load] = super::super::cards::auto_fetch_help_for_language(true);
+    assert!(schedule.contains("包括命令行操作") && schedule.contains("共用一次获取"));
+    assert!(load.contains("4 倍间隔") && load.contains("登录对话框打开期间不会自动获取"));
+    assert_eq!(
+        super::super::cards::auto_fetch_help(),
+        super::super::cards::auto_fetch_help_for_language(crate::i18n::is_chinese())
+    );
 }
 
 #[gpui::test]

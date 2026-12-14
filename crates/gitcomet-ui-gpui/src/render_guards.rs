@@ -27,6 +27,7 @@ mod tests {
                     "view/chrome.rs",
                     "view/settings_window/render.rs",
                     "view/terminal_panel.rs",
+                    "view/workspace_changes.rs",
                     "view/panels/layout/status_view.rs",
                     "view/panels/repo_tabs_bar.rs",
                     "view/panes/history/history_panel.rs",
@@ -45,6 +46,7 @@ mod tests {
                 primary_press: &[
                     "view/chrome.rs",
                     "view/diff_text_selection.rs",
+                    "view/workspace_changes.rs",
                     "view/gitcomet_view_render.rs",
                     "view/panels/layout/status_view.rs",
                     "view/panels/main/conflict_resolver_view.rs",

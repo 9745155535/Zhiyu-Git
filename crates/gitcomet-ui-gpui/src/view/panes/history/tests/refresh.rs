@@ -1352,13 +1352,18 @@ fn indexed_history_real_wheel_and_thumb_keep_position_during_refresh(
                 fallback_scope: None,
                 worktree_path: None,
                 missing_tag: None,
+                missing_branch: None,
             })
         });
+    });
+    let wheel_step = cx.update(|_, app| {
+        let history = view.read(app).main_pane.read(app).history_view.read(app);
+        crate::view::rows::history_row_height(history.ui_scale()) * 50.0 + px(0.25)
     });
     for _ in 0..25 {
         cx.simulate_event(gpui::ScrollWheelEvent {
             position: bounds.center(),
-            delta: gpui::ScrollDelta::Pixels(point(px(0.0), px(-2000.25))),
+            delta: gpui::ScrollDelta::Pixels(point(px(0.0), -wheel_step)),
             ..Default::default()
         });
         cx.run_until_parked();
@@ -2397,6 +2402,20 @@ fn indexed_history_rows_tile_without_gaps_at_a_fractional_row_height(
     set_history_view_state_for_tests(cx, &view, Arc::new(state));
     wait_until(cx, "indexed viewport", |cx| {
         cx.debug_bounds("indexed_history_viewport").is_some()
+    });
+    cx.update(|window, app| {
+        crate::ui_scale::apply_to_window(window, 115);
+        view.read(app)
+            .main_pane
+            .read(app)
+            .history_view
+            .clone()
+            .update(app, |history, cx| {
+                history.ui_scale_percent = 115;
+                history.sync_history_column_widths_from_design();
+                cx.notify();
+            });
+        let _ = window.draw(app);
     });
     let raw_height = cx.update(|_, app| {
         let history = view.read(app).main_pane.read(app).history_view.read(app);

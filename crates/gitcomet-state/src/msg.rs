@@ -5,6 +5,7 @@ mod control;
 mod effect;
 mod message;
 mod message_debug;
+mod network;
 mod persistence;
 mod references;
 mod repo_command;

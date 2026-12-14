@@ -231,7 +231,7 @@ mod repo_management;
 mod repo_monitor;
 mod repository_preferences;
 mod send_failures;
-mod worktree_redirect;
+pub(super) mod worktree_redirect;
 mod worktree_scanning;
 
 pub(in crate::store) use worktree_redirect::repo_with_linked_worktree;

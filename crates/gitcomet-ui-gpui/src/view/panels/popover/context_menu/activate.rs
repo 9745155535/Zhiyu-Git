@@ -25,8 +25,7 @@ impl PopoverHost {
         window: &mut Window,
         cx: &mut gpui::Context<Self>,
     ) {
-        if self.bare_action_reason(&action).is_some() {
-            self.explain_working_tree_required(cx);
+        if !self.context_menu_action_allowed(&action, cx) {
             return;
         }
         let mut close_after_action = true;
@@ -1026,7 +1025,7 @@ impl PopoverHost {
                     }));
             }
             ContextMenuAction::Pull { repo_id, mode } => {
-                self.store.dispatch(Msg::Pull { repo_id, mode });
+                self.store.dispatch(Msg::pull(repo_id, mode, None));
             }
             ContextMenuAction::PullBranch {
                 repo_id,
@@ -1092,7 +1091,7 @@ impl PopoverHost {
                     .map(|repo| push_request(repo, &self.state.large_file_settings))
                     .unwrap_or(PushRequest::NotReady);
                 match request {
-                    PushRequest::Push => self.store.dispatch(Msg::Push { repo_id }),
+                    PushRequest::Push => self.store.dispatch(Msg::push(repo_id, None)),
                     PushRequest::SetUpstream { remote } => {
                         let anchor = self.popover_anchor_point();
                         self.open_popover_at(

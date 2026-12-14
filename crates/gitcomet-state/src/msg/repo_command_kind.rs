@@ -38,6 +38,7 @@ pub enum RepoCommandKind {
     RunMaintenance,
     Pull {
         mode: PullMode,
+        checked: Option<std::sync::Arc<crate::model::CheckedNetworkCommand>>,
     },
     PullBranch {
         remote: String,
@@ -50,7 +51,9 @@ pub enum RepoCommandKind {
     SquashRef {
         reference: String,
     },
-    Push,
+    Push {
+        checked: Option<std::sync::Arc<crate::model::CheckedNetworkCommand>>,
+    },
     PushWithTags {
         request: gitcomet_core::tag_push::TagPushRequest,
     },
@@ -249,6 +252,12 @@ pub enum RepoCommandKind {
 }
 
 impl RepoCommandKind {
+    pub fn checked_network(&self) -> Option<&std::sync::Arc<crate::model::CheckedNetworkCommand>> {
+        match self {
+            Self::Pull { checked, .. } | Self::Push { checked } => checked.as_ref(),
+            _ => None,
+        }
+    }
     pub(crate) fn changes_tracking(&self) -> bool {
         self.blocks_auto_fetch()
             || matches!(
@@ -284,7 +293,7 @@ impl RepoCommandKind {
                 self,
                 Self::RunMaintenance
                     | Self::PruneLocalTags
-                    | Self::Push
+                    | Self::Push { .. }
                     | Self::PushWithTags { .. }
                     | Self::PushAfterCommit { .. }
                     | Self::ForcePush
@@ -310,7 +319,7 @@ impl RepoCommandKind {
             | Self::PruneMergedBranches
             | Self::PruneLocalTags
             | Self::RunMaintenance
-            | Self::Push
+            | Self::Push { .. }
             | Self::PushWithTags { .. }
             | Self::PushAfterCommit { .. }
             | Self::ForcePush
@@ -423,7 +432,7 @@ impl RepoCommandKind {
             | Self::PruneMergedBranches
             | Self::PruneLocalTags
             | Self::RunMaintenance
-            | Self::Push
+            | Self::Push { .. }
             | Self::PushWithTags { .. }
             | Self::PushAfterCommit { .. }
             | Self::ForcePush
@@ -483,7 +492,7 @@ impl RepoCommandKind {
             | Self::FetchRemote { .. }
             | Self::FetchRefspecs { .. }
             | Self::PruneMergedBranches
-            | Self::Push
+            | Self::Push { .. }
             | Self::PushWithTags { .. }
             | Self::PushAfterCommit { .. }
             | Self::ForcePush
@@ -570,7 +579,7 @@ impl RepoCommandKind {
             Self::MergeRef { .. } => "Merge",
             Self::SquashRef { .. } | Self::SquashCommits { .. } => "Squash",
             Self::RewordCommit { .. } => "Edit commit message",
-            Self::Push | Self::PushAfterCommit { .. } => "Push",
+            Self::Push { .. } | Self::PushAfterCommit { .. } => "Push",
             Self::PushWithTags { request } => request.mode.label(),
             Self::ForcePush | Self::ForcePushWithLease { .. } => "Force push",
             Self::PushSetUpstream { .. } => "Push and set upstream",

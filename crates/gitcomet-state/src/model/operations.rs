@@ -84,6 +84,9 @@ pub struct CommandLogEntry {
     /// command. When present, the UI does not also show the generic command
     /// completion toast/banner.
     pub hook_operation_id: Option<GitOperationId>,
+    /// This exact network destination was reviewed before execution. Its retry
+    /// belongs in that review, rather than a prompt issuing an unchecked pull.
+    pub reviewed_network: bool,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]

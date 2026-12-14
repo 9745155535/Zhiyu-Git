@@ -8,6 +8,8 @@ use gitcomet_core::text_format::{
 };
 use std::path::PathBuf;
 
+mod chinese;
+
 fn unique_workdir(label: &str) -> std::path::PathBuf {
     let dir = std::env::temp_dir().join(format!(
         "gitcomet_ui_test_{}_{label}_{}",
@@ -411,6 +413,7 @@ fn focused_restore_keeps_decoded_stage_bytes_without_a_worktree_format(
 #[gpui::test]
 fn changing_encoding_preserves_unsaved_conflict_output(cx: &mut gpui::TestAppContext) {
     let (view, cx) = open_window(cx);
+    let renderer = cx.update(|_, app| view.read(app).diff_renderer.clone());
     let workdir = tempfile::tempdir().unwrap();
     let repo_id = gitcomet_state::model::RepoId(9511);
     let current = "<<<<<<< ours\ncafé\n=======\ntea\n>>>>>>> theirs\n";
@@ -443,39 +446,34 @@ fn changing_encoding_preserves_unsaved_conflict_output(cx: &mut gpui::TestAppCon
     });
     cx.run_until_parked();
     cx.update(|_, app| {
-        view.read(app)
-            .diff_renderer
-            .clone()
-            .update(app, |pane, cx| {
-                assert_eq!(
-                    pane.conflict_resolver.path.as_deref(),
-                    Some(Path::new(FILE))
-                );
-                assert!(!pane.conflict_resolved_output_is_modified());
-                pane.conflict_resolver_input.update(cx, |input, cx| {
-                    input.replace_utf8_range(0..0, "my resolution\n", cx);
-                });
+        renderer.update(app, |pane, cx| {
+            assert_eq!(
+                pane.conflict_resolver.path.as_deref(),
+                Some(Path::new(FILE))
+            );
+            assert!(!pane.conflict_resolved_output_is_modified());
+            pane.conflict_resolver_input.update(cx, |input, cx| {
+                input.replace_utf8_range(0..0, "my resolution\n", cx);
             });
+        });
     });
     cx.run_until_parked();
     let edited = cx.update(|_, app| {
-        let pane = view.read(app).diff_renderer.read(app);
+        let pane = renderer.read(app);
         assert!(pane.conflict_resolved_output_is_modified());
         pane.conflict_resolver_input.read(app).text().to_string()
     });
     // Picking an encoding for a modified resolution sets what Save writes;
     // the sources are not reread and the edits stay.
     cx.update(|_, app| {
-        view.update(app, |view, cx| {
-            view.diff_renderer.update(cx, |pane, cx| {
-                pane.set_text_encoding_override(Some(koi8()), cx)
-            });
+        renderer.update(app, |pane, cx| {
+            pane.set_text_encoding_override(Some(koi8()), cx)
         });
     });
     crate::view::test_support::drain_store_worker(&view, cx);
     cx.update(|_, app| {
         let root = view.read(app);
-        let pane = root.diff_renderer.read(app);
+        let pane = renderer.read(app);
         assert_eq!(pane.conflict_resolver_input.read(app).text(), edited);
         assert_eq!(
             pane.conflict_output_text_format()
@@ -500,15 +498,12 @@ fn changing_encoding_preserves_unsaved_conflict_output(cx: &mut gpui::TestAppCon
     // Returning to automatic detection would reload the conflict sources,
     // so it must keep the edits.
     cx.update(|_, app| {
-        view.update(app, |view, cx| {
-            view.diff_renderer
-                .update(cx, |pane, cx| pane.set_text_encoding_override(None, cx));
-        });
+        renderer.update(app, |pane, cx| pane.set_text_encoding_override(None, cx));
     });
     crate::view::test_support::drain_store_worker(&view, cx);
     cx.update(|_, app| {
         let root = view.read(app);
-        let pane = root.diff_renderer.read(app);
+        let pane = renderer.read(app);
         assert_eq!(pane.conflict_resolver_input.read(app).text(), edited);
         assert!(pane.conflict_resolved_output_is_modified());
         let state = root.store.snapshot();
@@ -520,24 +515,19 @@ fn changing_encoding_preserves_unsaved_conflict_output(cx: &mut gpui::TestAppCon
                 .encoding,
             Some(TextEncoding::WINDOWS_1252)
         );
-        assert!(
-            root.toast_host
-                .read(app)
-                .toasts_for_tests(app)
-                .iter()
-                .any(|(kind, message)| *kind == components::ToastKind::Warning
-                    && message.contains("Save or discard your edits"))
-        );
+        assert!(root.toast_host.read(app).toasts_for_tests(app).iter().any(
+            |(kind, message)| *kind == components::ToastKind::Warning
+                && message.contains(crate::i18n::tr(
+                    "Save or discard your edits before detecting the encoding again"
+                ))
+        ));
     });
     // Once the output has been saved, the same request can reload normally.
     cx.update(|_, app| {
-        view.read(app)
-            .diff_renderer
-            .clone()
-            .update(app, |pane, cx| {
-                pane.mark_conflict_resolved_output_saved(cx);
-                pane.set_text_encoding_override(Some(koi8()), cx);
-            });
+        renderer.update(app, |pane, cx| {
+            pane.mark_conflict_resolved_output_saved(cx);
+            pane.set_text_encoding_override(Some(koi8()), cx);
+        });
     });
     crate::view::test_support::drain_store_worker(&view, cx);
     cx.update(|_, app| {
@@ -1645,7 +1635,11 @@ async fn the_error_dialog_goes_to_the_character_and_saves_as_utf8(cx: &mut gpui:
             panic!("one error: {notices:?}");
         };
         assert_eq!(notice.repo_id, Some(repo_id));
-        assert!(notice.message.contains("cannot be written in Windows-1252"));
+        assert!(notice.message.contains(if crate::i18n::is_chinese() {
+            "无法用 Windows-1252 编码"
+        } else {
+            "cannot be written in Windows-1252"
+        }));
         (*id, notice.actions.clone())
     });
     assert_eq!(
@@ -1931,7 +1925,9 @@ fn review_detect_encoding_with_edits_is_a_warning(cx: &mut gpui::TestAppContext)
             host.toasts_for_tests(app)
                 .iter()
                 .any(|(kind, message)| *kind == components::ToastKind::Warning
-                    && message.contains("Save or discard"))
+                    && message.contains(crate::i18n::tr(
+                        "Save or discard your edits before detecting the encoding again"
+                    )))
         );
     });
 }

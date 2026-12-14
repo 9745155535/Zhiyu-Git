@@ -1,4 +1,5 @@
 use super::super::*;
+use crate::i18n::tr;
 use crate::ui_scale::UiScale;
 use crate::view::date_time::{DateTimeFormat, Timezone};
 use crate::view::gitcomet_view_requests::{RootRequest, RootRequests as _};
@@ -173,7 +174,7 @@ impl FileHistoryPaneView {
         let search_input = cx.new(|cx| {
             components::TextInput::new(
                 components::TextInputOptions {
-                    placeholder: "Filter commits".into(),
+                    placeholder: tr("Filter commits").into(),
                     // Tab walks the filtered commits.
                     tab: components::TextInputTab::Report,
                     ..Default::default()
@@ -760,7 +761,7 @@ impl Render for FileHistoryPaneView {
                 .border_color(theme.colors.stroke.default)
                 .text_size(theme.ui_text(12.0))
                 .text_color(theme.colors.foreground.secondary)
-                .child("Loading older commits…")
+                .child(crate::i18n::tr("Loading older commits…"))
         });
         #[cfg(test)]
         let footer =

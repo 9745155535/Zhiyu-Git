@@ -195,6 +195,7 @@ pub enum RepoCommandEffect {
         mode: PullMode,
         scope: PullFetchScope,
         auth: Option<StagedGitAuth>,
+        checked: Option<std::sync::Arc<crate::model::CheckedNetworkCommand>>,
     },
     PullBranch {
         repo_id: RepoId,
@@ -219,6 +220,7 @@ pub enum RepoCommandEffect {
     Push {
         repo_id: RepoId,
         auth: Option<StagedGitAuth>,
+        checked: Option<std::sync::Arc<crate::model::CheckedNetworkCommand>>,
     },
     PushAfterCommit {
         repo_id: RepoId,
@@ -458,6 +460,21 @@ impl RepoCommandEffect {
 }
 
 impl RepoCommandEffect {
+    fn failed_network(self, error: gitcomet_core::error::Error) -> Option<InternalMsg> {
+        match self {
+            Self::Pull {
+                repo_id,
+                mode,
+                checked,
+                ..
+            } => Some(RepoCommandKind::Pull { mode, checked }.finished(repo_id, Err(error))),
+            Self::Push {
+                repo_id, checked, ..
+            } => Some(RepoCommandKind::Push { checked }.finished(repo_id, Err(error))),
+            _ => None,
+        }
+    }
+
     pub(crate) fn failed(self, error: gitcomet_core::error::Error) -> Option<InternalMsg> {
         match self {
             RepoCommandEffect::SaveWorktreeFile {
@@ -705,8 +722,8 @@ impl RepoCommandEffect {
             RepoCommandEffect::RunMaintenance { repo_id } => {
                 Some(RepoCommandKind::RunMaintenance.finished(repo_id, Err(error)))
             }
-            RepoCommandEffect::Pull { repo_id, mode, .. } => {
-                Some(RepoCommandKind::Pull { mode }.finished(repo_id, Err(error)))
+            network @ (RepoCommandEffect::Pull { .. } | RepoCommandEffect::Push { .. }) => {
+                network.failed_network(error)
             }
             RepoCommandEffect::PullBranch {
                 repo_id,
@@ -731,9 +748,6 @@ impl RepoCommandEffect {
             RepoCommandEffect::PushWithTags {
                 repo_id, request, ..
             } => Some(RepoCommandKind::PushWithTags { request }.finished(repo_id, Err(error))),
-            RepoCommandEffect::Push { repo_id, .. } => {
-                Some(RepoCommandKind::Push.finished(repo_id, Err(error)))
-            }
             RepoCommandEffect::PushAfterCommit {
                 repo_id,
                 target,

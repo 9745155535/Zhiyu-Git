@@ -1,5 +1,41 @@
 use super::*;
 
+struct LocalizedIconRow;
+
+impl gpui::Render for LocalizedIconRow {
+    fn render(&mut self, _: &mut gpui::Window, cx: &mut gpui::Context<Self>) -> impl IntoElement {
+        let theme = AppTheme::gitcomet_dark();
+        div()
+            .flex()
+            .flex_col()
+            .child(
+                ContextMenuEntry::new("translated_entry", "复制")
+                    .debug_label("Copy")
+                    .icon(ContextMenuIconSlot::Icon("icons/copy.svg".into()))
+                    .render(theme, 100u32, cx),
+            )
+            .child(
+                ContextMenuEntry::new("untranslated_entry", "Original")
+                    .icon(ContextMenuIconSlot::Icon("icons/copy.svg".into()))
+                    .render(theme, 100u32, cx),
+            )
+    }
+}
+
+#[gpui::test]
+fn localized_caption_keeps_the_canonical_icon_selector_and_default_entries_keep_their_label(
+    cx: &mut gpui::TestAppContext,
+) {
+    let (_, cx) = cx.add_window_view(|_, _| LocalizedIconRow);
+    crate::test_support::redraw(cx);
+    assert!(cx.debug_bounds("context_menu_entry_icon_Copy").is_some());
+    assert!(cx.debug_bounds("context_menu_entry_icon_复制").is_none());
+    assert!(
+        cx.debug_bounds("context_menu_entry_icon_Original")
+            .is_some()
+    );
+}
+
 struct HeadingBlock {
     theme: AppTheme,
 }
@@ -193,14 +229,19 @@ fn review_collapse_commands_do_not_inherit_group_header_background(cx: &mut gpui
     );
 }
 
-/// Every kind of menu row is one height, at both densities. Keycaps and
+/// Every kind of menu row is one height at each density and font size. Keycaps and
 /// headings each used to reserve a taller box than a plain entry.
 #[gpui::test]
 fn every_menu_row_kind_shares_one_height(cx: &mut gpui::TestAppContext) {
-    for density in crate::appearance::UiDensity::ALL {
+    for (font, density) in [14, 16, 24].into_iter().flat_map(|font| {
+        crate::appearance::UiDensity::ALL
+            .into_iter()
+            .map(move |density| (font, density))
+    }) {
         cx.update(|app| {
             app.set_global(crate::appearance::Appearance {
                 density,
+                ui_font_size_px: font,
                 ..crate::appearance::Appearance::default()
             });
         });
@@ -208,6 +249,7 @@ fn every_menu_row_kind_shares_one_height(cx: &mut gpui::TestAppContext) {
             crate::theme::AppTheme::gitcomet_dark().with_appearance(crate::appearance::current(app))
         });
         let (_view, cx) = cx.add_window_view(|_window, _cx| RowKinds { theme });
+        cx.simulate_resize(gpui::size(gpui::px(1200.0), gpui::px(1400.0)));
         crate::test_support::redraw(cx);
 
         let plain = cx
@@ -215,6 +257,18 @@ fn every_menu_row_kind_shares_one_height(cx: &mut gpui::TestAppContext) {
             .expect("expected a plain entry to render")
             .size
             .height;
+        let expected = if font == 24 {
+            50.0
+        } else if density == crate::appearance::UiDensity::Spacious {
+            40.0
+        } else {
+            38.0
+        };
+        assert_eq!(
+            plain,
+            gpui::px(expected),
+            "menu density and large fonts keep a predictable row height"
+        );
         for selector in [
             "row_text_shortcut",
             "row_keycap",
@@ -230,7 +284,7 @@ fn every_menu_row_kind_shares_one_height(cx: &mut gpui::TestAppContext) {
                 .height;
             assert_eq!(
                 height, plain,
-                "{selector} must match a plain entry at {density:?} density"
+                "{selector} must match a plain entry at {density:?} density and {font}px font"
             );
         }
         for selector in ["closed_group", "open_group"] {

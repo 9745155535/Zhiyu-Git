@@ -82,6 +82,17 @@ fn commit_file_filter_color(
     }
 }
 
+fn commit_filter_name(filter: crate::view::rows::CommitFileFilter) -> String {
+    use crate::view::rows::CommitFileFilter;
+    match filter {
+        CommitFileFilter::All => crate::i18n::format!("All", "全部"),
+        CommitFileFilter::Modified => crate::i18n::format!("Modified", "修改"),
+        CommitFileFilter::Removed => crate::i18n::format!("Deleted", "删除"),
+        CommitFileFilter::Added => crate::i18n::format!("Added", "新增"),
+        CommitFileFilter::Renamed => crate::i18n::format!("Renamed", "重命名"),
+    }
+}
+
 impl DetailsPaneView {
     pub(super) fn commit_file_filter_tabs(
         &mut self,
@@ -125,8 +136,20 @@ impl DetailsPaneView {
             let count = counts.for_filter(filter);
             let selected = current == filter;
             let disabled = count == 0;
-            let full_label = format!("{} ({count})", filter.label());
-            let tooltip = filter.tooltip_in(list.filter_scope(), count);
+            let name = if list == crate::view::rows::FileListId::CommitFiles {
+                commit_filter_name(filter)
+            } else {
+                crate::i18n::tr(filter.label()).to_owned()
+            };
+            let full_label = format!("{name} ({count})");
+            let tooltip = if list == crate::view::rows::FileListId::CommitFiles {
+                crate::i18n::format!(
+                    "Show {name} files changed by this commit ({count})",
+                    "显示此提交的{name}文件（{count}）"
+                )
+            } else {
+                filter.tooltip_in(list.filter_scope(), count)
+            };
             let display_label = match labels {
                 CommitFileFilterLabels::Full => full_label.clone(),
                 CommitFileFilterLabels::Compact => count.to_string(),
@@ -292,6 +315,77 @@ impl DetailsPaneView {
             .into_any_element()
     }
 
+    fn commit_file_heading(
+        &mut self,
+        repo_id: RepoId,
+        count: usize,
+        disabled: bool,
+        cx: &mut gpui::Context<Self>,
+    ) -> Div {
+        let theme = AppTheme::current(cx);
+        let controls = self.file_list_controls(
+            crate::view::rows::FileListId::CommitFiles,
+            repo_id,
+            "commit_file",
+            disabled,
+            cx,
+        );
+        let filter = self.commit_file_filter;
+        let open = self.commit_file_filter_open;
+        let filter_name = commit_filter_name(filter);
+        let toggle = components::Button::new(
+            "commit_file_filter_toggle",
+            if filter == crate::view::rows::CommitFileFilter::All {
+                crate::i18n::tr("Filter").to_owned()
+            } else {
+                filter_name.clone()
+            },
+        )
+        .style(components::ButtonStyle::Transparent)
+        .open(open || filter != crate::view::rows::CommitFileFilter::All)
+        .disabled(disabled)
+        .start_slot(svg_icon(
+            "icons/list_groups.svg",
+            theme.colors.foreground.secondary,
+            self.ui_scale().px(16.0),
+        ))
+        .on_click(theme, cx, move |this, _, _, cx| {
+            if this.active_repo_id() == Some(repo_id) {
+                this.commit_file_filter_open = !open;
+                cx.notify();
+            }
+        })
+        .gitcomet_tooltip(
+            theme,
+            crate::i18n::format!(
+                "Filter changed files: {filter_name}",
+                "筛选变更文件：{filter_name}",
+            )
+            .into(),
+        );
+        div()
+            .flex()
+            .flex_none()
+            .items_center()
+            .gap(self.ui_scale().px(4.0))
+            .w_full()
+            .min_w(px(0.0))
+            .child(
+                div()
+                    .flex_1()
+                    .min_w(px(0.0))
+                    .text_size(theme.design_text(20.0))
+                    .font_weight(FontWeight::MEDIUM)
+                    .text_color(theme.colors.foreground.primary)
+                    .truncate()
+                    .child(crate::i18n::format!(
+                        "Changed files  {count}",
+                        "变更文件  {count}"
+                    )),
+            )
+            .child(toggle)
+            .child(controls)
+    }
     pub(super) fn commit_files_section(
         &mut self,
         repo_id: RepoId,
@@ -310,13 +404,13 @@ impl DetailsPaneView {
             div()
                 .text_size(theme.ui_text(14.0))
                 .text_color(theme.colors.foreground.secondary)
-                .child("No files.")
+                .child(crate::i18n::tr("No files."))
                 .into_any_element()
         } else if visible_count == 0 {
             div()
                 .text_size(theme.ui_text(14.0))
                 .text_color(theme.colors.foreground.secondary)
-                .child("No files match this filter.")
+                .child(crate::i18n::tr("No files match this filter."))
                 .into_any_element()
         } else {
             Self::vertical_scroll_frame_content(
@@ -335,51 +429,31 @@ impl DetailsPaneView {
                     cx,
                 ),
             )
-            .min_h(crate::view::rows::sidebar::sidebar_list_row_height(
+            .min_h(Self::changed_file_row_height(
+                crate::view::rows::FileListId::CommitFiles,
                 theme,
                 ui_scale.percent(),
             ))
             .into_any_element()
         };
 
-        let controls = self.file_list_controls(
-            crate::view::rows::FileListId::CommitFiles,
-            repo_id,
-            "commit_file",
-            details.files.is_empty(),
-            cx,
-        );
-
-        let heading = div()
-            .flex()
-            .items_center()
-            .justify_between()
-            .gap_2()
-            .w_full()
-            .min_w(px(0.0))
-            .child(
-                div()
-                    .flex_1()
-                    .min_w(px(0.0))
-                    .text_size(theme.ui_text(14.0))
-                    .text_color(theme.colors.foreground.secondary)
-                    .line_clamp(1)
-                    .child(format!("Committed files ({})", projection.counts.all)),
-            )
-            .child(controls);
+        let heading =
+            self.commit_file_heading(repo_id, projection.counts.all, details.files.is_empty(), cx);
         let filters_width = self
             .commit_files_section_bounds_ref
             .borrow()
             .as_ref()
             .map(|bounds| bounds.size.width)
             .unwrap_or(Pixels::MAX);
-        let filters = self.commit_file_filter_tabs(
-            crate::view::rows::FileListId::CommitFiles,
-            "commit_file",
-            filters_width,
-            projection.counts,
-            cx,
-        );
+        let filters = self.commit_file_filter_open.then(|| {
+            self.commit_file_filter_tabs(
+                crate::view::rows::FileListId::CommitFiles,
+                "commit_file",
+                filters_width,
+                projection.counts,
+                cx,
+            )
+        });
 
         let section_bounds = std::rc::Rc::clone(&self.commit_files_section_bounds_ref);
         let pane = cx.weak_entity();
@@ -391,9 +465,7 @@ impl DetailsPaneView {
             .flex_1()
             .h_full()
             .min_h(ui_scale.px(90.0))
-            .border_t_1()
-            .border_color(theme.colors.stroke.default)
-            .pt_2()
+            .pt(ui_scale.px(2.0))
             .on_children_prepainted(move |children_bounds, _window, app| {
                 let next_bounds = children_bounds.first().copied();
                 let mut measured = section_bounds.borrow_mut();
@@ -409,7 +481,7 @@ impl DetailsPaneView {
             })
             .child(visible_bounds_probe())
             .child(heading)
-            .child(filters)
+            .when_some(filters, |section, filters| section.child(filters))
             .child(
                 self.review_file_container(crate::view::rows::FileListId::CommitFiles, cx)
                     .flex()

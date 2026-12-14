@@ -130,14 +130,19 @@ impl Driver {
             match name {
                 "fetch" => Msg::Fetch(FetchMsg::All { repo_id }),
                 "pull" | "pull-merge" => Msg::Pull {
+                    checked: None,
                     repo_id,
                     mode: PullMode::Merge,
                 },
                 "pull-rebase" => Msg::Pull {
+                    checked: None,
                     repo_id,
                     mode: PullMode::Rebase,
                 },
-                "push" => Msg::Push { repo_id },
+                "push" => Msg::Push {
+                    checked: None,
+                    repo_id,
+                },
                 "clone" => {
                     if url.is_empty() || !dest.is_absolute() || dest.exists() {
                         return Err("clone needs a URL and a new absolute destination".into());
@@ -368,6 +373,7 @@ mod tests {
             handled_by_prompt: false,
             failure_id: None,
             hook_operation_id: None,
+            reviewed_network: false,
             source: gitcomet_state::model::CommandSource::User,
         };
         assert_eq!(

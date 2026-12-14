@@ -38,7 +38,7 @@ pub(in crate::view) use crate::ui_scale::chrome_scale;
 
 /// Fallback size for text in a bar that does not set its own, so it cannot
 /// inherit the app root's rem-based size and grow with the UI scale.
-const TITLE_BAR_TEXT_SIZE_PX: f32 = 14.0;
+const TITLE_BAR_TEXT_SIZE_PX: f32 = 16.0;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(in crate::view) enum TitleBarMode {
@@ -58,6 +58,7 @@ pub(super) struct TitleBarView {
     /// Painted bounds of the repository switcher chevron, so opening the picker
     /// from the keyboard can anchor to the same control the mouse uses.
     repo_picker_toggle_bounds: Rc<Cell<Option<Bounds<Pixels>>>>,
+    _workspace_subscription: gpui::Subscription,
 }
 
 fn main_window_control(
@@ -223,6 +224,8 @@ impl TitleBarView {
             repo_picker_open: false,
             repo_tab_actions_enabled,
             repo_picker_toggle_bounds: Rc::new(Cell::new(None)),
+            _workspace_subscription: cx
+                .observe_global::<crate::workspaces::WorkspaceManager>(|_, cx| cx.notify()),
         }
     }
 
@@ -288,6 +291,19 @@ impl TitleBarView {
         cx.notify();
     }
 
+    fn repository_navigation(&self, window: &Window, cx: &App) -> (bool, bool) {
+        let native =
+            crate::workspaces::native_project_navigation(cx, window.window_handle().window_id());
+        let tabs = self.mode == TitleBarMode::Standard
+            && self.repo_tab_actions_enabled
+            && !native
+            && self
+                .root_view
+                .upgrade()
+                .is_some_and(|root| show_titlebar_repo_tabs(root.read(cx).view_mode));
+        (native, tabs)
+    }
+
     fn open_popover_at(
         &mut self,
         kind: impl Into<PopoverRequest>,
@@ -324,8 +340,7 @@ impl Render for TitleBarView {
         let repo_tab_actions_enabled =
             self.mode == TitleBarMode::Standard && self.repo_tab_actions_enabled;
         let root_view_mode = self.root_view.upgrade().map(|root| root.read(cx).view_mode);
-        let repo_tabs_enabled =
-            repo_tab_actions_enabled && root_view_mode.is_some_and(show_titlebar_repo_tabs);
+        let (native_workspace, repo_tabs_enabled) = self.repository_navigation(window, cx);
         // Normal windows always offer the app menu, Home included.
         let app_menu_enabled = root_view_mode.is_some_and(renders_full_chrome);
         let app_menu_open = self.app_menu_open;
@@ -404,8 +419,8 @@ impl Render for TitleBarView {
                     .id("repo_picker_btn")
                     .debug_selector(|| "repo_picker_toggle".to_string())
                     .h(TITLE_BAR_BUTTON_HEIGHT)
-                    .max_w(px(190.0))
-                    .px(px(8.0))
+                    .max_w(px(260.0))
+                    .px(px(14.0))
                     .flex()
                     .items_center()
                     .justify_center()
@@ -436,16 +451,7 @@ impl Render for TitleBarView {
                             .rounded_full()
                             .bg(workspace_dot),
                     )
-                    .child(
-                        div()
-                            .min_w(px(0.0))
-                            .overflow_hidden()
-                            .text_ellipsis()
-                            .whitespace_nowrap()
-                            .text_size(px(12.0))
-                            .text_color(theme.colors.foreground.secondary)
-                            .child(workspace_label),
-                    )
+                    .child(workspace_name_label(theme, workspace_label))
                     .child(svg_icon(
                         "icons/chevron_down.svg",
                         theme.colors.foreground.primary,
@@ -593,7 +599,12 @@ impl Render for TitleBarView {
                         .children(left_controls),
                 )
             })
-            .when(!is_macos && app_menu_enabled, |d| d.child(menu_toggle))
+            .when(!is_macos && app_menu_enabled && self.brand.is_some(), |d| {
+                d.child(menu_toggle)
+            })
+            .when(self.brand.is_none(), |d| {
+                d.child(self.brand_control(theme, !is_macos && app_menu_enabled, cx))
+            })
             .children(self.brand.clone())
             // An empty customized workspace keeps its name and colour on Home.
             .when(repo_tab_actions_enabled || workspace_chip_visible, |d| {
@@ -603,39 +614,7 @@ impl Render for TitleBarView {
         // Browser-style: when repositories are open, the repo tabs live in the
         // title bar's middle. Keep a fixed draggable strip beside them so the
         // window can still be moved by the empty title-bar area.
-        let repo_tabs = if repo_tabs_enabled {
-            self.root_view
-                .upgrade()
-                .map(|root| root.read(cx).repo_tabs_bar.clone())
-        } else {
-            None
-        };
-        let middle: AnyElement = if let Some(repo_tabs) = repo_tabs {
-            div()
-                .flex()
-                .flex_1()
-                .min_w(px(0.0))
-                .h_full()
-                .overflow_hidden()
-                .child(
-                    div()
-                        .flex_1()
-                        .min_w(px(0.0))
-                        .h_full()
-                        .overflow_hidden()
-                        .child(repo_tabs),
-                )
-                .child(
-                    div()
-                        .flex()
-                        .flex_none()
-                        .w(px(REPO_TABS_TRAILING_DRAG_WIDTH_PX))
-                        .h_full(),
-                )
-                .into_any_element()
-        } else {
-            div().flex_1().h_full().into_any_element()
-        };
+        let middle = self.repository_tabs_middle(repo_tabs_enabled || native_workspace, cx);
 
         let frame_rounding = client_frame_corner_rounding(theme, window);
         div()
@@ -671,6 +650,18 @@ impl Render for TitleBarView {
             .child(window_controls_cluster(right_controls))
             .into_any_element()
     }
+}
+
+fn workspace_name_label(theme: AppTheme, label: SharedString) -> gpui::Div {
+    div()
+        .min_w(px(0.0))
+        .overflow_hidden()
+        .text_ellipsis()
+        .whitespace_nowrap()
+        .text_size(px(18.0))
+        .font_weight(gpui::FontWeight::MEDIUM)
+        .text_color(theme.colors.foreground.primary)
+        .child(label)
 }
 
 #[cfg(test)]
@@ -794,5 +785,99 @@ mod tests {
                 }
             }
         }
+    }
+}
+
+impl TitleBarView {
+    fn repository_tabs_middle(&self, enabled: bool, cx: &App) -> AnyElement {
+        let repo_tabs = if enabled {
+            self.root_view
+                .upgrade()
+                .map(|root| root.read(cx).repo_tabs_bar.clone())
+        } else {
+            None
+        };
+        if let Some(repo_tabs) = repo_tabs {
+            div()
+                .flex()
+                .flex_1()
+                .min_w(px(0.0))
+                .h_full()
+                .overflow_hidden()
+                .child(
+                    div()
+                        .flex_1()
+                        .min_w(px(0.0))
+                        .h_full()
+                        .overflow_hidden()
+                        .child(repo_tabs),
+                )
+                .child(
+                    div()
+                        .flex()
+                        .flex_none()
+                        .w(px(REPO_TABS_TRAILING_DRAG_WIDTH_PX))
+                        .h_full(),
+                )
+                .into_any_element()
+        } else {
+            div().flex_1().h_full().into_any_element()
+        }
+    }
+}
+
+impl TitleBarView {
+    fn brand_control(
+        &self,
+        theme: AppTheme,
+        enabled: bool,
+        cx: &gpui::Context<Self>,
+    ) -> gpui::Stateful<gpui::Div> {
+        div()
+            .id("app_menu_btn")
+            .debug_selector(|| "app_menu".to_owned())
+            .flex()
+            .items_center()
+            .gap(px(10.0))
+            .px(px(16.0))
+            .h(px(40.0))
+            .rounded(px(6.0))
+            .child(gpui::img("brand/app-icon.png").size(px(28.0)))
+            .child(
+                div()
+                    .text_size(px(18.0))
+                    .font_weight(FontWeight::BOLD)
+                    .child(gitcomet_core::identity::current().display_name()),
+            )
+            .child(
+                div()
+                    .ml(px(8.0))
+                    .w(px(1.0))
+                    .h(px(20.0))
+                    .bg(theme.colors.stroke.subtle),
+            )
+            .when(enabled, |brand| {
+                brand
+                    .tab_index(0)
+                    .track_focus(&self.app_menu_focus_handle)
+                    .control_interaction(
+                        InteractionStyle::new(theme),
+                        InteractionState::default().open(self.app_menu_open),
+                    )
+                    .block_mouse_except_scroll()
+                    .on_activate(
+                        false,
+                        components::ControlActivation::Action,
+                        cx.listener(|this, _, window, cx| {
+                            this.open_popover_at(
+                                PopoverKind::AppMenu,
+                                window_top_left_corner(window),
+                                window,
+                                cx,
+                            );
+                        }),
+                    )
+                    .gitcomet_tooltip(theme, crate::i18n::tr("Application menu").into())
+            })
     }
 }

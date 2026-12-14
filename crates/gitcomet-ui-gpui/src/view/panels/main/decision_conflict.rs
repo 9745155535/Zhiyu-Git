@@ -1,4 +1,5 @@
 use super::*;
+use crate::i18n::tr;
 use gitcomet_core::services::ConflictSide;
 
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
@@ -189,7 +190,7 @@ impl DiffRenderer {
                         .bg(theme.colors.stroke.default),
                 )
                 .child(
-                    components::Button::new("decision_mergetool", "External Mergetool")
+                    components::Button::new("decision_mergetool", tr("External Mergetool"))
                         .style(components::ButtonStyle::Outlined)
                         .on_click(theme, cx, move |this, _e, _w, _cx| {
                             this.store.dispatch(Msg::LaunchMergetool {
@@ -241,17 +242,17 @@ impl DiffRenderer {
                             .text_size(theme.ui_text(18.0))
                             .font_weight(FontWeight::BOLD)
                             .text_color(theme.colors.status.warning.foreground)
-                            .child("Both sides deleted this file"),
+                            .child(tr("Both sides deleted this file")),
                     )
                     .child(
                         div()
                             .text_size(theme.ui_text(14.0))
                             .text_color(theme.colors.foreground.secondary)
                             .text_center()
-                            .child(
+                            .child(tr(
                                 "This file was deleted on both the local and remote branches. \
                                  Accept the deletion to resolve the conflict.",
-                            ),
+                            )),
                     )
                     .when_some(restore_summary, |d, summary| {
                         d.child(

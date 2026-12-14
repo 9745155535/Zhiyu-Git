@@ -195,7 +195,7 @@ fn bottom_status_bar_free_badge_opens_editions_page_and_updates_tooltip_on_hover
     crate::view::test_support::wait_for_native_tooltip(cx);
     assert_eq!(
         crate::view::test_support::tooltip_text(cx, &view),
-        Some("See GitComet editions".into())
+        Some(crate::i18n::format!("See GitComet editions", "查看 GitComet 的版本").into())
     );
 
     cx.simulate_click(badge_center, Modifiers::default());
@@ -227,7 +227,7 @@ fn bottom_status_bar_pro_link_renders_and_opens_editions_page(cx: &mut gpui::Tes
     crate::view::test_support::wait_for_native_tooltip(cx);
     assert_eq!(
         crate::view::test_support::tooltip_text(cx, &view),
-        Some("See GitComet Pro".into())
+        Some(crate::i18n::format!("See GitComet Pro", "查看 GitComet 专业版").into())
     );
 
     cx.simulate_click(link_bounds.center(), Modifiers::default());

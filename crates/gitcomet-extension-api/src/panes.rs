@@ -510,6 +510,12 @@ impl DiffChangeStops {
 
 pub type DiffPaneEventHandler = Rc<dyn Fn(DiffPaneEvent, &mut App)>;
 
+/// An owner may apply index changes using its own project/checkout guards.
+/// With this handler, the pane never sends writes directly to the store and
+/// disables worktree editing; the owner accepts partial stage/unstage requests.
+pub type DiffPaneIndexChangeHandler =
+    Rc<dyn Fn(gitcomet_state::store::WorkspaceDiffChange, &mut App)>;
+
 /// Build with `..DiffPaneOptions::default()`; fields are added over time.
 #[derive(Clone, Default)]
 pub struct DiffPaneOptions {
@@ -519,6 +525,7 @@ pub struct DiffPaneOptions {
     /// Optional explicit width in logical pixels; otherwise follows its bounds.
     pub content_width: Option<f32>,
     pub on_event: Option<DiffPaneEventHandler>,
+    pub on_index_change: Option<DiffPaneIndexChangeHandler>,
     pub policy: DiffPanePolicy,
     pub style: DiffRowStyle,
     pub decor: Option<DiffRowDecorProvider>,

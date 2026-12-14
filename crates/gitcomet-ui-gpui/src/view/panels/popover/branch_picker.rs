@@ -1,4 +1,5 @@
 use super::*;
+use crate::i18n::tr;
 use std::rc::Rc;
 
 const LOCAL_SECTION: &str = "Local Branches";
@@ -37,7 +38,7 @@ pub(super) fn is_checkout_picker(this: &PopoverHost) -> bool {
     matches!(
         this.popover,
         Some(PopoverKind::BranchPicker {
-            purpose: BranchPickerPurpose::Checkout
+            purpose: BranchPickerPurpose::Checkout | BranchPickerPurpose::WorkspaceCheckout(_)
         })
     )
 }
@@ -67,7 +68,7 @@ fn metadata_parts(
         // dropping the line, so one branch does not leave a short row in a list
         // of tall ones.
         return vec![
-            components::PickerPromptItemPart::new("No commits found")
+            components::PickerPromptItemPart::new(crate::i18n::tr("No commits found"))
                 .searchable(false)
                 .tooltip(false),
         ];
@@ -129,7 +130,7 @@ fn branch_row(
     .profile(components::TextTruncationProfile::End)
     .flexible(false)])
     .icon(icon)
-    .section(section);
+    .section(crate::i18n::tr(section));
     item.secondary_parts(metadata_parts(repo, lookup_name, now))
 }
 
@@ -238,16 +239,17 @@ pub(super) fn rows(repo: &RepoState, query: &str, now: std::time::SystemTime) ->
         let base = head_branch.unwrap_or("HEAD");
         items.push(
             components::PickerPromptItem::from_parts([
-                components::PickerPromptItemPart::new("Create branch ")
+                components::PickerPromptItemPart::new(crate::i18n::tr("Create branch "))
                     .flexible(false)
                     .searchable(false)
                     .tooltip(false),
                 components::PickerPromptItemPart::new(query.to_string()).flexible(false),
             ])
-            .secondary_parts([
-                components::PickerPromptItemPart::new(format!("Based off {base}"))
-                    .searchable(false),
-            ])
+            .secondary_parts([components::PickerPromptItemPart::new(crate::i18n::format!(
+                "Based off {base}",
+                "基于 {base}"
+            ))
+            .searchable(false)])
             .icon("icons/plus.svg"),
         );
         rows.push(BranchPickerNavTarget::CreateBranch(query.to_string()));
@@ -476,6 +478,9 @@ pub(super) fn activate(
     window: &mut Window,
     cx: &mut gpui::Context<PopoverHost>,
 ) {
+    if !this.guard_workspace_branch_action(cx) {
+        return;
+    }
     match target {
         // Menu entries never reach here: they run through the row menu itself.
         BranchPickerNavTarget::RowAction(_) => {}
@@ -544,7 +549,7 @@ pub(super) fn panel(this: &mut PopoverHost, cx: &mut gpui::Context<PopoverHost>)
         .flex_col()
         .min_w(width.min_px(ui_scale))
         .max_w(width.max_px(ui_scale))
-        .child(popover_title(theme, title))
+        .child(popover_title(theme, crate::i18n::tr(title)))
         .child(super::popover_rule(theme));
 
     // The checkout picker renders sectioned, metadata-bearing rows and a create
@@ -575,7 +580,7 @@ pub(super) fn panel(this: &mut PopoverHost, cx: &mut gpui::Context<PopoverHost>)
                 // Long ref lists render only what is on screen; keyboard
                 // navigation scrolls by the row geometry to match
                 .tooltip_host(this.tooltip_host.clone())
-                .empty_text(empty_text)
+                .empty_text(crate::i18n::tr(empty_text))
                 .max_height(scaled_px(components::PICKER_LIST_MAX_HEIGHT_PX))
                 .selected_index(
                     // While a row menu is open the arrow keys walk its entries,
@@ -624,7 +629,7 @@ pub(super) fn panel(this: &mut PopoverHost, cx: &mut gpui::Context<PopoverHost>)
                 ),
         );
 
-        return components::context_menu(theme, menu).w(width.preferred_px(ui_scale));
+        return checkout_menu(this, menu, theme, ui_scale, cx);
     }
 
     if let Some(repo) = this.active_repo() {
@@ -642,7 +647,7 @@ pub(super) fn panel(this: &mut PopoverHost, cx: &mut gpui::Context<PopoverHost>)
                     menu = menu.child(
                         ref_picker_prompt(search, this.picker_prompt_scroll.clone(), &built, cx)
                             .tooltip_host(this.tooltip_host.clone())
-                            .empty_text("No branches")
+                            .empty_text(crate::i18n::tr("No branches"))
                             .max_height(scaled_px(REF_PICKER_LIST_MAX_HEIGHT_PX))
                             .selected_index(this.branch_picker_selected_index)
                             .render(
@@ -713,6 +718,105 @@ pub(super) fn panel(this: &mut PopoverHost, cx: &mut gpui::Context<PopoverHost>)
     // Fixed width: PickerPrompt rows size with `w_full`, which does not
     // stretch under fit-content parents.
     components::context_menu(theme, menu).w(width.preferred_px(ui_scale))
+}
+
+fn checkout_menu(
+    this: &mut PopoverHost,
+    menu: gpui::Div,
+    theme: AppTheme,
+    scale: crate::ui_scale::UiScale,
+    cx: &mut gpui::Context<PopoverHost>,
+) -> gpui::Div {
+    let footer = tracking_footer(this, theme, cx);
+    components::context_menu(theme, menu.children(footer))
+        .w(super::LARGE_PICKER_WIDTH.preferred_px(scale))
+}
+
+fn tracking_footer(
+    this: &mut PopoverHost,
+    theme: AppTheme,
+    cx: &mut gpui::Context<PopoverHost>,
+) -> Option<AnyElement> {
+    if !matches!(
+        this.popover,
+        Some(PopoverKind::BranchPicker {
+            purpose: BranchPickerPurpose::WorkspaceCheckout(_)
+        })
+    ) {
+        return None;
+    }
+    let repo = this.active_repo()?;
+    let branch = repo.head_branch.ready()?.clone();
+    if repo.is_bare() || branch == "HEAD" {
+        return None;
+    }
+    let repo_id = repo.id;
+    let lifetime = repo.lifetime();
+    let tracking = repo
+        .branches
+        .ready()
+        .and_then(|branches| branches.iter().find(|candidate| candidate.name == branch))
+        .and_then(|candidate| candidate.upstream.as_ref())
+        .map(|upstream| format!("{}/{}", upstream.remote, upstream.branch))
+        .unwrap_or_else(|| {
+            tr(if matches!(repo.branches, Loadable::Ready(_)) {
+                "No tracking branch"
+            } else {
+                "Tracking data not loaded"
+            })
+            .to_owned()
+        });
+    let label = crate::i18n::format!("Tracking branch: {tracking}", "跟踪分支：{tracking}");
+    let scale = super::popover_ui_scale(cx);
+    Some(
+        div()
+            .px_2()
+            .py_1()
+            .flex()
+            .flex_col()
+            .gap_1()
+            .border_t_1()
+            .border_color(theme.colors.stroke.subtle)
+            .child(
+                div()
+                    .id("branch_tracking_description")
+                    .truncate()
+                    .text_size(theme.ui_text(12.0))
+                    .text_color(theme.colors.foreground.secondary)
+                    .child(label.clone())
+                    .gitcomet_tooltip(theme, label.into()),
+            )
+            .child(
+                components::Button::new("branch_tracking_settings", tr("Tracking settings…"))
+                    .style(components::ButtonStyle::Subtle)
+                    .borderless()
+                    .on_click(theme, cx, move |this, _, window, cx| {
+                        if !this.guard_workspace_branch_scope(cx) {
+                            return;
+                        }
+                        if !this.active_repo().is_some_and(|repo| {
+                            repo.id == repo_id
+                                && repo.lifetime() == lifetime
+                                && repo.head_branch.ready() == Some(&branch)
+                        }) {
+                            this.close_popover(cx);
+                            return;
+                        }
+                        this.open_popover_at(
+                            PopoverKind::UpstreamPicker {
+                                repo_id,
+                                branch: branch.clone(),
+                            },
+                            window.mouse_position(),
+                            window,
+                            cx,
+                        );
+                    })
+                    .h(components::in_row_control_height(scale))
+                    .justify_start(),
+            )
+            .into_any_element(),
+    )
 }
 
 fn branch_picker_status_panel(

@@ -9,6 +9,95 @@ use crate::store::repository_runtime::RepositoryRuntimes;
 use gitcomet_core::domain::{FileStatus, FileStatusKind, HistoryFocusSet};
 
 #[test]
+fn git_state_changes_keep_unvisited_background_history_lazy_but_refresh_checkout_metadata() {
+    for active in [false, true] {
+        for history in [0, 1, 2] {
+            let repo_id = RepoId(1);
+            let mut repo = RepoState::new_opening(
+                repo_id,
+                RepoSpec {
+                    workdir: "/repo".into(),
+                },
+            );
+            repo.set_open(Loadable::Ready(()));
+            if history == 1 {
+                repo.set_log(Loadable::Ready(Arc::new(LogPage {
+                    commits: Vec::new(),
+                    next_cursor: None,
+                })));
+            } else if history == 2 {
+                let request = crate::model::PendingLogLoad {
+                    walk: repo.history_walk(),
+                    author: None,
+                    focus: Default::default(),
+                    limit: 200,
+                    cursor: None,
+                };
+                assert!(repo.loads_in_flight.request_log(request).is_some());
+            }
+            let mut state = AppState {
+                repos: vec![repo],
+                active_repo: active.then_some(repo_id),
+                ..AppState::test_default()
+            };
+            let mut repos = RepositoryRuntimes::default();
+            let ids = AtomicU64::new(2);
+            let effects = reduce(
+                &mut repos,
+                &ids,
+                &mut state,
+                Msg::RepoExternallyChanged {
+                    repo_id,
+                    change: crate::msg::RepoExternalChange::all(),
+                },
+            );
+            assert!(has_status_refresh_effects(&effects, repo_id));
+            assert!(effects.iter().any(|effect| matches!(
+                effect,
+                Effect::References(ReferenceEffect::LoadHeadBranch { .. })
+            )));
+            assert!(effects.iter().any(|effect| matches!(
+                effect,
+                Effect::References(ReferenceEffect::LoadUpstreamDivergence { .. })
+            )));
+            assert!(effects.iter().any(|effect| matches!(
+                effect,
+                Effect::LoadRebaseState { .. } | Effect::LoadRebaseAndMergeState { .. }
+            )));
+            assert_eq!(
+                effects
+                    .iter()
+                    .any(|effect| matches!(effect, Effect::LoadLog { .. })),
+                history != 2 && (active || history == 1),
+                "active={active}, history={history}: {effects:?}"
+            );
+            if history == 2 {
+                let mut loads = state.repos[0].loads_in_flight.clone();
+                let sequence = loads.active_log_seq().unwrap();
+                assert!(
+                    loads.finish_log(sequence, |_| {}).is_some(),
+                    "HEAD changes must queue a fresh page behind the older read"
+                );
+            }
+            if !active && history == 0 {
+                assert!(matches!(
+                    state.repos[0].history_state.log,
+                    Loadable::NotLoaded
+                ));
+                assert!(!state.repos[0].loads_in_flight.log_in_flight());
+                let activation =
+                    reduce(&mut repos, &ids, &mut state, Msg::SetActiveRepo { repo_id });
+                assert!(
+                    activation
+                        .iter()
+                        .any(|effect| matches!(effect, Effect::LoadLog { .. }))
+                );
+            }
+        }
+    }
+}
+
+#[test]
 fn checkout_and_rename_start_one_worktree_scan_after_cancelling_old_loads() {
     for action in [
         RepoActionKind::CheckoutBranch,
@@ -3085,6 +3174,7 @@ fn repo_command_finished_bumps_local_worktree_write_rev_only_for_checkout_writer
         &id_alloc,
         &mut state,
         Msg::Pull {
+            checked: None,
             repo_id: RepoId(1),
             mode: PullMode::Default,
         },
@@ -3095,6 +3185,7 @@ fn repo_command_finished_bumps_local_worktree_write_rev_only_for_checkout_writer
         &id_alloc,
         &mut state,
         finish(RepoCommandKind::Pull {
+            checked: None,
             mode: PullMode::Default,
         }),
     );

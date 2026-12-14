@@ -123,7 +123,9 @@ fn repo_tab_incoming_takes_the_status_slot_without_narrowing_the_name(
     state.repos.push(twin);
     store_for_assert.replace_snapshot_for_test(Arc::new(state.clone()));
     publish(&view, state.clone(), cx);
-    cx.simulate_resize(gpui::size(px(620.0), px(460.0)));
+    // Keep all three reference tabs visible beside the product brand and the
+    // workspace selector; this test compares their status/name allocation.
+    cx.simulate_resize(gpui::size(px(900.0), px(460.0)));
     test_support::redraw(cx);
     let tab_before = cx.debug_bounds("repo_tab_2").unwrap();
     let badge_before = cx.debug_bounds("repo_tab_incoming_2").unwrap();
@@ -138,15 +140,19 @@ fn repo_tab_incoming_takes_the_status_slot_without_narrowing_the_name(
         "the count sits where the repository mark sits"
     );
     assert!(badge_before.right() <= label_before.left());
-    assert_eq!(tab_before.size.width, twin_tab.size.width);
+    let device_pixel = cx.update(|window, _| px(1.0 / window.scale_factor()));
+    assert!(
+        (tab_before.size.width - twin_tab.size.width).abs() <= device_pixel,
+        "even flex shares can differ only by device-pixel snapping"
+    );
     assert_eq!(
-        label_before.right() - tab_before.left(),
-        twin_label.right() - twin_tab.left(),
+        tab_before.right() - label_before.right(),
+        twin_tab.right() - twin_label.right(),
         "no trailing room is reserved after the name"
     );
     assert_eq!(
-        label_before.size.width + badge_before.size.width,
-        twin_label.size.width + twin_mark.size.width,
+        label_before.size.width + badge_before.size.width - tab_before.size.width,
+        twin_label.size.width + twin_mark.size.width - twin_tab.size.width,
         "the count costs the name only its width beyond the mark's square"
     );
     cx.simulate_mouse_move(tab_before.center(), None, gpui::Modifiers::default());

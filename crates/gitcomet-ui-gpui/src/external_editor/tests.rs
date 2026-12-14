@@ -687,3 +687,24 @@ fn configured_setting_override_clear_invalidates_session_cache() {
         "override should be cleared"
     );
 }
+#[test]
+fn editor_error_display_localizes_owned_prose_and_preserves_raw_details() {
+    assert_eq!(
+        ExternalEditorError::NotConfigured.to_string(),
+        "尚未配置外部代码编辑器"
+    );
+    assert_eq!(
+        ExternalEditorError::EmptyCustomExecutable.to_string(),
+        "自定义编辑器的可执行文件不能为空"
+    );
+    assert_eq!(
+        ExternalEditorError::NoTerminalLauncher.to_string(),
+        "未找到支持的终端启动程序"
+    );
+    let raw = "D:/Automatic/Custom 工具🙂: Access denied (os error 5)\n原始错误";
+    assert_eq!(ExternalEditorError::Spawn(raw.into()).to_string(), raw);
+    assert_eq!(
+        ExternalEditorError::InvalidCustomArguments(raw.into()).to_string(),
+        format!("自定义编辑器参数无效：{raw}")
+    );
+}

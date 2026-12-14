@@ -504,12 +504,12 @@ impl DetailsPaneView {
                             theme.colors.foreground.secondary,
                             ui_scale.px(14.0),
                         ))
-                        .child(names.empty_title),
+                        .child(crate::i18n::tr(names.empty_title)),
                 )
                 .child(
                     div()
                         .text_color(theme.colors.foreground.secondary)
-                        .child(names.empty_hint),
+                        .child(crate::i18n::tr(names.empty_hint)),
                 ),
         )
     }
@@ -603,7 +603,7 @@ impl DetailsPaneView {
                     .font_weight(FontWeight::BOLD)
                     .line_clamp(1)
                     .whitespace_nowrap()
-                    .child(label),
+                    .child(crate::i18n::tr(label)),
             )
             .child(
                 svg_icon("icons/chevron_down.svg", v.icon_muted, ui_scale.px(12.0))
@@ -1176,7 +1176,7 @@ fn status_section_title(theme: AppTheme, label: &'static str) -> AnyElement {
         .font_weight(FontWeight::BOLD)
         .line_clamp(1)
         .whitespace_nowrap()
-        .child(label)
+        .child(crate::i18n::tr(label))
         .into_any_element()
 }
 

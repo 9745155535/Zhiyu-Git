@@ -8,6 +8,16 @@ pub struct AnnotatedDiffLine {
     pub new_line: Option<u32>,
 }
 
+/// Line counts of a normal two-sided unified hunk; combined hunks are not
+/// single-index patches. Uses the same header grammar as the diff reader.
+pub fn unified_hunk_counts(header: &[u8]) -> Option<(u32, u32)> {
+    let parsed = parse_unified_hunk_header(header)?;
+    let [old] = parsed.parents.as_slice() else {
+        return None;
+    };
+    Some((old.count, parsed.result.count))
+}
+
 pub fn annotate_unified(diff: &Diff) -> Vec<AnnotatedDiffLine> {
     let mut old_line: Option<u32> = None;
     let mut new_line: Option<u32> = None;

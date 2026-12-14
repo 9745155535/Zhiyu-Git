@@ -10,26 +10,20 @@ fn display_target(target: &str) -> SharedString {
     }
 }
 
-/// Previews the worktree redirect when the listed worktrees show `name`
-/// checked out elsewhere; the backend decides for real.
-fn worktree_note(
-    this: &PopoverHost,
-    repo_id: RepoId,
-    name: &str,
-    operation: &BranchExistsPromptOperation,
-) -> Option<String> {
+fn occupied_branch_note(name: &str, path: &std::path::Path, chinese: bool) -> String {
+    let path = path.display();
+    crate::i18n::format_for!(
+        chinese,
+        "Branch '{name}' is in use at {path}. Occupancy is checked again before the operation; it will not open or overwrite another directory. Create an independent project copy to use this branch separately.",
+        "分支“{name}”正在目录 {path} 使用。操作前会重新检查占用；不会自动打开或覆盖其他目录。需要独立使用同名分支时，请创建项目副本。"
+    )
+}
+
+/// This cached hint never grants permission to act in the other directory.
+fn worktree_note(this: &PopoverHost, repo_id: RepoId, name: &str) -> Option<String> {
     let repo = this.state.repos.iter().find(|repo| repo.id == repo_id)?;
     let path = crate::view::rows::listed_worktree_paths_by_branch(repo).remove(name)?;
-    let mut note = format!(
-        "'{name}' is checked out in the worktree at {}. Checkout existing opens that worktree; overwriting applies there and opens it.",
-        path.display()
-    );
-    if let BranchExistsPromptOperation::RenameBranch { old_name } = operation
-        && matches!(&repo.head_branch, Loadable::Ready(head) if head == old_name)
-    {
-        note.push_str(" This tab is left on a detached HEAD at the same commit.");
-    }
-    Some(note)
+    Some(occupied_branch_note(name, &path, crate::i18n::is_chinese()))
 }
 
 pub(super) fn panel(
@@ -52,32 +46,43 @@ pub(super) fn panel(
             let display = display_target(&target);
             let abbreviated = display.as_ref() != target.as_str();
             (
-                format!("Target: {display}").into(),
+                crate::i18n::format!("Target: {display}", "目标：{display}").into(),
                 !abbreviated,
                 "Overwrite and checkout",
-                "Overwriting moves the branch to the target commit, clears its upstream tracking, and checks it out.".to_string(),
+                crate::i18n::format!(
+                    "Overwriting moves the branch to the target commit, clears its upstream tracking, and checks it out.",
+                    "覆盖会将分支移到目标提交，清除其上游跟踪配置，并切换到该分支。"
+                ),
             )
         }
         BranchExistsPromptOperation::CheckoutRemoteBranch { .. } => {
             let display = display_target(&target);
             let abbreviated = display.as_ref() != target.as_str();
             (
-                format!("Target: {display}").into(),
+                crate::i18n::format!("Target: {display}", "目标：{display}").into(),
                 !abbreviated,
                 "Overwrite and checkout",
-                "Overwriting moves the local branch to the remote commit, configures it to track that remote branch, and checks it out.".to_string(),
+                crate::i18n::format!(
+                    "Overwriting moves the local branch to the remote commit, configures it to track that remote branch, and checks it out.",
+                    "覆盖会将本地分支移到远程提交，设置对应的远程跟踪关系，并切换到该分支。"
+                ),
             )
         }
         BranchExistsPromptOperation::RenameBranch { old_name } => (
-            format!("Renaming: {old_name} → {name}").into(),
+            crate::i18n::format!(
+                "Renaming: {old_name} → {name}",
+                "重命名：{old_name} → {name}"
+            )
+            .into(),
             true,
             "Overwrite",
-            format!(
-                "Overwriting deletes the existing '{name}' and renames '{old_name}' to '{name}'."
+            crate::i18n::format!(
+                "Overwriting deletes the existing '{name}' and renames '{old_name}' to '{name}'.",
+                "覆盖会删除已有的“{name}”，再将“{old_name}”重命名为“{name}”。"
             ),
         ),
     };
-    let worktree_note = worktree_note(this, repo_id, &name, &operation);
+    let worktree_note = worktree_note(this, repo_id, &name);
 
     let mut source_text = components::TruncatedText::new(source_label, theme.ui_text(14.0))
         .id("branch_exists_target_text")
@@ -86,10 +91,13 @@ pub(super) fn panel(
         source_text = source_text.full_text_tooltip(this.tooltip_host.clone());
     }
 
-    let mut dialog = ConfirmDialog::new("Branch already exists", DIALOG_540_WIDTH)
+    let mut dialog = ConfirmDialog::new(crate::i18n::tr("Branch already exists"), DIALOG_540_WIDTH)
         .text(
             theme,
-            format!("A local branch named '{name}' already exists."),
+            crate::i18n::format!(
+                "A local branch named '{name}' already exists.",
+                "本地分支“{name}”已存在。"
+            ),
         )
         .section(
             div()
@@ -128,26 +136,29 @@ pub(super) fn panel(
             .items_center()
             .gap_1()
             .child(
-                components::Button::new("branch_exists_checkout_existing", "Checkout existing")
-                    .style(components::ButtonStyle::Outlined)
-                    .on_click(theme, cx, |this, _e, _w, cx| {
-                        this.resolve_open_branch_exists_prompt(
-                            BranchExistsChoice::CheckoutExisting,
-                        );
-                        this.close_popover(cx);
-                    })
-                    .debug_selector(|| "branch_exists_checkout_existing".to_string()),
+                components::Button::new(
+                    "branch_exists_checkout_existing",
+                    crate::i18n::tr("Checkout existing"),
+                )
+                .style(components::ButtonStyle::Outlined)
+                .on_click(theme, cx, |this, _e, _w, cx| {
+                    this.resolve_project_branch_choice(BranchExistsChoice::CheckoutExisting, cx);
+                })
+                .debug_selector(|| "branch_exists_checkout_existing".to_string()),
             )
             .child(
-                components::Button::new("branch_exists_overwrite", overwrite_label)
-                    .style(components::ButtonStyle::Danger)
-                    .on_click(theme, cx, |this, _e, _w, cx| {
-                        this.resolve_open_branch_exists_prompt(
-                            BranchExistsChoice::OverwriteAndCheckout,
-                        );
-                        this.close_popover(cx);
-                    })
-                    .debug_selector(|| "branch_exists_overwrite".to_string()),
+                components::Button::new(
+                    "branch_exists_overwrite",
+                    crate::i18n::tr(overwrite_label),
+                )
+                .style(components::ButtonStyle::Danger)
+                .on_click(theme, cx, |this, _e, _w, cx| {
+                    this.resolve_project_branch_choice(
+                        BranchExistsChoice::OverwriteAndCheckout,
+                        cx,
+                    );
+                })
+                .debug_selector(|| "branch_exists_overwrite".to_string()),
             ),
         cx,
     )
@@ -155,7 +166,26 @@ pub(super) fn panel(
 
 #[cfg(test)]
 mod tests {
-    use super::display_target;
+    use super::{display_target, occupied_branch_note};
+
+    #[test]
+    fn branch_occupancy_note_keeps_names_and_never_promises_a_redirect_or_detach() {
+        for (chinese, expectation) in [
+            (true, "不会自动打开或覆盖"),
+            (false, "will not open or overwrite"),
+        ] {
+            let note = occupied_branch_note(
+                "功能/审批",
+                std::path::Path::new("D:/中文 项目/Other"),
+                chinese,
+            );
+            assert!(note.contains(expectation));
+            assert!(note.contains("功能/审批"));
+            assert!(note.contains("D:/中文 项目/Other"));
+            assert!(!note.contains("detached HEAD"));
+            assert!(!note.contains("overwriting applies there"));
+        }
+    }
 
     #[test]
     fn abbreviates_only_full_object_ids() {

@@ -74,7 +74,7 @@ pub(super) fn panel(
                     .items_center()
                     .gap_2()
                     .child(
-                        components::Button::new("delete_branches_go", "Delete")
+                        components::Button::new("delete_branches_go", crate::i18n::tr("Delete"))
                             .style(components::ButtonStyle::Danger)
                             .on_click(theme, cx, move |this, _e, _w, cx| {
                                 this.store.dispatch(Msg::DeleteBranches {
@@ -86,16 +86,19 @@ pub(super) fn panel(
                             }),
                     )
                     .child(
-                        components::Button::new("delete_branches_force", "Force delete")
-                            .style(components::ButtonStyle::Danger)
-                            .on_click(theme, cx, move |this, _e, _w, cx| {
-                                this.store.dispatch(Msg::DeleteBranches {
-                                    repo_id,
-                                    names: force_names.clone(),
-                                    force: true,
-                                });
-                                this.close_popover(cx);
-                            }),
+                        components::Button::new(
+                            "delete_branches_force",
+                            crate::i18n::tr("Force delete"),
+                        )
+                        .style(components::ButtonStyle::Danger)
+                        .on_click(theme, cx, move |this, _e, _w, cx| {
+                            this.store.dispatch(Msg::DeleteBranches {
+                                repo_id,
+                                names: force_names.clone(),
+                                force: true,
+                            });
+                            this.close_popover(cx);
+                        }),
                     ),
                 cx,
             )
@@ -105,7 +108,7 @@ pub(super) fn panel(
             dialog.render(
                 theme,
                 cancel,
-                components::Button::new("delete_branches_go", "Delete on remote")
+                components::Button::new("delete_branches_go", crate::i18n::tr("Delete on remote"))
                     .style(components::ButtonStyle::Danger)
                     .on_click(theme, cx, move |this, _e, _w, cx| {
                         this.store.dispatch(Msg::DeleteRemoteBranches {

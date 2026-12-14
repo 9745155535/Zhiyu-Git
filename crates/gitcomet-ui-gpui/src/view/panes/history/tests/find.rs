@@ -80,6 +80,9 @@ pub(super) fn mount_find_fixture(
         window.activate();
         GitCometView::new(store, events, None, window, cx)
     });
+    // These behavior tests click the full search controls. Narrow toolbar
+    // layout and its overflow entry have their own regression below.
+    cx.simulate_resize(size(px(1800.0), px(1000.0)));
     draw_and_park(cx);
 
     let history_showing = repo.diff_state.diff_target.is_none();
@@ -464,11 +467,10 @@ fn secondary_f_over_history_opens_the_find_bar_and_focuses_its_input(
     assert_eq!(find_label(cx, &view), "No matches");
 }
 
-/// The MESSAGE header's search icon opens the find bar with its input
-/// focused, closes it as the ✕ does, with focus back on the list, and opens
-/// it again on the earlier query.
+/// The filter toolbar's search entry opens the real query input; its close
+/// action returns focus to the list, and reopening preserves the query.
 #[gpui::test]
-fn the_message_header_search_icon_opens_and_closes_the_find_bar(cx: &mut gpui::TestAppContext) {
+fn the_filter_toolbar_search_entry_opens_and_closes_the_find_bar(cx: &mut gpui::TestAppContext) {
     let (view, _store, cx) = mount_find_fixture(cx, find_fixture_repo(find_fixture_commits()));
     let open_with_icon = |cx: &mut gpui::VisualTestContext| {
         click(cx, "history_find_toggle");
@@ -477,14 +479,26 @@ fn the_message_header_search_icon_opens_and_closes_the_find_bar(cx: &mut gpui::T
         draw_and_park(cx);
     };
     assert!(!find_is_open(cx, &view));
+    let toolbar = cx.debug_bounds("history_filter_toolbar").unwrap();
+    let entry = cx.debug_bounds("history_find_toggle").unwrap();
+    let headers = cx.debug_bounds("history_column_headers").unwrap();
+    assert!(entry.top() >= toolbar.top());
+    assert!(entry.bottom() <= toolbar.bottom());
+    assert!(toolbar.bottom() <= headers.top());
 
     open_with_icon(cx);
     assert!(find_is_open(cx, &view));
     assert!(cx.debug_bounds("history_find").is_some());
     assert!(find_input_is_focused(cx, &view));
+    assert!(cx.debug_bounds("history_find_toggle").is_none());
+    let toolbar = cx.debug_bounds("history_filter_toolbar").unwrap();
+    let query = cx.debug_bounds("history_find").unwrap();
+    assert!(query.top() >= toolbar.top());
+    assert!(query.bottom() <= toolbar.bottom());
+    let input = find_input(cx, &view);
     type_query(cx, "bob");
 
-    click(cx, "history_find_toggle");
+    click(cx, "history_find_close");
     assert!(!find_is_open(cx, &view));
     assert!(cx.debug_bounds("history_find").is_none());
     assert!(history_panel_is_focused(cx, &view));
@@ -493,6 +507,99 @@ fn the_message_header_search_icon_opens_and_closes_the_find_bar(cx: &mut gpui::T
     assert!(find_is_open(cx, &view));
     assert!(find_input_is_focused(cx, &view));
     assert_eq!(find_text(cx, &view), "bob");
+    assert_eq!(
+        find_input(cx, &view),
+        input,
+        "reopening reuses the same query entity"
+    );
+}
+
+#[gpui::test]
+fn history_filter_toolbar_keeps_real_author_and_mode_controls_when_columns_are_hidden(
+    cx: &mut gpui::TestAppContext,
+) {
+    let (view, _store, cx) = mount_find_fixture(cx, find_fixture_repo(find_fixture_commits()));
+    cx.simulate_resize(size(px(1400.0), px(900.0)));
+    cx.update(|_, app| {
+        history_view(&view, app).update(app, |history, cx| {
+            history.set_history_column_preferences(false, false, false, false, cx)
+        });
+    });
+    draw_and_park(cx);
+    assert!(cx.debug_bounds("history_graph_header_cell").is_none());
+    assert!(cx.debug_bounds("history_author_header_cell").is_none());
+    let toolbar = cx.debug_bounds("history_filter_toolbar").unwrap();
+    for selector in [
+        "history_branch_filter_toggle",
+        "history_mode_header",
+        "history_author_filter_header",
+    ] {
+        let control = cx.debug_bounds(selector).unwrap();
+        assert!(control.top() >= toolbar.top());
+        assert!(control.bottom() <= toolbar.bottom());
+    }
+    click(cx, "history_author_filter_header");
+    cx.update(|_, app| {
+        assert_eq!(
+            crate::view::test_support::popover_kind(view.read(app), app),
+            Some(PopoverKind::HistoryAuthorFilter {
+                repo_id: FIND_REPO_ID
+            })
+        );
+    });
+}
+
+#[gpui::test]
+fn narrow_history_toolbar_keeps_the_real_query_and_search_options_entry(
+    cx: &mut gpui::TestAppContext,
+) {
+    let (view, store, cx) = mount_find_fixture(cx, find_fixture_repo(find_fixture_commits()));
+    cx.simulate_resize(size(px(1000.0), px(760.0)));
+    draw_and_park(cx);
+    focus_history_panel(cx, &view);
+    open_find_with_shortcut(cx, &view);
+    let input = find_input(cx, &view);
+    type_query(cx, "bob");
+    wait_for_selection(cx, &view, &store, "bbbb1111");
+    assert_eq!(find_matches(cx, &view), vec![1, 5]);
+    assert_eq!(find_input(cx, &view), input);
+    assert!(find_input_is_focused(cx, &view));
+    assert!(cx.debug_bounds("history_find_more").is_some());
+    for selector in ["history_branch_filter_toggle", "history_mode_header"] {
+        let control = cx
+            .debug_bounds(selector)
+            .expect("range and mode remain reachable");
+        let toolbar = cx.debug_bounds("history_filter_toolbar").unwrap();
+        let query = cx.debug_bounds("history_find").unwrap();
+        assert!(control.left() >= toolbar.left() && control.right() <= toolbar.right());
+        assert!(control.top() >= toolbar.top() && control.bottom() <= query.top());
+    }
+    assert!(cx.debug_bounds("history_author_filter_header").is_none());
+    let toolbar = cx.debug_bounds("history_filter_toolbar").unwrap();
+    let query = cx.debug_bounds("history_find").unwrap();
+    let input_slot = cx.debug_bounds("history_find_input_slot").unwrap();
+    assert!(query.left() >= toolbar.left());
+    assert!(query.right() <= toolbar.right());
+    assert!(input_slot.left() >= toolbar.left());
+    assert!(input_slot.right() <= toolbar.right());
+    assert!(input_slot.size.width > px(0.0));
+    assert!(input_slot.top() >= toolbar.top());
+    assert!(input_slot.bottom() <= toolbar.bottom());
+    let close = cx.debug_bounds("history_find_close").unwrap();
+    assert!(close.left() >= toolbar.left());
+    assert!(close.right() <= toolbar.right());
+    click(cx, "history_find_close");
+    assert!(!find_is_open(cx, &view));
+    for selector in [
+        "history_branch_filter_toggle",
+        "history_mode_header",
+        "history_author_filter_header",
+    ] {
+        assert!(
+            cx.debug_bounds(selector).is_some(),
+            "closing search restores filter controls"
+        );
+    }
 }
 
 #[gpui::test]

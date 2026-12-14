@@ -42,6 +42,7 @@ fn count(
     let focused = focus
         .iter()
         .map(|target| match target {
+            HistoryFocus::AllBranches => local_refs + remote_branches.len(),
             HistoryFocus::LocalBranch { .. } | HistoryFocus::Tag { .. } => 1,
             HistoryFocus::RemoteBranch { remote, .. } => {
                 usize::from(!focus.contains(&HistoryFocus::Remote {
@@ -72,6 +73,9 @@ pub(crate) fn history_focus_label(repo: &RepoState) -> Option<String> {
     let focus = &repo.history_state.history_focus;
     if focus.is_empty() {
         return None;
+    }
+    if focus.is_all_branches() {
+        return Some(crate::i18n::tr("All branches").to_owned());
     }
     Some(match focus.single() {
         Some(only) => only.label(),

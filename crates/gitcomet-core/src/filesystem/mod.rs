@@ -10,7 +10,7 @@ pub use engine::{
     Filesystem, cleanup_on_shutdown, configure_journal_storage, global,
     sweep_leaked_journal_storage,
 };
-pub use io::{DiskVersion, absolute_identity, validate_name};
+pub use io::{DirectoryIdentity, DiskVersion, absolute_identity, validate_name};
 use std::collections::BTreeMap;
 use std::ffi::OsString;
 use std::path::PathBuf;
@@ -48,14 +48,26 @@ impl OperationId {
 }
 
 #[derive(Clone, Debug, Default)]
-pub struct Cancellation(Arc<AtomicBool>);
+pub struct Cancellation {
+    cancelled: Arc<AtomicBool>,
+    parent: Option<Arc<crate::services::CancellationToken>>,
+}
 
 impl Cancellation {
     pub fn cancel(&self) {
-        self.0.store(true, Ordering::Release);
+        self.cancelled.store(true, Ordering::Release);
     }
     pub fn is_cancelled(&self) -> bool {
-        self.0.load(Ordering::Acquire)
+        self.cancelled.load(Ordering::Acquire)
+            || self
+                .parent
+                .as_ref()
+                .is_some_and(|parent| parent.is_cancelled())
+    }
+
+    pub fn with_parent(mut self, parent: crate::services::CancellationToken) -> Self {
+        self.parent = Some(Arc::new(parent));
+        self
     }
 }
 

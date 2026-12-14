@@ -44,6 +44,8 @@ pub struct UiSession {
     pub window_controls_mode: Option<String>,
     pub windows_renderer: Option<String>,
     pub browser_open_target: Option<String>,
+    pub ui_language: Option<String>,
+    pub ui_keymap: Option<String>,
     pub ui_density: Option<String>,
     pub ui_font_size_px: Option<u32>,
     pub editor_font_size_px: Option<u32>,
@@ -158,6 +160,12 @@ pub(crate) struct UiSessionFile {
         deserialize_with = "lenient_workspaces"
     )]
     workspaces: Option<Vec<WorkspaceFile>>,
+    #[serde(
+        default,
+        deserialize_with = "workspace_recovery::lenient_retirements",
+        skip_serializing_if = "Vec::is_empty"
+    )]
+    workspace_checkout_retirements: Vec<String>,
     #[serde(default, deserialize_with = "lenient")]
     open_repos: Vec<String>,
     #[serde(default, deserialize_with = "lenient")]
@@ -204,6 +212,10 @@ pub(crate) struct UiSessionFile {
     windows_renderer: Option<String>,
     #[serde(default, deserialize_with = "lenient")]
     browser_open_target: Option<String>,
+    #[serde(default, deserialize_with = "lenient")]
+    ui_language: Option<String>,
+    #[serde(default, deserialize_with = "lenient")]
+    ui_keymap: Option<String>,
     #[serde(default, deserialize_with = "lenient")]
     ui_density: Option<String>,
     #[serde(default, deserialize_with = "lenient")]
@@ -443,16 +455,28 @@ fn load_from_path_if_changed(
     Some(load_from_path(path))
 }
 
+fn recent_document_paths(paths: Option<Vec<String>>) -> Vec<PathBuf> {
+    parse_path_list(paths.unwrap_or_default())
+        .into_iter()
+        .filter(|path| path.is_absolute())
+        .take(50)
+        .collect()
+}
+
+fn load_workspace_catalog(file: &mut UiSessionFile) -> Vec<Workspace> {
+    let stored = file
+        .workspaces
+        .take()
+        .or_else(|| legacy_workspace_from_projection(file).map(|workspace| vec![workspace]));
+    parse_workspaces(stored.unwrap_or_default())
+}
+
 pub fn load_from_path(path: &Path) -> UiSession {
     let Some(mut file) = load_file(path) else {
         return UiSession::default();
     };
 
-    let stored_workspaces = file
-        .workspaces
-        .take()
-        .or_else(|| legacy_workspace_from_projection(&file).map(|workspace| vec![workspace]));
-    let workspaces = parse_workspaces(stored_workspaces.unwrap_or_default());
+    let workspaces = load_workspace_catalog(&mut file);
     let (legacy_open_repos, legacy_active_repo) = parse_repos(file.open_repos, file.active_repo);
     let restored_workspace = latest_restorable_workspace_preferring_repositories(&workspaces);
     let (open_repos, active_repo) = restored_workspace.map_or_else(
@@ -488,11 +512,7 @@ pub fn load_from_path(path: &Path) -> UiSession {
         open_repos,
         active_repo,
         recent_repos,
-        recent_documents: parse_path_list(file.recent_documents.unwrap_or_default())
-            .into_iter()
-            .filter(|p| p.is_absolute())
-            .take(50)
-            .collect(),
+        recent_documents: recent_document_paths(file.recent_documents),
         pinned_repos,
         repo_picker_sort: file.repo_picker_sort,
         repo_picker_collapsed_sections: file.repo_picker_collapsed_sections.unwrap_or_default(),
@@ -525,6 +545,8 @@ pub fn load_from_path(path: &Path) -> UiSession {
         window_controls_mode: file.window_controls_mode,
         windows_renderer: file.windows_renderer,
         browser_open_target: file.browser_open_target,
+        ui_language: file.ui_language,
+        ui_keymap: file.ui_keymap,
         ui_density: file.ui_density,
         ui_font_size_px: file.ui_font_size_px,
         editor_font_size_px: file.editor_font_size_px,
@@ -819,6 +841,8 @@ use workspaces::*;
 mod documents;
 mod extensions;
 mod history_mode;
+mod workspace_history;
+pub use workspace_history::WorkspaceHistoryView;
 mod locations;
 mod maintenance;
 mod parse;
@@ -828,6 +852,18 @@ mod settings;
 mod survey;
 #[cfg(test)]
 mod test_support;
+pub mod workspace_ai_context;
+mod workspace_changes;
+pub mod workspace_codex_skill;
+mod workspace_context_text;
+pub use workspace_context_text::WorkspaceContextText;
+pub(crate) mod workspace_copy_location;
+pub use workspace_copy_location::{
+    WorkspaceCopyLayout, WorkspaceCopyLocation, common_source_directory, workspace_copy_destination,
+};
+pub mod workspace_manifest;
+mod workspace_projects;
+pub mod workspace_recovery;
 mod workspaces;
 
 pub use documents::*;
@@ -845,6 +881,8 @@ pub use settings::*;
 pub use survey::*;
 #[cfg(test)]
 pub(crate) use test_support::{TestSessionFilePathGuard, push_test_session_file_path_override};
+pub use workspace_changes::WorkspaceChangesUiState;
+pub use workspace_projects::{WorkspaceProject, WorkspaceProjectUsage, managed_workspaces_root};
 pub use workspaces::*;
 
 pub(crate) use history_mode::persist_repo_history_modes_batch_to_path;

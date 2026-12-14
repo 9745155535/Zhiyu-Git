@@ -1,11 +1,35 @@
 use super::*;
 
+#[derive(Default)]
+struct GeneralPreferenceWriter(PreferenceWriter);
+impl gpui::Global for GeneralPreferenceWriter {}
+
 impl SettingsWindowView {
     pub(super) fn persist_preferences(&self, cx: &mut gpui::Context<Self>) {
         let settings = self.preference_settings();
-
-        cx.background_spawn(async move {
-            let _ = session::persist_ui_settings(settings);
+        if cx.try_global::<GeneralPreferenceWriter>().is_none() {
+            cx.set_global(GeneralPreferenceWriter::default());
+        }
+        let writer = cx.global::<GeneralPreferenceWriter>().0.clone();
+        let sequence = writer.next();
+        let observer = writer.clone();
+        cx.spawn(async move |view, cx| {
+            let result = cx
+                .background_spawn(async move {
+                    writer.persist(sequence, || session::persist_ui_settings(settings))
+                })
+                .await;
+            if let Err(error) = result
+                && observer.is_current(sequence)
+            {
+                let _ = view.update(cx, |view, cx| {
+                    view.push_main_window_toast(
+                        components::ToastKind::Error,
+                        format!("{}: {error}", tr("Could not save preferences")),
+                        cx,
+                    )
+                });
+            }
         })
         .detach();
     }
@@ -29,6 +53,8 @@ impl SettingsWindowView {
             // Renderer changes are persisted separately; ordinary preferences must not overwrite a fallback.
             windows_renderer: None,
             browser_open_target: Some(self.browser_open_target.key().to_string()),
+            ui_language: Some(self.ui_language.clone()),
+            ui_keymap: Some(self.ui_keymap.key().to_owned()),
             ui_density: Some(self.appearance_metrics.density.key().to_string()),
             ui_font_size_px: Some(self.appearance_metrics.ui_font_size_px),
             editor_font_size_px: Some(self.appearance_metrics.editor_font_size_px),
@@ -141,7 +167,7 @@ impl SettingsWindowView {
     ) {
         self.terminal_status = Some(TerminalSettingsStatus {
             is_error,
-            text: text.into(),
+            text: crate::i18n::shared(text.into()),
         });
         cx.notify();
     }
@@ -225,7 +251,7 @@ impl SettingsWindowView {
             files: true,
             directories: allow_directories,
             multiple: false,
-            prompt: Some(prompt.into()),
+            prompt: Some(crate::i18n::tr(prompt).into()),
             directory,
         });
         let view = cx.weak_entity();
@@ -284,7 +310,11 @@ impl SettingsWindowView {
         let spec = match resolve_external_terminal_launch_spec(&preferences, &context) {
             Ok(spec) => spec,
             Err(err) => {
-                self.set_terminal_status(true, format!("Test launch failed: {err}"), cx);
+                self.set_terminal_status(
+                    true,
+                    crate::i18n::format!("Test launch failed: {err}", "测试启动失败：{err}"),
+                    cx,
+                );
                 return;
             }
         };
@@ -294,9 +324,11 @@ impl SettingsWindowView {
             move || spec.launch().map_err(|err| err.to_string()),
             |this, result, cx| match result {
                 Ok(()) => this.set_terminal_status(false, "Launch request sent.", cx),
-                Err(err) => {
-                    this.set_terminal_status(true, format!("Test launch failed: {err}"), cx)
-                }
+                Err(err) => this.set_terminal_status(
+                    true,
+                    crate::i18n::format!("Test launch failed: {err}", "测试启动失败：{err}"),
+                    cx,
+                ),
             },
         );
     }
@@ -339,7 +371,7 @@ impl SettingsWindowView {
         let Some(path) = crate::theme::ensure_user_themes_dir_exists() else {
             self.push_main_window_toast(
                 components::ToastKind::Error,
-                "Custom theme folder is unavailable.".to_string(),
+                crate::i18n::tr("Custom theme folder is unavailable.").to_string(),
                 cx,
             );
             return;
@@ -352,7 +384,10 @@ impl SettingsWindowView {
                 if let Err(err) = result {
                     this.push_main_window_toast(
                         components::ToastKind::Error,
-                        format!("Failed to open custom theme folder: {err}"),
+                        crate::i18n::format!(
+                            "Failed to open custom theme folder: {err}",
+                            "无法打开自定义主题目录：{err}"
+                        ),
                         cx,
                     );
                 }
@@ -506,8 +541,9 @@ impl SettingsWindowView {
     pub(super) fn font_option_detail(&self, family: &str) -> Option<SharedString> {
         match family {
             crate::font_preferences::UI_SYSTEM_FONT_FAMILY => Some(
-                format!(
+                crate::i18n::format!(
                     "Use {}'s best match for the operating system UI font stack",
+                    "使用 {} 为系统界面字体选择的最佳匹配",
                     crate::view::product_name()
                 )
                 .into(),
@@ -518,7 +554,7 @@ impl SettingsWindowView {
 
     pub(super) fn font_options_hint(&self, family: &str) -> SharedString {
         self.font_option_detail(family)
-            .unwrap_or_else(|| "Choose from installed system fonts".into())
+            .unwrap_or_else(|| crate::i18n::tr("Choose from installed system fonts").into())
     }
 
     pub(super) fn font_option_row_for_family(
@@ -529,9 +565,9 @@ impl SettingsWindowView {
         selected: bool,
         theme: AppTheme,
     ) -> Stateful<gpui::Div> {
-        self.option_row(
+        self.raw_option_row(
             format!("{id_prefix}_{ix}"),
-            crate::font_preferences::display_label(family),
+            super::localization::font_label(family),
             None,
             selected,
             theme,

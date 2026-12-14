@@ -15,6 +15,8 @@ use std::path::{Component, Path, PathBuf};
 use std::sync::Arc;
 use std::sync::RwLock;
 
+mod checked_network;
+
 use super::super::{RepoId, executor::TaskExecutor, worker_channel::StoreWorkerSender};
 use super::util::{
     GitOperationTask, SKIPPING_HOOKS_CONTEXT, message_subject, missing_repo_error,
@@ -114,7 +116,7 @@ fn repo_command_context(command: &RepoCommandKind) -> Option<String> {
         RepoCommandKind::PruneMergedBranches => "Merged local branches".to_string(),
         RepoCommandKind::PruneLocalTags => "Local tags missing on remotes".to_string(),
         RepoCommandKind::RunMaintenance => "Repacking objects".to_string(),
-        RepoCommandKind::Pull { mode } => pull_mode_suffix(*mode).map_or_else(
+        RepoCommandKind::Pull { checked: _, mode } => pull_mode_suffix(*mode).map_or_else(
             || "Configured upstream → current branch".to_string(),
             |mode| format!("Configured upstream → current branch · {mode}"),
         ),
@@ -136,7 +138,7 @@ fn repo_command_context(command: &RepoCommandKind) -> Option<String> {
             request.branch,
             request.mode.flag()
         ),
-        RepoCommandKind::Push | RepoCommandKind::ForcePush => {
+        RepoCommandKind::Push { .. } | RepoCommandKind::ForcePush => {
             "Current branch → configured upstream".to_string()
         }
         RepoCommandKind::PushAfterCommit { target, hooks, .. } => {
@@ -1308,7 +1310,10 @@ fn schedule_pull(
     context: Option<String>,
     auth: Option<StagedGitAuth>,
 ) {
-    let command = RepoCommandKind::Pull { mode };
+    let command = RepoCommandKind::Pull {
+        checked: None,
+        mode,
+    };
     let context = context.map(|context| match pull_mode_suffix(mode) {
         Some(mode) => format!("{context} · {mode}"),
         None => context,
@@ -1434,7 +1439,7 @@ fn schedule_push(
         repos,
         msg_tx,
         repo_id,
-        RepoCommandKind::Push,
+        RepoCommandKind::Push { checked: None },
         context,
         move |repo| run_with_git_auth(auth, || repo.push_with_output()),
     );
@@ -2726,23 +2731,16 @@ pub(super) fn schedule(
         RepoCommandEffect::RunMaintenance { repo_id } => {
             schedule_run_maintenance(repos, Arc::clone(backend), msg_tx, repo_id)
         }
-        RepoCommandEffect::Pull {
-            repo_id,
-            mode,
-            scope,
-            auth,
-        } => schedule_pull(
-            executor,
-            repos,
-            msg_tx,
-            repo_id,
-            mode,
-            scope,
-            tracking_branch_context(thread_state, repo_id)
-                .map(|(local, upstream)| format!("{upstream} → {local}"))
-                .or_else(|| current_branch_context(thread_state, repo_id)),
-            auth,
-        ),
+        network @ (RepoCommandEffect::Pull { .. } | RepoCommandEffect::Push { .. }) => {
+            checked_network::dispatch_effect(
+                executor,
+                repos,
+                thread_state,
+                backend,
+                msg_tx,
+                network,
+            )
+        }
         RepoCommandEffect::PullBranch {
             repo_id,
             remote,
@@ -2773,14 +2771,6 @@ pub(super) fn schedule(
             request,
             auth,
         } => schedule_push_with_tags(executor, repos, msg_tx, repo_id, request, auth),
-        RepoCommandEffect::Push { repo_id, auth } => schedule_push(
-            executor,
-            repos,
-            msg_tx,
-            repo_id,
-            tracking_branch_context(thread_state, repo_id),
-            auth,
-        ),
         RepoCommandEffect::PushAfterCommit {
             repo_id,
             target,

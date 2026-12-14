@@ -140,6 +140,29 @@ pub(super) struct Poller {
 }
 
 impl Poller {
+    /// Test schedulers cannot accept a cross-thread foreground wake. Drain the
+    /// real event receiver on the test thread and use the production publisher.
+    #[cfg(test)]
+    pub(super) fn drive_events_for_test(
+        &self,
+        store: &AppStore,
+        model: &Entity<AppUiModel>,
+        window: &mut Window,
+        cx: &mut impl gpui::AppContext,
+    ) {
+        let Some(events) = &self._held_events else {
+            return;
+        };
+        if events.try_recv().is_err() {
+            return;
+        }
+        while events.try_recv().is_ok() {}
+        let publication = store.snapshot_with_publication();
+        model.update(cx, |model, cx| {
+            model.queue_publication(publication, window, cx)
+        });
+    }
+
     pub(super) fn start(
         store: Arc<AppStore>,
         events: smol::channel::Receiver<StoreEvent>,

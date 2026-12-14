@@ -62,7 +62,7 @@ fn reopened_file_search_does_not_consume_old_escape(cx: &mut gpui::TestAppContex
         cx.add_window_view(|window, cx| GitCometView::new(store, events, None, window, cx));
     prepare(cx, &view);
     cx.simulate_keystrokes("enter");
-    wait_until_store_diff_target_path(cx, &view, std::path::Path::new("a.rs"));
+    wait_until_review_target_path(cx, &view, std::path::Path::new("a.rs"));
     sync_store_snapshot(cx, &view);
     cx.simulate_keystrokes("secondary-f escape secondary-f");
     draw_and_drain_test_window(cx);
@@ -70,7 +70,7 @@ fn reopened_file_search_does_not_consume_old_escape(cx: &mut gpui::TestAppContex
     draw_and_drain_test_window(cx);
     assert!(cx.debug_bounds("review_file_search").is_some());
     cx.simulate_keystrokes("enter");
-    wait_until_store_diff_target_path(cx, &view, std::path::Path::new("b.rs"));
+    wait_until_review_target_path(cx, &view, std::path::Path::new("b.rs"));
 }
 
 #[gpui::test]
@@ -196,7 +196,7 @@ fn alt_arrows_navigate_from_whole_file_preview(cx: &mut gpui::TestAppContext) {
         cx.add_window_view(|window, cx| GitCometView::new(store, events, None, window, cx));
     let _dir = preview_fixture(cx, &view, false);
     cx.simulate_keystrokes("alt-down");
-    wait_until_store_diff_target_path(cx, &view, std::path::Path::new("b.rs"));
+    wait_until_review_target_path(cx, &view, std::path::Path::new("b.rs"));
 }
 
 fn page_preview(cx: &mut gpui::TestAppContext, markdown: bool) {

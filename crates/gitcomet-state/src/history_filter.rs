@@ -7,6 +7,19 @@ use gitcomet_core::domain::{HistoryFocus, HistoryFocusSet, LogScope};
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum HistoryFilterMsg {
+    /// Applies mode and branch range together; never performs a checkout.
+    SetView {
+        repo_id: RepoId,
+        lifetime: u64,
+        owner: Option<(u128, u128)>,
+        view: crate::session::WorkspaceHistoryView,
+    },
+    RestoreWorkspaceView {
+        repo_id: RepoId,
+        lifetime: u64,
+        owner: (u128, u128),
+        view: crate::session::WorkspaceHistoryView,
+    },
     SetScope {
         repo_id: RepoId,
         scope: LogScope,
@@ -42,6 +55,7 @@ pub enum HistoryFilterMsg {
 impl HistoryFilterMsg {
     pub fn repo_id(&self) -> RepoId {
         match self {
+            Self::SetView { repo_id, .. } | Self::RestoreWorkspaceView { repo_id, .. } => *repo_id,
             Self::SetScope { repo_id, .. }
             | Self::SetAuthorFilter { repo_id, .. }
             | Self::SetFocus { repo_id, .. }

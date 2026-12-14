@@ -2,6 +2,12 @@
 use super::*;
 use gitcomet_core::process::{GitExecutableAvailability, GitRuntimeState};
 use std::sync::{Mutex, Weak};
+mod workspace_sources;
+
+fn retained_workspace(cx: &mut App, fallback: session::Workspace) -> session::Workspace {
+    crate::workspaces::enable_workspace_catalog(cx, fallback.id);
+    crate::workspaces::workspace(cx, fallback.id).unwrap_or(fallback)
+}
 
 enum GitBootstrapState {
     Waiting(Option<DeferredRepoBootstrap>),
@@ -60,6 +66,60 @@ impl GitBootstrapHandoff {
     }
 }
 
+fn filter_initial_entries(
+    cx: &App,
+    workspace_id: Option<session::WorkspaceId>,
+    ui_session: &mut session::UiSession,
+    initial_path: &mut Option<std::path::PathBuf>,
+) -> Vec<SharedString> {
+    let mut entry_denials = Vec::new();
+    let saved_count = ui_session.open_repos.len();
+    ui_session.open_repos = crate::workspaces::workspace_restore_paths(
+        cx,
+        workspace_id,
+        std::mem::take(&mut ui_session.open_repos),
+    );
+    if ui_session.open_repos.len() != saved_count {
+        entry_denials.push(crate::i18n::tr("Some project directories could not be opened. Review their usage mode in workspace management.").into());
+    }
+    if let Some(path) = initial_path.as_ref()
+        && let gitcomet_extension_api::GateDecision::Deny { reason } =
+            super::extension_host::entry_decision(
+                path,
+                gitcomet_extension_api::EntryOrigin::CommandLine,
+                cx,
+            )
+    {
+        entry_denials.push(reason);
+        *initial_path = None;
+    }
+    let (allowed, denied) = super::extension_host::filter_entries(
+        std::mem::take(&mut ui_session.open_repos),
+        gitcomet_extension_api::EntryOrigin::WorkspaceRestore,
+        cx,
+    );
+    ui_session.open_repos = allowed;
+    entry_denials.extend(denied);
+    if ui_session
+        .active_repo
+        .as_ref()
+        .is_some_and(|active| !ui_session.open_repos.contains(active))
+    {
+        ui_session.active_repo = None;
+    }
+    entry_denials
+}
+
+fn trace_bootstrap(pending: bool, deferred: bool) {
+    gitcomet_core::startup_trace::mark(if deferred {
+        "repository_bootstrap_deferred_for_git"
+    } else if pending {
+        "repository_bootstrap_dispatched"
+    } else {
+        "repository_bootstrap_not_needed"
+    });
+}
+
 /// Owns the bootstrap decision until the view attaches. An empty store snapshot
 /// does not mean a second restore is needed: the first may still be queued.
 pub(crate) struct PreparedWindowBootstrap {
@@ -72,6 +132,7 @@ pub(crate) struct PreparedWindowBootstrap {
     pub(super) initial_window_placement: Option<session::PortableWindowPlacement>,
     pub(super) workspace_theme_key: Option<String>,
     pub(super) entry_denials: Vec<SharedString>,
+    pub(super) workspace_sources: Vec<std::path::PathBuf>,
     pub(super) startup_repo_bootstrap_pending: bool,
     pub(super) startup_repo_open_failure_revision: u64,
     pub(super) deferred_repo_bootstrap: Option<DeferredRepoBootstrap>,
@@ -179,7 +240,7 @@ impl PreparedWindowBootstrap {
                 (None, Vec::new(), None, None, None)
             }
             WorkspaceBootstrap::Saved(workspace) => {
-                let workspace = *workspace;
+                let workspace = retained_workspace(cx, *workspace);
                 ui_session.open_repos.clone_from(&workspace.repositories);
                 ui_session
                     .active_repo
@@ -200,34 +261,13 @@ impl PreparedWindowBootstrap {
         };
         // Every repository this window would open passes the entry gates
         // here, before any bootstrap is dispatched or deferred.
-        let mut entry_denials = Vec::new();
-        if view_mode == GitCometViewMode::Normal {
-            if let Some(path) = initial_path.as_ref()
-                && let gitcomet_extension_api::GateDecision::Deny { reason } =
-                    super::extension_host::entry_decision(
-                        path,
-                        gitcomet_extension_api::EntryOrigin::CommandLine,
-                        cx,
-                    )
-            {
-                entry_denials.push(reason);
-                initial_path = None;
-            }
-            let (allowed, denied) = super::extension_host::filter_entries(
-                std::mem::take(&mut ui_session.open_repos),
-                gitcomet_extension_api::EntryOrigin::WorkspaceRestore,
-                cx,
-            );
-            ui_session.open_repos = allowed;
-            entry_denials.extend(denied);
-            if ui_session
-                .active_repo
-                .as_ref()
-                .is_some_and(|active| !ui_session.open_repos.contains(active))
-            {
-                ui_session.active_repo = None;
-            }
-        }
+        let (entry_denials, workspace_sources) = workspace_sources::prepare(
+            cx,
+            view_mode,
+            workspace_id,
+            &mut ui_session,
+            &mut initial_path,
+        );
         if should_seed_initial_repository_from_session(
             view_mode,
             initial_path.as_deref(),
@@ -339,13 +379,10 @@ impl PreparedWindowBootstrap {
             startup_repo_bootstrap_pending = true;
         }
 
-        gitcomet_core::startup_trace::mark(if deferred_repo_bootstrap.is_some() {
-            "repository_bootstrap_deferred_for_git"
-        } else if startup_repo_bootstrap_pending {
-            "repository_bootstrap_dispatched"
-        } else {
-            "repository_bootstrap_not_needed"
-        });
+        trace_bootstrap(
+            startup_repo_bootstrap_pending,
+            deferred_repo_bootstrap.is_some(),
+        );
         config.initial_path = initial_path;
         Self {
             config,
@@ -357,6 +394,7 @@ impl PreparedWindowBootstrap {
             initial_window_placement,
             workspace_theme_key,
             entry_denials,
+            workspace_sources,
             startup_repo_bootstrap_pending,
             startup_repo_open_failure_revision: initial_store_state.repo_open_failure_revision,
             deferred_repo_bootstrap,

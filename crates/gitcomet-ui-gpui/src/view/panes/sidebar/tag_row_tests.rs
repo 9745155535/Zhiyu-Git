@@ -66,6 +66,13 @@ fn render_tag_row(
                 .expect("a tag row")
         })
     });
+    // Empty-section cards and spacers also consume row slots. Navigate using
+    // the actual variable-height/sticky layout before targeting a leaf below it.
+    cx.update(|_, app| {
+        test_support::dismiss_error_toasts(&view, app);
+        pane.update(app, |pane, cx| pane.navigate_sidebar_row(ix, cx));
+    });
+    test_support::redraw(cx);
     let bounds = cx
         .debug_bounds(format!("tag_sidebar_row_{ix}").leak())
         .expect("the tag row is painted");
@@ -135,10 +142,6 @@ fn sidebar_tag_row_eye_lines_up_with_the_branch_eyes(cx: &mut gpui::TestAppConte
 fn sidebar_tag_eye_focuses_the_tag(cx: &mut gpui::TestAppContext) {
     let focus = HistoryFocusSet::from_iter([HistoryFocus::local_branch("main")]);
     let (_view, store, cx, ix, _) = render_tag_row(cx, tag_fixture_with_focus(focus));
-    // The startup toast covers the bottom-left, where the tag row lands at the
-    // default size; a taller window keeps the eye clear of it.
-    cx.simulate_resize(gpui::size(px(1100.0), px(1800.0)));
-    test_support::redraw(cx);
     let eye = cx
         .debug_bounds(format!("sidebar_focus_eye_{ix}").leak())
         .expect("the tag row carries an eye while focused");

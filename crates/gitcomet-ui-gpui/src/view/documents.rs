@@ -9,7 +9,9 @@ use super::panes::diff::helpers::state::FileImagePreviewAnimationSide;
 use super::panes::diff::preflight_worktree_file_for_editing;
 use super::panes::diff::read_worktree_file_version_for_editing;
 use super::*;
+use crate::i18n::tr;
 use crate::kit::{TextInput, TextInputOptions, TextInputTab};
+use crate::view::components::{app_empty_state, edit_label};
 use buffers::{BufferId, BufferSave, DocumentBuffer, DocumentOwner, SaveOrigin};
 use gitcomet_core::filesystem::{DiskVersion, DocumentIdentity, Operation, OperationId, Request};
 use gitcomet_core::text_format::{SideKind, SideTextFormat};
@@ -320,19 +322,22 @@ impl Render for DocumentsView {
             .map(|d| match content {
                 Some(buffer) => d.child(buffer),
                 None => d.items_center().justify_center().child(
-                    components::empty_state(
+                    app_empty_state(
                         theme,
                         "No document open",
                         "Open any file to view or edit it here.",
                     )
                     .child(
-                        components::Button::new("documents_empty_open_file", "Open File…")
-                            .style(components::ButtonStyle::Outlined)
-                            .on_click(theme, cx, |this, _, _, cx| {
-                                let _ = this
-                                    .root
-                                    .update(cx, |root, cx| root.prompt_open_document(cx));
-                            }),
+                        components::Button::new(
+                            "documents_empty_open_file",
+                            crate::i18n::tr("Open File…"),
+                        )
+                        .style(components::ButtonStyle::Outlined)
+                        .on_click(theme, cx, |this, _, _, cx| {
+                            let _ = this
+                                .root
+                                .update(cx, |root, cx| root.prompt_open_document(cx));
+                        }),
                     ),
                 ),
             })
@@ -933,6 +938,34 @@ impl StandaloneBuffer {
 mod tests;
 
 impl StandaloneBuffer {
+    fn edit_toggle_tooltip(
+        &self,
+        edit_locked: bool,
+        can_edit: bool,
+        save_shortcut: &str,
+    ) -> SharedString {
+        if edit_locked {
+            crate::i18n::format!(
+                "Save ({save_shortcut}) or discard the changes to stop editing",
+                "先保存（{save_shortcut}）或放弃更改，再停止编辑"
+            )
+            .into()
+        } else if self.editing {
+            tr("Stop editing").into()
+        } else if !can_edit {
+            if self
+                .text_format()
+                .is_some_and(|format| !format.is_writable())
+            {
+                tr("This file's encoding cannot be written back; it opens read-only").into()
+            } else {
+                tr("This file cannot be edited").into()
+            }
+        } else {
+            tr("Edit this file").into()
+        }
+    }
+
     /// Path, state and the buffer's actions, laid out like the diff panel's
     /// file header so the two canvases read as one family.
     fn render_header(&self, ui_scale_percent: u32, cx: &mut gpui::Context<Self>) -> gpui::Div {
@@ -995,22 +1028,7 @@ impl StandaloneBuffer {
 
         let can_edit = self.can_edit();
         let edit_locked = self.editing && unsaved;
-        let edit_tooltip: SharedString = if edit_locked {
-            format!("Save ({save_shortcut}) or discard the changes to stop editing").into()
-        } else if self.editing {
-            "Stop editing".into()
-        } else if !can_edit {
-            if self
-                .text_format()
-                .is_some_and(|format| !format.is_writable())
-            {
-                "This file's encoding cannot be written back; it opens read-only".into()
-            } else {
-                "This file cannot be edited".into()
-            }
-        } else {
-            "Edit this file".into()
-        };
+        let edit_tooltip = self.edit_toggle_tooltip(edit_locked, can_edit, &save_shortcut);
         let mut controls = div()
             .flex_none()
             .flex()
@@ -1018,7 +1036,7 @@ impl StandaloneBuffer {
             .gap_1()
             .when(!self.image && !self.loading(), |controls| {
                 controls.child(
-                    components::Button::new("document_wrap", "Wrap")
+                    components::Button::new("document_wrap", crate::i18n::tr("Wrap"))
                         .style(components::ButtonStyle::Subtle)
                         .borderless()
                         .selected(self.wrap)
@@ -1037,7 +1055,7 @@ impl StandaloneBuffer {
                 )
             })
             .child(
-                components::Button::new("document_edit", if unsaved { "Edit •" } else { "Edit" })
+                components::Button::new("document_edit", edit_label(unsaved))
                     .style(components::ButtonStyle::Subtle)
                     .borderless()
                     .selected(self.editing)
@@ -1070,7 +1088,7 @@ impl StandaloneBuffer {
         if self.editing {
             controls = controls
                 .child(
-                    components::Button::new("document_discard", "Discard")
+                    components::Button::new("document_discard", crate::i18n::tr("Discard"))
                         .style(components::ButtonStyle::Subtle)
                         .borderless()
                         .disabled(!self.dirty() || self.saving().is_some())
@@ -1078,7 +1096,7 @@ impl StandaloneBuffer {
                         .gitcomet_tooltip(theme, "Throw away the unsaved changes".into()),
                 )
                 .child(
-                    components::Button::new("document_save", "Save")
+                    components::Button::new("document_save", crate::i18n::tr("Save"))
                         .style(components::ButtonStyle::Outlined)
                         .disabled(!self.dirty() || self.saving().is_some())
                         .on_click(theme, cx, |this, _, _, cx| this.save(None, false, cx))
@@ -1087,7 +1105,7 @@ impl StandaloneBuffer {
         }
         controls = controls
             .child(
-                components::Button::new("document_save_as", "Save As…")
+                components::Button::new("document_save_as", crate::i18n::tr("Save As…"))
                     .style(components::ButtonStyle::Subtle)
                     .borderless()
                     .disabled(
@@ -1171,28 +1189,31 @@ impl StandaloneBuffer {
             )
             .when(self.dirty() || self.failed_destination().is_some(), |d| {
                 d.child(
-                    components::Button::new("document_replace_disk", "Replace disk contents…")
-                        .style(components::ButtonStyle::Outlined)
-                        .on_click(theme, cx, |_this, _, window, cx| {
-                            let answer = window.prompt(
-                                gpui::PromptLevel::Warning,
-                                "Replace the current file on disk?",
-                                Some("Another application may have saved a newer version."),
-                                &[
-                                    gpui::PromptButton::cancel("Cancel"),
-                                    gpui::PromptButton::new("Replace"),
-                                ],
-                                cx,
-                            );
-                            cx.spawn_in(window, async move |view, cx| {
-                                if answer.await.ok() == Some(1) {
-                                    let _ = view.update_in(cx, |this, _, cx| {
-                                        this.save(this.failed_destination().clone(), true, cx)
-                                    });
-                                }
-                            })
-                            .detach();
-                        }),
+                    components::Button::new(
+                        "document_replace_disk",
+                        crate::i18n::tr("Replace disk contents…"),
+                    )
+                    .style(components::ButtonStyle::Outlined)
+                    .on_click(theme, cx, |_this, _, window, cx| {
+                        let answer = window.prompt(
+                            gpui::PromptLevel::Warning,
+                            "Replace the current file on disk?",
+                            Some("Another application may have saved a newer version."),
+                            &[
+                                gpui::PromptButton::cancel("Cancel"),
+                                gpui::PromptButton::new("Replace"),
+                            ],
+                            cx,
+                        );
+                        cx.spawn_in(window, async move |view, cx| {
+                            if answer.await.ok() == Some(1) {
+                                let _ = view.update_in(cx, |this, _, cx| {
+                                    this.save(this.failed_destination().clone(), true, cx)
+                                });
+                            }
+                        })
+                        .detach();
+                    }),
                 )
             })
     }
@@ -1485,7 +1506,7 @@ impl Render for StandaloneBuffer {
         } else {
             components::empty_state(
                 theme,
-                "Cannot open this file",
+                tr("Cannot open this file"),
                 self.error().clone().unwrap_or_default(),
             )
             .size_full()

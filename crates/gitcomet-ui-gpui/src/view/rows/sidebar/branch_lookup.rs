@@ -117,26 +117,6 @@ pub(in crate::view) fn active_worktree_paths_by_branch(
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
-pub(super) enum LocalBranchDoubleClickAction {
-    CheckoutBranch { name: String },
-    OpenWorktree { path: std::path::PathBuf },
-}
-
-pub(super) fn local_branch_double_click_action(
-    branch: &str,
-    badge_worktree_path: Option<&std::path::Path>,
-) -> LocalBranchDoubleClickAction {
-    match badge_worktree_path {
-        Some(path) => LocalBranchDoubleClickAction::OpenWorktree {
-            path: path.to_path_buf(),
-        },
-        None => LocalBranchDoubleClickAction::CheckoutBranch {
-            name: branch.to_string(),
-        },
-    }
-}
-
-#[derive(Clone, Debug, Eq, PartialEq)]
 pub(in crate::view) struct BranchHistoryRevealTarget {
     pub(in crate::view) commit_id: CommitId,
     pub(in crate::view) fallback_scope: Option<LogScope>,
@@ -167,18 +147,15 @@ pub(in crate::view) fn branch_commit_id(
 pub(in crate::view) fn branch_click_history_reveal_target(
     repo: &RepoState,
     target: &BranchMenuTarget,
-    is_head: bool,
+    _is_head: bool,
 ) -> Option<BranchHistoryRevealTarget> {
     let commit_id = branch_commit_id(repo, target)?;
 
-    let fallback_scope = match target.section() {
-        BranchSection::Local if is_head => Some(LogScope::FullReachable),
-        BranchSection::Local | BranchSection::Remote => Some(LogScope::AllBranches),
-    };
-
     Some(BranchHistoryRevealTarget {
         commit_id,
-        fallback_scope,
+        // Selecting a branch for navigation does not authorize changing the
+        // user's ref, traversal, author or search filters.
+        fallback_scope: None,
     })
 }
 

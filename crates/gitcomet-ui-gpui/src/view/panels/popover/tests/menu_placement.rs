@@ -460,7 +460,8 @@ fn scroll_arrows_mark_only_the_edges_with_hidden_rows(cx: &mut gpui::TestAppCont
     close_menu(&view, cx);
 
     // A short menu, in a window that holds it.
-    resize(cx, px(1400.0));
+    let natural = natural_menu_height(&view, cx);
+    resize(cx, natural + px(2.0 * MARGIN));
     open_commit_menu_at(&view, cx, point(px(100.0), px(100.0)));
     assert_eq!(arrows(cx), (None, None), "a menu that fits has no arrows");
 }

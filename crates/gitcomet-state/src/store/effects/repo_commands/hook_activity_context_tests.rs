@@ -5,6 +5,7 @@ use gitcomet_core::domain::CommitId;
 fn network_and_history_commands_have_specific_context() {
     assert_eq!(
         repo_command_context(&RepoCommandKind::Pull {
+            checked: None,
             mode: PullMode::Rebase,
         })
         .as_deref(),

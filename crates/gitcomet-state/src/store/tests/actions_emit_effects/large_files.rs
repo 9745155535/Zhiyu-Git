@@ -393,6 +393,7 @@ fn pull_and_push_on_adjusted_branch_use_git_annex() {
         &id_alloc,
         &mut state,
         Msg::Pull {
+            checked: None,
             repo_id,
             mode: PullMode::Default,
         },
@@ -417,6 +418,7 @@ fn pull_and_push_on_adjusted_branch_use_git_annex() {
             &id_alloc,
             &mut state,
             Msg::Pull {
+                checked: None,
                 repo_id,
                 mode: PullMode::Default,
             }
@@ -426,7 +428,15 @@ fn pull_and_push_on_adjusted_branch_use_git_annex() {
     );
 
     state.large_file_settings.annex_sync_content = true;
-    let effects = reduce(&mut repos, &id_alloc, &mut state, Msg::Push { repo_id });
+    let effects = reduce(
+        &mut repos,
+        &id_alloc,
+        &mut state,
+        Msg::Push {
+            checked: None,
+            repo_id,
+        },
+    );
     assert!(
         matches!(
             effects.as_slice(),
@@ -441,7 +451,15 @@ fn pull_and_push_on_adjusted_branch_use_git_annex() {
     );
 
     state.large_file_settings.annex_pull_push = false;
-    let effects = reduce(&mut repos, &id_alloc, &mut state, Msg::Push { repo_id });
+    let effects = reduce(
+        &mut repos,
+        &id_alloc,
+        &mut state,
+        Msg::Push {
+            checked: None,
+            repo_id,
+        },
+    );
     assert!(
         !effects.iter().any(|e| matches!(
             e,
@@ -465,10 +483,14 @@ fn adjusted_branch_never_uses_plain_git_while_support_is_unknown() {
         let confirmed_inactive = matches!(state.repos[0].large_file_support, Loadable::Ready(_));
         for message in [
             Msg::Pull {
+                checked: None,
                 repo_id,
                 mode: PullMode::Default,
             },
-            Msg::Push { repo_id },
+            Msg::Push {
+                checked: None,
+                repo_id,
+            },
         ] {
             let effects = reduce(&mut repos, &id_alloc, &mut state, message);
             assert!(
@@ -538,7 +560,7 @@ fn command_log_only_links_reportable_operations() {
                     duration: std::time::Duration::from_millis(1),
                     message: Box::new(InternalMsg::RepoCommandFinished {
                         repo_id,
-                        command: RepoCommandKind::Push,
+                        command: RepoCommandKind::Push { checked: None },
                         result: if success {
                             Ok(gitcomet_core::services::CommandOutput {
                                 command: "git push".into(),
@@ -581,7 +603,15 @@ fn review_commit_and_amend_push_wait_for_running_push() {
     for amend in [false, true] {
         let (mut repos, id_alloc, mut state, repo_id) = large_file_fixture();
         annex_repo_on(&mut state, "adjusted/main(unlocked)");
-        reduce(&mut repos, &id_alloc, &mut state, Msg::Push { repo_id });
+        reduce(
+            &mut repos,
+            &id_alloc,
+            &mut state,
+            Msg::Push {
+                checked: None,
+                repo_id,
+            },
+        );
         state.repos[0].pending.commit_retry = Some(crate::model::CommitRequest {
             message: "ship".into(),
             amend,
@@ -725,7 +755,15 @@ fn queued_annex_push_runs_after_plain_push_success_failure_or_cancellation() {
         Some(ErrorKind::Backend("push failed".into())),
     ] {
         let (mut repos, id_alloc, mut state, repo_id) = large_file_fixture();
-        reduce(&mut repos, &id_alloc, &mut state, Msg::Push { repo_id });
+        reduce(
+            &mut repos,
+            &id_alloc,
+            &mut state,
+            Msg::Push {
+                checked: None,
+                repo_id,
+            },
+        );
         let effects = reduce(
             &mut repos,
             &id_alloc,
@@ -743,7 +781,7 @@ fn queued_annex_push_runs_after_plain_push_success_failure_or_cancellation() {
             &mut state,
             Msg::Internal(crate::msg::InternalMsg::RepoCommandFinished {
                 repo_id,
-                command: RepoCommandKind::Push,
+                command: RepoCommandKind::Push { checked: None },
                 result: match error {
                     Some(error) => Err(Error::new(error)),
                     None => Ok(CommandOutput::default()),
@@ -894,6 +932,7 @@ fn adjusted_branch_takeover_follows_head_not_the_support_snapshot() {
         "a HEAD change reloads the support summary: {effects:?}"
     );
     let pull = || Msg::Pull {
+        checked: None,
         repo_id,
         mode: PullMode::Default,
     };
@@ -1066,6 +1105,7 @@ fn every_pull_and_push_path_on_an_adjusted_branch_avoids_plain_git() {
         &id_alloc,
         &mut state,
         Msg::Pull {
+            checked: None,
             repo_id,
             mode: PullMode::Rebase,
         },
@@ -1094,10 +1134,14 @@ fn adjusted_branch_pull_without_git_annex_is_refused() {
         };
     for msg in [
         Msg::Pull {
+            checked: None,
             repo_id,
             mode: PullMode::Default,
         },
-        Msg::Push { repo_id },
+        Msg::Push {
+            checked: None,
+            repo_id,
+        },
     ] {
         let effects = reduce(&mut repos, &id_alloc, &mut state, msg);
         assert!(effects.is_empty(), "{effects:?}");
@@ -1139,7 +1183,7 @@ fn only_commands_that_can_change_support_reload_it() {
     for quiet in [
         RepoCommandKind::StageHunk,
         RepoCommandKind::UnstageHunk,
-        RepoCommandKind::Push,
+        RepoCommandKind::Push { checked: None },
         RepoCommandKind::CreateTag {
             name: "v1".into(),
             target: "HEAD".into(),
@@ -1183,6 +1227,7 @@ fn only_commands_that_can_change_support_reload_it() {
             command: LargeFileCommand::AnnexInit,
         },
         RepoCommandKind::Pull {
+            checked: None,
             mode: PullMode::Default,
         },
         RepoCommandKind::AddRemote {

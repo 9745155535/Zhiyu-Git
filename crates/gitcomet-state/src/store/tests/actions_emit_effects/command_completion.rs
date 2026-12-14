@@ -335,6 +335,7 @@ fn repo_operations_emit_effects() {
         &id_alloc,
         &mut state,
         Msg::Pull {
+            checked: None,
             repo_id: RepoId(1),
             mode: PullMode::Rebase,
         },
@@ -377,7 +378,10 @@ fn repo_operations_emit_effects() {
         &mut repos,
         &id_alloc,
         &mut state,
-        Msg::Push { repo_id: RepoId(1) },
+        Msg::Push {
+            checked: None,
+            repo_id: RepoId(1),
+        },
     );
     assert!(matches!(
         push.as_slice(),

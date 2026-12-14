@@ -103,17 +103,49 @@ fn outer_failure_after_hooks(operation: &GitHookOperation) -> bool {
             .any(|hook| hook.status == GitHookRunStatus::Failed)
 }
 
+fn pull_failure_needs_strategy_prompt(entry: &gitcomet_state::model::CommandLogEntry) -> bool {
+    if entry.ok
+        || entry.handled_by_prompt
+        || entry.reviewed_network
+        || entry.kind != gitcomet_state::model::CommandLogKind::Pull
+        || entry.failure_id == Some(gitcomet_core::error::GitFailureId::Timeout)
+    {
+        return false;
+    }
+    entry
+        .stderr
+        .contains("Need to specify how to reconcile divergent branches")
+        || entry
+            .stderr
+            .contains("divergent branches and need to specify how to reconcile them")
+        || entry.stderr.contains("Not possible to fast-forward")
+}
+
 impl GitCometView {
+    fn handle_git_runtime_change(&mut self, cx: &mut gpui::Context<Self>) {
+        self.resume_workspace_sources(cx);
+        self.maybe_warn_outdated_git(cx);
+    }
+
     pub(super) fn sync_workspace_and_registry(&mut self, cx: &mut gpui::Context<Self>) {
+        self.repositories
+            .discarded_repo_ids
+            .retain(|id| self.state.repos.iter().any(|repo| repo.id == *id));
+        let discarding = !self.repositories.discarded_repo_ids.is_empty();
+        self.reconcile_pending_project_opens(cx);
         let session_repos = session::snapshot_repos_from_state(self.state.as_ref());
         let session_repo_paths = session_repos
             .open_repos
             .iter()
             .map(|path| session::path_from_storage_key(path))
+            .filter(|path| self.validated_workspace_project_path(path, cx))
             .collect::<Vec<_>>();
-        let session_active_repository = session_repos
-            .active_repo_index
-            .and_then(|index| session_repo_paths.get(index).cloned());
+        let session_active_repository = self
+            .state
+            .active_repo
+            .and_then(|id| self.state.repos.iter().find(|repo| repo.id == id))
+            .map(|repo| repo.spec.workdir.clone())
+            .filter(|path| session_repo_paths.contains(path));
         let mut live_repo_paths: Vec<_> = self
             .state
             .repos
@@ -122,40 +154,11 @@ impl GitCometView {
             .collect();
         let mut live_paths: FxHashSet<_> = live_repo_paths.iter().copied().collect();
 
-        // Reservations read the latest store snapshot; the view can still be
-        // behind it when a failed open is retried.
-        self.pending_repo_open_reservations.retain(|path, pending| {
-            !live_paths.contains(path)
-                && self
-                    .state
-                    .repo_open_failures
-                    .get(path)
-                    .copied()
-                    .unwrap_or_default()
-                    <= pending.failure_revision
-        });
-        if !self.state.repo_open_failures.is_empty() {
-            self.store.dispatch(Msg::AcknowledgeRepoOpenFailures {
-                through_revision: self.state.repo_open_failure_revision,
-            });
-        }
-        if self
-            .pending_repo_open_active
-            .as_ref()
-            .is_some_and(|path| !self.pending_repo_open_reservations.contains_key(path))
-        {
-            self.pending_repo_open_active = self
-                .pending_repo_open_reservations
-                .iter()
-                .find(|(_, pending)| pending.persist_in_workspace)
-                .map(|(path, _)| path.clone());
-        }
-
         // Use the same filtered snapshot as session persistence so provisional
         // external drops never become durable workspace members. A restored
         // repository may still be loading (or temporarily unavailable), so
         // retain its saved membership until bootstrap resolves.
-        if !session_repo_paths.is_empty() || !self.startup_repo_bootstrap_pending {
+        if !discarding && (!session_repo_paths.is_empty() || !self.startup_repo_bootstrap_pending) {
             if session_repo_paths.is_empty() && !self.persisted_workspace_repo_paths.is_empty() {
                 // Entering Home: the store records these as recent in the
                 // background, so promote them here rather than race that write.
@@ -176,14 +179,9 @@ impl GitCometView {
             self.persisted_workspace_active_repository = session_active_repository;
         }
 
-        let mut workspace_repo_paths = self.persisted_workspace_repo_paths.clone();
+        let workspace_repo_paths = self.persisted_workspace_repo_paths.clone();
         if !self.pending_repo_open_reservations.is_empty() {
-            let workspace_paths: FxHashSet<_> =
-                self.persisted_workspace_repo_paths.iter().collect();
-            for (path, pending) in &self.pending_repo_open_reservations {
-                if pending.persist_in_workspace && !workspace_paths.contains(path) {
-                    workspace_repo_paths.push(path.clone());
-                }
+            for path in self.pending_repo_open_reservations.keys() {
                 if live_paths.insert(path) {
                     live_repo_paths.push(path);
                 }
@@ -200,8 +198,15 @@ impl GitCometView {
                 live_repo_paths.push(path);
             }
         }
-        let live_repo_paths: Vec<_> = live_repo_paths.into_iter().cloned().collect();
-        let workspace_id = if self.view_mode == GitCometViewMode::Normal {
+        let live_repo_paths =
+            self.project_registration_paths(live_repo_paths.into_iter().cloned().collect(), cx);
+        let workspace_id = if self.view_mode != GitCometViewMode::Normal {
+            None
+        } else if discarding {
+            // Replacing a project temporarily retires its old tab. That is not
+            // leaving the workspace, and must not reset its management view.
+            self.workspace_id
+        } else {
             crate::workspaces::sync_window(
                 cx,
                 self.window_handle.window_id(),
@@ -209,10 +214,10 @@ impl GitCometView {
                 workspace_repo_paths,
                 synchronized_active_repository,
             )
-        } else {
-            None
         };
         self.set_workspace_id(workspace_id, cx);
+        self.sync_workspace_project_catalog(workspace_id, cx);
+        self.sync_workspace_history(cx);
         // Live routing includes provisional tabs; durable membership above does not.
         if self.repositories.registered_workdirs.as_ref() != live_repo_paths.as_slice() {
             self.repositories.registered_workdirs = live_repo_paths.into();
@@ -225,7 +230,7 @@ impl GitCometView {
             self.documents.downgrade(),
             self.view_mode,
             self.workspace_id,
-            Arc::clone(&self.repositories.registered_workdirs),
+            self.window_repository_paths(),
         );
         self.sync_workspace_theme_override(cx);
         if let Some(placement) = self.window_placement.clone() {
@@ -237,6 +242,19 @@ impl GitCometView {
         }
 
         self.sync_native_window_title(cx);
+    }
+
+    fn window_repository_paths(&self) -> crate::app::WindowRepositoryPaths {
+        crate::app::WindowRepositoryPaths {
+            opened: Arc::clone(&self.repositories.registered_workdirs),
+            pending_checkouts: self
+                .pending_repo_open_reservations
+                .keys()
+                .cloned()
+                .collect::<Vec<_>>()
+                .into(),
+            pending_sources: self.workspace_source_requests(),
+        }
     }
 
     pub(super) fn sync_native_window_title(&mut self, cx: &mut gpui::Context<Self>) {
@@ -537,22 +555,9 @@ impl GitCometView {
 
             if self.pending_pull_reconcile_prompt.is_none()
                 && next.active_repo == Some(next_repo.id)
-                && new_command_entries.iter().any(|entry| {
-                    if entry.ok
-                        || entry.handled_by_prompt
-                        || entry.kind != gitcomet_state::model::CommandLogKind::Pull
-                        || entry.failure_id == Some(gitcomet_core::error::GitFailureId::Timeout)
-                    {
-                        return false;
-                    }
-
-                    let stderr: &str = &entry.stderr;
-                    stderr.contains("Need to specify how to reconcile divergent branches")
-                        || stderr.contains(
-                            "divergent branches and need to specify how to reconcile them",
-                        )
-                        || stderr.contains("Not possible to fast-forward")
-                })
+                && new_command_entries
+                    .iter()
+                    .any(pull_failure_needs_strategy_prompt)
             {
                 self.pending_pull_reconcile_prompt = Some(next_repo.id);
             }
@@ -565,6 +570,21 @@ impl GitCometView {
         }
     }
 
+    fn note_repo_activations(
+        &mut self,
+        previous: &FxHashMap<RepoId, &RepoState>,
+        next: &AppState,
+        open_ids: &FxHashSet<RepoId>,
+    ) {
+        note_opened_repos_for_activation(
+            previous,
+            next,
+            open_ids,
+            &mut self.last_repo_activation_dispatch_at,
+            Instant::now(),
+        );
+    }
+
     pub(super) fn apply_state_snapshot(
         &mut self,
         next: Arc<AppState>,
@@ -574,16 +594,10 @@ impl GitCometView {
         let previous_repos: FxHashMap<_, _> =
             previous.repos.iter().map(|repo| (repo.id, repo)).collect();
         let open_ids: FxHashSet<_> = next.repos.iter().map(|repo| repo.id).collect();
-        note_opened_repos_for_activation(
-            &previous_repos,
-            &next,
-            &open_ids,
-            &mut self.last_repo_activation_dispatch_at,
-            Instant::now(),
-        );
+        self.note_repo_activations(&previous_repos, &next, &open_ids);
         let workspace_membership_changed = workspace_membership_changed(&previous, &next);
         let repo_open_failed =
-            next.repo_open_failure_revision > self.state.repo_open_failure_revision;
+            next.repo_open_failure_revision > previous.repo_open_failure_revision;
         let git_runtime_changed = self.state.git_runtime != next.git_runtime;
         let prev_git_runtime_available = self.state.git_runtime.is_available();
         let prev_had_repos = !self.state.repos.is_empty();
@@ -682,7 +696,7 @@ impl GitCometView {
         // does, takes the main slot back from the document viewer or an overlay.
         let uncover = (self.documents_active || self.canvas_overlay_shown())
             && canvas_requested(&self.state, next.as_ref());
-        self.state = next;
+        self.set_workspace_snapshot(next);
         if uncover {
             if self.documents_active {
                 self.show_repository_canvas(cx);
@@ -766,7 +780,7 @@ impl GitCometView {
             self.resume_after_git_runtime_recovery();
         }
         if git_runtime_changed {
-            self.maybe_warn_outdated_git(cx);
+            self.handle_git_runtime_change(cx);
         }
         for msg in follow_up_msgs {
             self.store.dispatch(msg);
@@ -835,15 +849,16 @@ impl GitCometView {
         self.drive_focused_mergetool_bootstrap();
         self.drive_submodule_diff_bootstrap();
 
-        if workspace_membership_changed {
-            self.startup_work
-                .syntax_warmups
-                .retain(|id, _| open_ids.contains(id));
-            self.sync_workspace_and_registry(cx);
-        }
+        self.sync_workspace_after_snapshot(
+            workspace_membership_changed,
+            &previous_repos,
+            &open_ids,
+            cx,
+        );
         self.warm_active_repository_syntax(cx);
 
-        git_runtime_changed
+        self.workspace_project_sidebar_changed(&previous, &self.state, cx)
+            || git_runtime_changed
             || prev_annex_rail != annex_rail
             || prev_auth_prompt != self.state.auth_prompt
             || prev_branch_exists_prompt != self.state.branch_exists_prompt

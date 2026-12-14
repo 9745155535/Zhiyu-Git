@@ -1,5 +1,5 @@
-//! The commit card at the top of the commit details: author, dates and the
-//! short SHA on one row, and the parents with the refs on this commit below.
+//! Commit metadata: separate author, SHA and branch-reference rows, with
+//! timestamps, parents and other references in an expandable secondary block.
 
 use super::*;
 use crate::theme::with_alpha;
@@ -55,9 +55,13 @@ impl ShaChip {
 
     fn tooltip(self) -> SharedString {
         match self {
-            Self::Commit { .. } => "Copy commit SHA".into(),
-            Self::Parent { number: 1 } => "Go to parent commit".into(),
-            Self::Parent { number } => format!("Go to parent {number}").into(),
+            Self::Commit { .. } => crate::i18n::format!("Copy commit SHA", "复制提交编号").into(),
+            Self::Parent { number: 1 } => {
+                crate::i18n::format!("Go to parent commit", "前往父提交").into()
+            }
+            Self::Parent { number } => {
+                crate::i18n::format!("Go to parent {number}", "前往父提交 {number}").into()
+            }
         }
     }
 
@@ -95,7 +99,7 @@ struct RefPill {
 struct ChipMenu {
     invoker: SharedString,
     kind: PopoverKind,
-    tooltip: &'static str,
+    tooltip: SharedString,
     enabled: bool,
 }
 
@@ -183,7 +187,7 @@ impl DetailsPaneView {
             .px_2()
             .h_full()
             .font_family(crate::view::UI_MONOSPACE_FONT_FAMILY)
-            .text_size(theme.ui_text(12.0))
+            .text_size(theme.design_text(17.0))
             .control_interaction(
                 components::InteractionStyle::new(theme),
                 components::InteractionState::default().disabled(!body_enabled),
@@ -223,7 +227,7 @@ impl DetailsPaneView {
                 commit_id: commit_id.clone(),
                 edit_message: matches!(chip, ShaChip::Commit { .. }),
             },
-            tooltip: "Commit actions",
+            tooltip: crate::i18n::format!("Commit actions", "提交操作").into(),
             enabled: current,
         };
         let bg = if chip.washed() {
@@ -303,7 +307,7 @@ impl DetailsPaneView {
                     }
                 }),
             )
-            .gitcomet_tooltip(theme, tooltip.into());
+            .gitcomet_tooltip(theme, tooltip);
 
         div()
             .flex_none()
@@ -316,7 +320,7 @@ impl DetailsPaneView {
                     .items_center()
                     .min_w(px(0.0))
                     .max_w_full()
-                    .h(ui_scale.px(CHIP_HEIGHT_PX))
+                    .h(ui_scale.design_text(CHIP_HEIGHT_PX + 4.0))
                     .rounded(px(theme.radii.control))
                     .border(px(CHIP_BORDER_PX))
                     .border_color(theme.colors.stroke.default)
@@ -391,7 +395,7 @@ impl DetailsPaneView {
             RefPillKind::Branch(target) => target.display_name(),
             RefPillKind::Tag(name) => name.clone(),
             // The chevron's menu names which stash; the pill says what it is.
-            RefPillKind::Stash { .. } => "Stash".to_owned(),
+            RefPillKind::Stash { .. } => crate::i18n::tr("Stash").to_owned(),
         }
         .into();
         let font = crate::font_preferences::current_ui_font(cx);
@@ -458,7 +462,7 @@ impl DetailsPaneView {
             RefPillKind::Branch(target) => ChipMenu {
                 invoker: format!("commit_card_ref_menu_{}", target.display_name()).into(),
                 kind: PopoverKind::BranchMenu { repo_id, target },
-                tooltip: "Branch actions",
+                tooltip: crate::i18n::format!("Branch actions", "分支操作").into(),
                 enabled: current,
             },
             RefPillKind::Stash { index, message } => ChipMenu {
@@ -468,12 +472,12 @@ impl DetailsPaneView {
                     index,
                     message,
                 },
-                tooltip: "Stash actions",
+                tooltip: crate::i18n::format!("Stash actions", "储藏操作").into(),
                 enabled: current,
             },
             RefPillKind::Tag(_) => {
                 return sized(label, label_width)
-                    .h(ui_scale.px(CHIP_HEIGHT_PX))
+                    .h(ui_scale.design_text(CHIP_HEIGHT_PX + 4.0))
                     .rounded(px(theme.radii.row))
                     .when(pill.is_head, |d| d.bg(head_tint));
             }
@@ -489,6 +493,314 @@ impl DetailsPaneView {
         sized(self.commit_card_chip(label, bg, menu, cx), natural)
     }
 
+    fn commit_metadata_row(
+        &self,
+        id: &'static str,
+        icon: &'static str,
+        label: SharedString,
+        value: impl IntoElement,
+        theme: AppTheme,
+    ) -> Stateful<Div> {
+        let scale = self.ui_scale();
+        div()
+            .id(id)
+            .debug_selector(move || id.to_owned())
+            .flex()
+            .items_start()
+            .min_h(scale.design_text(35.0))
+            .gap(scale.px(12.0))
+            .min_w(px(0.0))
+            .child(
+                div()
+                    .flex_none()
+                    .h(scale.design_text(35.0))
+                    .flex()
+                    .items_center()
+                    .child(svg_icon(
+                        icon,
+                        theme.colors.foreground.secondary,
+                        scale.px(20.0),
+                    )),
+            )
+            .child(
+                div()
+                    .flex_none()
+                    .h(scale.design_text(35.0))
+                    .flex()
+                    .items_center()
+                    .text_size(theme.design_text(16.0))
+                    .text_color(theme.colors.foreground.secondary)
+                    .child(label),
+            )
+            .child(
+                div()
+                    .flex_1()
+                    .min_w(px(0.0))
+                    .min_h(scale.design_text(35.0))
+                    .flex()
+                    .items_center()
+                    .text_size(theme.design_text(17.0))
+                    .child(value),
+            )
+    }
+
+    fn commit_card_author_row(
+        &self,
+        details: &CommitDetails,
+        signature: Option<&gitcomet_core::domain::CommitSignature>,
+        name_matches: &[std::ops::Range<usize>],
+        theme: AppTheme,
+    ) -> Stateful<Div> {
+        let name = commit_details_author_display_name(details).to_owned();
+        let mut highlights = name_matches
+            .iter()
+            .map(|range| {
+                (
+                    range.clone(),
+                    crate::view::rows::query_highlight_style(theme),
+                )
+            })
+            .collect::<crate::view::commit_message_text::TextHighlights>();
+        crate::text_runs::sanitize_highlights(&name, &mut highlights);
+        let tooltip = if details.author_email.is_empty() {
+            name.clone()
+        } else {
+            format!("{name} <{}>", details.author_email)
+        };
+        let value = div()
+            .flex()
+            .items_center()
+            .gap_2()
+            .min_w(px(0.0))
+            .w_full()
+            .child(
+                div()
+                    .id("commit_card_author_value")
+                    .flex_1()
+                    .min_w(px(0.0))
+                    .truncate()
+                    .unicode_bidi(gpui::UnicodeBidi::Plaintext)
+                    .child(gpui::StyledText::new(name.clone()).with_highlights(highlights))
+                    .gitcomet_tooltip(theme, tooltip.into()),
+            )
+            .when_some(signature, |value, signature| {
+                value.child(commit_details_signature_badge(theme, signature))
+            });
+        self.commit_metadata_row(
+            "commit_card_author",
+            "icons/git_commit.svg",
+            crate::i18n::format!("Author:", "作者：").into(),
+            value,
+            theme,
+        )
+    }
+
+    fn commit_card_refs_row(
+        &self,
+        branches: Vec<RefPill>,
+        repo_id: RepoId,
+        current: bool,
+        window: &mut Window,
+        cx: &mut gpui::Context<Self>,
+    ) -> Stateful<Div> {
+        let theme = AppTheme::current(cx);
+        let mut value = div()
+            .debug_selector(|| "commit_card_branch_values".to_owned())
+            .flex()
+            .flex_wrap()
+            .items_center()
+            .gap_2()
+            .w_full()
+            .min_w(px(0.0))
+            .py(self.ui_scale().px(5.0));
+        let hidden = branches.len().saturating_sub(MAX_REF_PILLS);
+        if branches.is_empty() {
+            let loaded = self.active_repo().is_some_and(|repo| {
+                matches!(&repo.branches, Loadable::Ready(_))
+                    && matches!(&repo.remote_branches, Loadable::Ready(_))
+            });
+            value = value.child(
+                div()
+                    .text_size(theme.design_text(14.0))
+                    .text_color(theme.colors.foreground.secondary)
+                    .child(if loaded {
+                        crate::i18n::format!(
+                            "No branch points directly at this commit",
+                            "无分支直接指向此提交"
+                        )
+                    } else {
+                        crate::i18n::format!(
+                            "Branch references are not available yet",
+                            "分支引用尚未就绪"
+                        )
+                    }),
+            );
+        }
+        for pill in branches.into_iter().take(MAX_REF_PILLS) {
+            value = value.child(self.commit_card_ref_pill(pill, repo_id, current, window, cx));
+        }
+        if hidden > 0 {
+            value = value.child(format!("+{hidden}"));
+        }
+        self.commit_metadata_row(
+            "commit_card_branches",
+            "icons/git_branch.svg",
+            crate::i18n::format!("Branches:", "分支：").into(),
+            value,
+            theme,
+        )
+    }
+
+    fn commit_card_more_toggle(
+        &self,
+        repo_id: RepoId,
+        commit_id: CommitId,
+        expanded: bool,
+        current: bool,
+        cx: &mut gpui::Context<Self>,
+    ) -> Stateful<Div> {
+        let theme = AppTheme::current(cx);
+        div()
+            .id("commit_card_more")
+            .debug_selector(|| "commit_card_more".to_owned())
+            .flex()
+            .items_center()
+            .gap(self.ui_scale().px(6.0))
+            .min_h(self.ui_scale().design_text(26.0))
+            .text_size(theme.design_text(14.0))
+            .text_color(theme.colors.foreground.secondary)
+            .tab_index(0)
+            .control_interaction(
+                components::InteractionStyle::new(theme),
+                components::InteractionState::default().disabled(!current),
+            )
+            .child(svg_icon(
+                if expanded {
+                    "icons/chevron_down.svg"
+                } else {
+                    "icons/chevron_right.svg"
+                },
+                theme.colors.foreground.secondary,
+                self.ui_scale().px(12.0),
+            ))
+            .child(if expanded {
+                crate::i18n::format!("Less commit information", "收起提交信息")
+            } else {
+                crate::i18n::format!("More commit information", "更多提交信息")
+            })
+            .on_activate(
+                !current,
+                components::ControlActivation::Action,
+                cx.listener(move |this, event: &ClickEvent, _, cx| {
+                    if event.standard_click()
+                        && this.active_repo().is_some_and(|repo| {
+                            repo.id == repo_id
+                                && repo.history_state.selected_commit.as_ref() == Some(&commit_id)
+                        })
+                    {
+                        this.commit_metadata_expanded =
+                            (!expanded).then(|| (repo_id, commit_id.clone()));
+                        cx.notify();
+                    }
+                }),
+            )
+    }
+
+    fn commit_card_secondary_information(
+        &self,
+        details: &CommitDetails,
+        other_refs: Vec<RefPill>,
+        repo_id: RepoId,
+        current: bool,
+        window: &mut Window,
+        cx: &mut gpui::Context<Self>,
+    ) -> Div {
+        let theme = AppTheme::current(cx);
+        let mut parents = div().flex().flex_wrap().items_center().gap_2();
+        if details.parent_ids.is_empty() {
+            parents = parents.child(crate::i18n::tr("none (root commit)"));
+        }
+        for (index, parent) in details.parent_ids.iter().enumerate() {
+            parents = parents.child(self.commit_card_sha_chip(
+                ShaChip::Parent { number: index + 1 },
+                repo_id,
+                parent.clone(),
+                current,
+                cx,
+            ));
+        }
+        let mut result = div()
+            .debug_selector(|| "commit_card_secondary_information".to_owned())
+            .flex()
+            .flex_col()
+            .gap_1()
+            .w_full()
+            .min_w(px(0.0))
+            .child(
+                self.commit_metadata_row(
+                    "commit_card_timestamp",
+                    "icons/git_commit.svg",
+                    crate::i18n::format!("Commit time:", "提交时间：").into(),
+                    div()
+                        .text_size(theme.design_text(14.0))
+                        .child(self.commit_details_date_display(details)),
+                    theme,
+                ),
+            )
+            .child(
+                self.commit_metadata_row(
+                    "commit_card_parents",
+                    "icons/git_commit.svg",
+                    if details.parent_ids.len() > 1 {
+                        crate::i18n::format!("Parents:", "父提交：")
+                    } else {
+                        crate::i18n::format!("Parent:", "父提交：")
+                    }
+                    .into(),
+                    parents,
+                    theme,
+                ),
+            );
+        if details.authored_at_unix != 0 {
+            result = result.child(self.commit_metadata_row(
+                "commit_card_authored_time",
+                "icons/git_commit.svg",
+                crate::i18n::format!("Authored:", "编写时间：").into(),
+                div().text_size(theme.design_text(14.0)).child(
+                    crate::view::date_time::format_relative_time(
+                        details.authored_at_unix,
+                        std::time::SystemTime::now(),
+                    ),
+                ),
+                theme,
+            ));
+        }
+        if !other_refs.is_empty() {
+            let hidden = other_refs.len().saturating_sub(MAX_REF_PILLS);
+            let mut refs = div()
+                .flex()
+                .flex_wrap()
+                .items_center()
+                .gap_2()
+                .w_full()
+                .min_w(px(0.0));
+            for pill in other_refs.into_iter().take(MAX_REF_PILLS) {
+                refs = refs.child(self.commit_card_ref_pill(pill, repo_id, current, window, cx));
+            }
+            if hidden > 0 {
+                refs = refs.child(format!("+{hidden}"));
+            }
+            result = result.child(self.commit_metadata_row(
+                "commit_card_other_refs",
+                "icons/tag.svg",
+                crate::i18n::format!("Other refs:", "其他引用：").into(),
+                refs,
+                theme,
+            ));
+        }
+        result
+    }
+
     pub(super) fn commit_details_card(
         &mut self,
         details: &CommitDetails,
@@ -501,29 +813,15 @@ impl DetailsPaneView {
         cx: &mut gpui::Context<Self>,
     ) -> Stateful<Div> {
         let theme = AppTheme::current(cx);
-        let ui_scale = self.ui_scale();
-        let date = self.commit_details_date_display(details);
-        let relative = (details.authored_at_unix != 0).then(|| {
-            crate::view::date_time::format_relative_time(
-                details.authored_at_unix,
-                std::time::SystemTime::now(),
-            )
-        });
-        let when = match (relative, date.is_empty()) {
-            (Some(relative), false) => format!("{relative} · {date}"),
-            (Some(relative), true) => relative,
-            (None, _) => date,
-        };
-
-        let display_name = commit_details_author_display_name(details).to_owned();
-        let wash = crate::view::rows::query_highlight_style(theme);
-        let mut name_highlights: crate::view::commit_message_text::TextHighlights = name_matches
-            .iter()
-            .map(|range| (range.clone(), wash))
-            .collect();
-        crate::text_runs::sanitize_highlights(&display_name, &mut name_highlights);
-
-        let sha_chip = self.commit_card_sha_chip(
+        let expanded = self
+            .commit_metadata_expanded
+            .as_ref()
+            .is_some_and(|(repo, commit)| *repo == repo_id && commit == &details.id);
+        let (branches, other_refs) = self
+            .commit_ref_pills(&details.id)
+            .into_iter()
+            .partition(|pill| matches!(&pill.kind, RefPillKind::Branch(_)));
+        let sha = self.commit_card_sha_chip(
             ShaChip::Commit {
                 find_matched: sha_matched,
             },
@@ -532,127 +830,33 @@ impl DetailsPaneView {
             current,
             cx,
         );
-
-        let author = div()
-            .debug_selector(|| "commit_card_author".to_string())
-            .flex()
-            .flex_auto()
-            .items_center()
-            .gap_2()
-            .min_w(px(0.0))
-            .child(components::author_avatar(theme, ui_scale, &display_name))
-            .child(
-                div()
-                    .flex()
-                    .flex_auto()
-                    .flex_col()
-                    .min_w(px(0.0))
-                    .child(
-                        div()
-                            .text_size(theme.ui_text(14.0))
-                            .font_weight(FontWeight::MEDIUM)
-                            .line_clamp(1)
-                            .truncate()
-                            .unicode_bidi(gpui::UnicodeBidi::Plaintext)
-                            .child(
-                                gpui::StyledText::new(display_name)
-                                    .with_highlights(name_highlights),
-                            ),
-                    )
-                    .child(
-                        div()
-                            .text_size(theme.ui_text(12.0))
-                            .text_color(theme.colors.foreground.secondary)
-                            .line_clamp(1)
-                            .whitespace_nowrap()
-                            .child(when),
-                    ),
-            );
-        let badges = div()
-            .flex()
-            .flex_none()
-            .items_center()
-            .gap_2()
-            .when_some(signature, |row, signature| {
-                row.child(commit_details_signature_badge(theme, signature))
-            })
-            .child(sha_chip);
-        let top = div()
-            .flex()
-            .flex_wrap()
-            .items_center()
-            .gap_2()
-            .w_full()
-            .min_w(px(0.0))
-            .child(author)
-            .child(badges);
-
-        let pills = self.commit_ref_pills(&details.id);
-        let hidden = pills.len().saturating_sub(MAX_REF_PILLS);
-        let mut bottom = div()
-            .flex()
-            .flex_wrap()
-            .items_center()
-            .gap_2()
-            .pt_2()
-            .border_t_1()
-            .border_color(theme.colors.stroke.subtle)
-            .child(
-                div()
-                    .text_size(theme.ui_text(12.0))
-                    .text_color(theme.colors.foreground.secondary)
-                    .child(if details.parent_ids.len() > 1 {
-                        "Parents"
-                    } else {
-                        "Parent"
-                    }),
-            );
-        if details.parent_ids.is_empty() {
-            bottom = bottom.child(
-                div()
-                    .text_size(theme.ui_text(12.0))
-                    .text_color(theme.colors.foreground.secondary)
-                    .child("none (root commit)"),
-            );
-        }
-        for (index, parent) in details.parent_ids.iter().enumerate() {
-            bottom = bottom.child(self.commit_card_sha_chip(
-                ShaChip::Parent { number: index + 1 },
-                repo_id,
-                parent.clone(),
-                current,
-                cx,
-            ));
-        }
-        if !pills.is_empty() {
-            bottom = bottom.child(div().w(px(1.0)).h(px(14.0)).bg(theme.colors.stroke.default));
-            for pill in pills.into_iter().take(MAX_REF_PILLS) {
-                bottom =
-                    bottom.child(self.commit_card_ref_pill(pill, repo_id, current, window, cx));
-            }
-            if hidden > 0 {
-                bottom = bottom.child(
-                    div()
-                        .text_size(theme.ui_text(12.0))
-                        .text_color(theme.colors.foreground.secondary)
-                        .child(format!("+{hidden}")),
-                );
-            }
-        }
-
+        let author = self.commit_card_author_row(details, signature, name_matches, theme);
+        let refs = self.commit_card_refs_row(branches, repo_id, current, window, cx);
+        let extra = expanded.then(|| {
+            self.commit_card_secondary_information(
+                details, other_refs, repo_id, current, window, cx,
+            )
+        });
         div()
             .id("commit_details_card")
-            .debug_selector(|| "commit_details_card".to_string())
+            .debug_selector(|| "commit_details_card".to_owned())
             .flex()
             .flex_col()
-            .gap_2()
             .w_full()
             .min_w(px(0.0))
-            .p_2()
-            .border_1()
-            .border_color(theme.colors.stroke.default)
-            .rounded(px(theme.radii.panel))
-            .child(top)
-            .child(bottom)
+            .pb(self.ui_scale().px(10.0))
+            .border_b_1()
+            .border_color(theme.colors.stroke.subtle)
+            .child(author)
+            .child(self.commit_metadata_row(
+                "commit_card_commit",
+                "icons/code.svg",
+                crate::i18n::format!("Commit:", "提交：").into(),
+                sha,
+                theme,
+            ))
+            .child(refs)
+            .child(self.commit_card_more_toggle(repo_id, details.id.clone(), expanded, current, cx))
+            .when_some(extra, |card, extra| card.child(extra))
     }
 }

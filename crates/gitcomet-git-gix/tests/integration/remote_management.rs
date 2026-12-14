@@ -11,7 +11,125 @@ use std::path::Path;
 use std::process::Command;
 use std::sync::{Mutex, MutexGuard, OnceLock};
 
+mod network_destination;
 mod scoped_pull;
+
+#[test]
+fn remote_configuration_reads_all_addresses_without_changing_the_checkout() {
+    use gitcomet_core::services::CancellationToken;
+    let _guard = remote_management_test_lock();
+    let temp = tempfile::tempdir().unwrap();
+    let path = temp.path().join("中文 项目");
+    fs::create_dir(&path).unwrap();
+    init_repo_with_user(&path);
+    for (key, value) in [
+        ("remote.origin.url", "https://read.example.invalid/项目.git"),
+        (
+            "remote.origin.url",
+            "https://mirror.example.invalid/项目.git",
+        ),
+        (
+            "remote.origin.pushurl",
+            "ssh://writer@example.invalid/项目.git",
+        ),
+        (
+            "remote.origin.pushurl",
+            "ssh://backup@example.invalid/项目.git",
+        ),
+        ("remote.upstream.url", "../原始 项目.git"),
+    ] {
+        run_git(&path, &["config", "--add", key, value]);
+    }
+    fs::write(path.join("未跟踪.txt"), "本地修改").unwrap();
+    let config = fs::read(path.join(".git/config")).unwrap();
+    let repo = GixBackend.open(&path).unwrap();
+    let remotes = repo
+        .remote_configuration(&CancellationToken::new())
+        .unwrap();
+    assert_eq!(remotes.len(), 2);
+    assert_eq!(remotes[0].name, "origin");
+    assert_eq!(
+        remotes[0].fetch_urls,
+        [
+            "https://read.example.invalid/项目.git",
+            "https://mirror.example.invalid/项目.git"
+        ]
+    );
+    assert_eq!(
+        remotes[0].push_urls,
+        [
+            "ssh://writer@example.invalid/项目.git",
+            "ssh://backup@example.invalid/项目.git"
+        ]
+    );
+    assert_eq!(remotes[1].name, "upstream");
+    assert!(remotes[1].push_urls.is_empty());
+    assert_eq!(remotes[1].fetch_urls, ["../原始 项目.git"]);
+    assert_eq!(fs::read(path.join(".git/config")).unwrap(), config);
+    assert_eq!(
+        fs::read_to_string(path.join("未跟踪.txt")).unwrap(),
+        "本地修改"
+    );
+    let cancelled = CancellationToken::new();
+    cancelled.cancel();
+    assert!(repo.remote_configuration(&cancelled).is_err());
+}
+
+#[test]
+fn remote_configuration_first_address_edits_keep_other_addresses() {
+    use gitcomet_core::services::CancellationToken;
+    let _guard = remote_management_test_lock();
+    let temp = tempfile::tempdir().unwrap();
+    init_repo_with_user(temp.path());
+    for (key, value) in [
+        ("remote.origin.url", "https://first.example.invalid/a.git"),
+        ("remote.origin.url", "https://second.example.invalid/b.git"),
+        ("remote.origin.url", "https://first.example.invalid/a.git"),
+        ("remote.origin.pushurl", "ssh://first.example.invalid/a.git"),
+        (
+            "remote.origin.pushurl",
+            "ssh://second.example.invalid/b.git",
+        ),
+        ("remote.origin.pushurl", "ssh://first.example.invalid/a.git"),
+    ] {
+        run_git(temp.path(), &["config", "--add", key, value]);
+    }
+    let repo = GixBackend.open(temp.path()).unwrap();
+    let policy = RemoteUrlPolicy::from_keys(["https", "ssh"]);
+    repo.set_remote_url_with_output(
+        "origin",
+        "https://changed.example.invalid/a.git",
+        RemoteUrlKind::Fetch,
+        policy,
+    )
+    .unwrap();
+    repo.set_remote_url_with_output(
+        "origin",
+        "ssh://changed.example.invalid/a.git",
+        RemoteUrlKind::Push,
+        policy,
+    )
+    .unwrap();
+    let remotes = repo
+        .remote_configuration(&CancellationToken::new())
+        .unwrap();
+    assert_eq!(
+        remotes[0].fetch_urls,
+        [
+            "https://changed.example.invalid/a.git",
+            "https://second.example.invalid/b.git",
+            "https://first.example.invalid/a.git"
+        ]
+    );
+    assert_eq!(
+        remotes[0].push_urls,
+        [
+            "ssh://changed.example.invalid/a.git",
+            "ssh://second.example.invalid/b.git",
+            "ssh://first.example.invalid/a.git"
+        ]
+    );
+}
 
 // Local bare remotes require file protocol to be permitted.
 fn git_with_file_protocol(repo: &Path) -> Command {

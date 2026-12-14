@@ -1683,9 +1683,7 @@ impl HistoryView {
                     })
                 }
                 IndexedRevealMiss::NotFound => {
-                    if let Some(tag) = &pending.missing_tag {
-                        self.note_tag_not_in_log(tag, cx);
-                    }
+                    self.note_missing_history_target(&pending, cx);
                     self.cancel_history_scroll_reveal();
                 }
                 IndexedRevealMiss::Wait => {}

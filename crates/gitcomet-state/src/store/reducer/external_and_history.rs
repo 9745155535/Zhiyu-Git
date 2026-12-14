@@ -9,8 +9,9 @@ use super::repo_management::{
 };
 use super::util::{
     SelectedConflictTarget, append_auto_background_metadata_effects,
-    append_requested_status_refresh_effects, diff_reload_effects, error_loadable, push_diagnostic,
-    refresh_full_effects, refresh_primary_effects, selected_conflict_target,
+    append_refresh_primary_metadata_effects, append_requested_status_refresh_effects,
+    diff_reload_effects, error_loadable, push_diagnostic, refresh_full_effects,
+    refresh_primary_effects, selected_conflict_target,
 };
 use super::{diff_selection, repo_management};
 use crate::model::{
@@ -214,6 +215,40 @@ pub(super) fn external_change_reloads_diff(
                 .is_some_and(|path| change.paths.may_have_changed(path)))
 }
 
+fn git_state_refresh_effects(
+    repo_state: &mut crate::model::RepoState,
+    is_active: bool,
+) -> Vec<Effect> {
+    let repo_id = repo_state.id;
+    // A git-state watcher event can be produced by the safety fetch that
+    // prepared a pending force-push lease. Preserve that offer; the force
+    // push command validates the branch and HEAD again before pushing.
+    repo_state.set_recent_commit_messages(Loadable::NotLoaded);
+    let mut effects = Vec::new();
+    if !is_active
+        && matches!(repo_state.history_state.log, Loadable::NotLoaded)
+        && !repo_state.loads_in_flight.log_in_flight()
+    {
+        append_refresh_primary_metadata_effects(repo_state, &mut effects);
+    } else {
+        effects.extend(refresh_primary_effects(repo_state));
+    }
+    if repo_state.loads_in_flight.request(LoadKind::Branches) {
+        effects.push(Effect::References(ReferenceEffect::LoadBranches {
+            repo_id,
+        }));
+    }
+    if repo_state.loads_in_flight.request(LoadKind::RemoteBranches) {
+        effects.push(Effect::References(ReferenceEffect::LoadRemoteBranches {
+            repo_id,
+        }));
+    }
+    if let Some(effect) = super::effects::request_worktree_dirty_effect(repo_state) {
+        effects.push(effect);
+    }
+    effects
+}
+
 pub(super) fn repo_externally_changed(
     inputs: &ReducerInputs,
     state: &mut AppState,
@@ -232,6 +267,7 @@ pub(super) fn repo_externally_changed(
     }
     let sidebar_shows_this_files_tree =
         state.sidebar_mode == SidebarMode::Files && state.active_repo == Some(repo_id);
+    let is_active = state.active_repo == Some(repo_id);
     if change.git_state {
         // Every cached entry describes the old HEAD. Keep the selected path
         // classified because its diff is retained and reloaded below; other
@@ -265,25 +301,7 @@ pub(super) fn repo_externally_changed(
     // Coalesce refreshes while a refresh is already in flight.
     let mut effects = session_reloads;
     effects.extend(if change.git_state {
-        // A git-state watcher event can be produced by the safety fetch that
-        // prepared a pending force-push lease. Preserve that offer; the force
-        // push command validates the branch and HEAD again before pushing.
-        repo_state.set_recent_commit_messages(Loadable::NotLoaded);
-        let mut effects = refresh_primary_effects(repo_state);
-        if repo_state.loads_in_flight.request(LoadKind::Branches) {
-            effects.push(Effect::References(ReferenceEffect::LoadBranches {
-                repo_id,
-            }));
-        }
-        if repo_state.loads_in_flight.request(LoadKind::RemoteBranches) {
-            effects.push(Effect::References(ReferenceEffect::LoadRemoteBranches {
-                repo_id,
-            }));
-        }
-        if let Some(effect) = super::effects::request_worktree_dirty_effect(repo_state) {
-            effects.push(effect);
-        }
-        effects
+        git_state_refresh_effects(repo_state, is_active)
     } else {
         let mut effects = Vec::new();
         if change.index {

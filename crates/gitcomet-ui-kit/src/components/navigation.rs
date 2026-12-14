@@ -17,7 +17,7 @@ pub fn selectable_field(theme: AppTheme, label: impl Into<SharedString>, value: 
         .gap_1()
         .child(
             div()
-                .text_size(theme.ui_text(14.0))
+                .text_size(theme.design_text(16.0))
                 .text_color(theme.colors.foreground.secondary)
                 .child(label.into()),
         )
@@ -25,7 +25,7 @@ pub fn selectable_field(theme: AppTheme, label: impl Into<SharedString>, value: 
             div()
                 .w_full()
                 .min_w(px(0.0))
-                .text_size(theme.ui_text(14.0))
+                .text_size(theme.design_text(16.0))
                 .child(value),
         )
 }
@@ -127,7 +127,7 @@ impl BarTab {
             .h_full()
             .gap(scale.px(6.0))
             .px(scale.px(theme.metrics.ramp(9.0, 13.0)))
-            .text_size(theme.ui_text(12.0))
+            .text_size(theme.design_text(14.0))
             .text_color(text)
             .when(self.selected, |tab| tab.font_weight(FontWeight::MEDIUM))
             .control_interaction(

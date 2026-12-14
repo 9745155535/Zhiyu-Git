@@ -527,6 +527,7 @@ pub(super) fn run_windowed_app(
     readiness: StartupReadiness,
 ) -> Result<(), UiLaunchError> {
     let quit_when_all_windows_closed = should_quit_when_all_windows_closed(&launch);
+    let keymap = crate::keymap::Keymap::from_setting(session::load().ui_keymap.as_deref());
     // Without this, `gpui` keeps its null client and every request — the
     // update check, and images a markdown preview points at — fails silently.
     let platform_stage = gitcomet_core::startup_trace::span("native_application");
@@ -572,6 +573,7 @@ pub(super) fn run_windowed_app(
 
     gitcomet_core::startup_trace::mark("event_loop_start");
     let handle = application.run(move |cx: &mut App| {
+        cx.set_global(keymap);
         gitcomet_core::startup_trace::mark("event_loop_callback");
         if let Some(exit) = launch.startup_exit.clone() {
             cx.set_global(gitcomet_extension_api::host::RecoveredExit(exit));
@@ -695,6 +697,7 @@ pub(super) fn open_initial_gitcomet_windows(
     }
 
     let ui_session = session::load();
+    crate::i18n::initialize(ui_session.ui_language.as_deref());
     let all_workspaces = ui_session.workspaces.clone();
     crate::workspaces::initialize(cx, all_workspaces.clone());
     open_initial_gitcomet_windows_after_workspace_initialization(
@@ -837,6 +840,7 @@ pub(super) fn open_gitcomet_window(
 ) -> gpui::WindowHandle<GitCometView> {
     clear_clean_shutdown_request(cx);
     let ui_session = session::load();
+    crate::i18n::initialize(ui_session.ui_language.as_deref());
     {
         let _stage = gitcomet_core::startup_trace::span("register_ui_font");
         if let Err(err) =

@@ -86,6 +86,7 @@ fn bare_worktree_commands_refuse_without_mutating_operation_counters() {
             target: "HEAD".into(),
         },
         Msg::Pull {
+            checked: None,
             repo_id,
             mode: PullMode::Default,
         },
@@ -210,6 +211,7 @@ fn bare_annex_pull_routes_before_worktree_gate() {
         &ids,
         &mut state,
         Msg::Pull {
+            checked: None,
             repo_id,
             mode: PullMode::Default,
         },
@@ -229,6 +231,7 @@ fn bare_annex_pull_routes_before_worktree_gate() {
 fn authentication_replay_rechecks_bare_mode_and_preserves_supported_fetch() {
     for command in [
         RepoCommandKind::Pull {
+            checked: None,
             mode: PullMode::Default,
         },
         RepoCommandKind::FetchAll,

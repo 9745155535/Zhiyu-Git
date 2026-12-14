@@ -983,6 +983,7 @@ struct RecordingCheckoutRepo {
     /// Reported by `current_branch`; unsupported when `None`.
     current_branch: Option<String>,
     prepared_barrier: Option<PreparedPatchBarrier>,
+    branch_barrier: Option<PreparedPatchBarrier>,
     /// Holds `fetch_all` and `pull` until released.
     remote_barrier: Option<PreparedPatchBarrier>,
 }
@@ -1002,6 +1003,7 @@ impl RecordingCheckoutRepo {
             other_worktree: None,
             current_branch: None,
             prepared_barrier: None,
+            branch_barrier: None,
             remote_barrier: None,
         }
     }
@@ -1056,6 +1058,10 @@ impl GitRepository for RecordingCheckoutRepo {
     }
 
     fn branch_checked_out_in_other_worktree(&self, _name: &str) -> Result<Option<PathBuf>> {
+        if let Some(barrier) = &self.branch_barrier {
+            barrier.started.send(()).unwrap();
+            wait_for_release_signal(&barrier.release);
+        }
         Ok(self.other_worktree.clone())
     }
     fn rename_branch(&self, old_name: &str, new_name: &str) -> Result<()> {
@@ -1334,6 +1340,44 @@ fn recv_until_action_finished(msg_rx: &std::sync::mpsc::Receiver<Msg>) -> (Vec<M
         }
         others.push(msg);
     }
+}
+
+fn assert_occupied_branch_action_refused(
+    fixture: &WorktreeRedirectFixture,
+    repo_id: RepoId,
+    action: RepoActionKind,
+    others: &[Msg],
+    finished: &Msg,
+) {
+    assert!(
+        others.is_empty(),
+        "refused action must not request refreshes: {others:?}"
+    );
+    let Msg::Internal(crate::msg::InternalMsg::RepoActionFinished {
+        repo_id: id,
+        action: actual,
+        result: Err(error),
+    }) = finished
+    else {
+        panic!("expected a local refusal: {finished:?}")
+    };
+    assert_eq!((*id, *actual), (repo_id, action));
+    let ErrorKind::Git(failure) = error.kind() else {
+        panic!("expected typed branch refusal: {error:?}")
+    };
+    assert_eq!(
+        failure.id(),
+        gitcomet_core::error::GitFailureId::BranchCheckedOutElsewhere
+    );
+    assert!(
+        failure
+            .detail()
+            .unwrap()
+            .contains(&fixture.worktree.display().to_string())
+    );
+    assert!(fixture.origin_calls.lock().unwrap().is_empty());
+    assert!(fixture.worktree_calls.lock().unwrap().is_empty());
+    assert!(fixture.opened.lock().unwrap().is_empty());
 }
 
 fn run_effect_with_fixture(

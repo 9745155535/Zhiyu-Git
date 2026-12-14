@@ -380,6 +380,13 @@ pub fn system_time_from_unix(secs: i64) -> std::time::SystemTime {
     }
 }
 
+/// Language for generated date labels, independent of timestamp storage.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum DateLanguage {
+    English,
+    Chinese,
+}
+
 /// Format a unix timestamp (seconds) as a coarse relative duration such as
 /// `just now`, `30 mins ago`, `2 hours ago`, `5 months ago`.
 ///
@@ -387,6 +394,14 @@ pub fn system_time_from_unix(secs: i64) -> std::time::SystemTime {
 /// `just now`. The breakpoints intentionally favour readable approximations
 /// (30-day months, 365-day years) over calendar accuracy.
 pub fn format_relative_time(unix_secs: i64, now: std::time::SystemTime) -> String {
+    format_relative_time_localized(unix_secs, now, DateLanguage::English)
+}
+
+pub fn format_relative_time_localized(
+    unix_secs: i64,
+    now: std::time::SystemTime,
+    language: DateLanguage,
+) -> String {
     use std::time::UNIX_EPOCH;
 
     let now_secs = match now.duration_since(UNIX_EPOCH) {
@@ -400,35 +415,41 @@ pub fn format_relative_time(unix_secs: i64, now: std::time::SystemTime) -> Strin
     // clamped-but-finite delta.
     let delta = now_secs.saturating_sub(unix_secs);
     if delta < 10 {
-        return "just now".to_string();
+        return match language {
+            DateLanguage::English => "just now",
+            DateLanguage::Chinese => "刚刚",
+        }
+        .to_string();
     }
 
-    fn unit(value: i64, singular: &str, plural: &str) -> String {
-        if value == 1 {
+    let unit = |value: i64, singular: &str, plural: &str, chinese: &str| {
+        if language == DateLanguage::Chinese {
+            format!("{value}{chinese}前")
+        } else if value == 1 {
             format!("1 {singular} ago")
         } else {
             format!("{value} {plural} ago")
         }
-    }
+    };
 
     let mins = delta / 60;
     let hours = delta / 3_600;
     let days = delta / 86_400;
 
     if delta < 60 {
-        unit(delta, "sec", "secs")
+        unit(delta, "sec", "secs", "秒")
     } else if mins < 60 {
-        unit(mins, "min", "mins")
+        unit(mins, "min", "mins", "分钟")
     } else if hours < 24 {
-        unit(hours, "hour", "hours")
+        unit(hours, "hour", "hours", "小时")
     } else if days < 7 {
-        unit(days, "day", "days")
+        unit(days, "day", "days", "天")
     } else if days < 30 {
-        unit(days / 7, "week", "weeks")
+        unit(days / 7, "week", "weeks", "周")
     } else if days < 365 {
-        unit(days / 30, "month", "months")
+        unit(days / 30, "month", "months", "个月")
     } else {
-        unit(days / 365, "year", "years")
+        unit(days / 365, "year", "years", "年")
     }
 }
 
@@ -440,6 +461,15 @@ pub fn format_age_or_date(
     now: std::time::SystemTime,
     timezone: Timezone,
 ) -> String {
+    format_age_or_date_localized(unix_secs, now, timezone, DateLanguage::English)
+}
+
+pub fn format_age_or_date_localized(
+    unix_secs: i64,
+    now: std::time::SystemTime,
+    timezone: Timezone,
+    language: DateLanguage,
+) -> String {
     const MONTHS: [&str; 12] = [
         "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
     ];
@@ -449,10 +479,14 @@ pub fn format_age_or_date(
     };
     let days = now_secs.saturating_sub(unix_secs) / 86_400;
     if days < 7 {
-        return format_relative_time(unix_secs, now);
+        return format_relative_time_localized(unix_secs, now, language);
     }
     if days < 14 {
-        return "last week".to_string();
+        return match language {
+            DateLanguage::English => "last week",
+            DateLanguage::Chinese => "上周",
+        }
+        .to_string();
     }
     let civil = |secs: i64| {
         let offset = timezone.offset_seconds_at(secs);
@@ -461,15 +495,25 @@ pub fn format_age_or_date(
             .ok()
     };
     let (Some(date), Some(today)) = (civil(unix_secs), civil(now_secs)) else {
-        return format_relative_time(unix_secs, now);
+        return format_relative_time_localized(unix_secs, now, language);
     };
     let month = MONTHS[usize::try_from(date.month() - 1).unwrap_or(0)];
+    if language == DateLanguage::Chinese {
+        return if date.year() == today.year() {
+            format!("{}月{}日", date.month(), date.day())
+        } else {
+            format!("{}年{}月{}日", date.year(), date.month(), date.day())
+        };
+    }
     if date.year() == today.year() {
         format!("{month} {}", date.day())
     } else {
         format!("{month} {}, {}", date.day(), date.year())
     }
 }
+
+#[cfg(test)]
+mod localized_tests;
 
 #[cfg(test)]
 mod tests {

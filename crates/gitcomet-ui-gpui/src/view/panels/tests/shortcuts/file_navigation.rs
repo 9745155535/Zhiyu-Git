@@ -325,14 +325,26 @@ fn commit_details_file_list_keys_preview_without_moving_focus(cx: &mut gpui::Tes
     });
     draw_and_drain_test_window(cx);
 
-    // Presses `key` and waits for the store to open `files[expected]`.
+    let preview_path = |cx: &mut gpui::VisualTestContext| {
+        cx.update(|_, app| {
+            view.read(app)
+                .details_pane
+                .read(app)
+                .commit_file_preview_target()
+                .and_then(DiffTarget::file_path)
+                .map(std::path::Path::to_owned)
+        })
+    };
+    // List navigation changes only the independent read-only preview.
     let press = |cx: &mut gpui::VisualTestContext, key: &str, expected: usize| {
         cx.simulate_keystrokes(key);
         draw_and_drain_test_window(cx);
-        wait_until_store_diff_target_path(cx, &view, files[expected].path.as_path());
+        wait_until(cx, "right-side commit preview target", |cx| {
+            preview_path(cx).as_ref() == Some(&files[expected].path)
+        });
         sync_store_snapshot(cx, &view);
         assert_eq!(
-            active_commit_diff_target_path(cx, &view),
+            preview_path(cx),
             Some(files[expected].path.clone()),
             "after `{key}`"
         );
@@ -342,7 +354,7 @@ fn commit_details_file_list_keys_preview_without_moving_focus(cx: &mut gpui::Tes
         draw_and_drain_test_window(cx);
         sync_store_snapshot(cx, &view);
         assert_eq!(
-            active_commit_diff_target_path(cx, &view),
+            preview_path(cx),
             Some(files[expected].path.clone()),
             "`{key}` must not move"
         );
@@ -358,12 +370,11 @@ fn commit_details_file_list_keys_preview_without_moving_focus(cx: &mut gpui::Tes
     draw_and_drain_test_window(cx);
     wait_until(cx, "page down to leave the first files", |cx| {
         sync_store_snapshot(cx, &view);
-        active_commit_diff_target_path(cx, &view)
-            .is_some_and(|path| path != files[0].path && path != files[1].path)
+        preview_path(cx).is_some_and(|path| path != files[0].path && path != files[1].path)
     });
     let page_ix = files
         .iter()
-        .position(|file| Some(&file.path) == active_commit_diff_target_path(cx, &view).as_ref())
+        .position(|file| Some(&file.path) == preview_path(cx).as_ref())
         .unwrap();
     assert!(page_ix > 2 && page_ix < 63, "page_ix={page_ix}");
 
@@ -374,6 +385,11 @@ fn commit_details_file_list_keys_preview_without_moving_focus(cx: &mut gpui::Tes
     });
     assert!(offset_y < px(0.0), "offset_y={offset_y:?}");
     press(cx, "home", 0);
+    assert_eq!(
+        active_commit_diff_target_path(cx, &view),
+        Some(files[0].path.clone()),
+        "preview navigation preserves the central diff target"
+    );
     unchanged(cx, "shift-down", 0);
 
     cx.update(|window, app| {
@@ -1349,7 +1365,7 @@ fn the_diff_controls_name_their_keys(cx: &mut gpui::TestAppContext) {
     )));
     repo.diff_state.diff_file_rev = 1;
     apply_state(cx, &view, app_state_with_active_repo(repo));
-    cx.simulate_resize(gpui::size(px(1600.0), px(900.0)));
+    cx.simulate_resize(gpui::size(px(1900.0), px(900.0)));
     draw_and_drain_test_window(cx);
 
     let bar = cx.debug_bounds("diff_bottom_bar").unwrap();
@@ -1379,12 +1395,22 @@ fn the_diff_controls_name_their_keys(cx: &mut gpui::TestAppContext) {
         ("diff_bar_stage", "Stage this file (Space)".to_string()),
         (
             "diff_prev_hunk",
-            "Previous change (F2 / Shift+F7 / Up)".to_owned(),
+            format!(
+                "{} (F2 / Shift+F7 / Up)",
+                crate::i18n::tr("Previous change")
+            ),
         ),
-        ("diff_split", format!("Split diff view ({})", alt("S"))),
+        (
+            "diff_split",
+            format!("{} ({})", crate::i18n::tr("Split diff view"), alt("S")),
+        ),
         (
             "diff_edit",
-            format!("Edit the working-tree file ({})", alt("E")),
+            format!(
+                "{} ({})",
+                crate::i18n::tr("Edit the working-tree file"),
+                alt("E")
+            ),
         ),
     ] {
         let bounds = cx

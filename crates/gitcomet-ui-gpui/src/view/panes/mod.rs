@@ -7,8 +7,8 @@ mod reflog;
 mod sidebar;
 
 pub(super) use details::{
-    CommitRewordDraft, CommitRewordSubmission, ComparisonCardCache, ComparisonOrderCache,
-    DetailsPaneInit, DetailsPaneView,
+    CommitPreviewRequest, CommitRewordDraft, CommitRewordSubmission, ComparisonCardCache,
+    ComparisonOrderCache, DetailsPaneInit, DetailsPaneView,
 };
 pub(crate) use diff::DiffRenderer;
 pub(in crate::view) use diff::DiffRendererInit;

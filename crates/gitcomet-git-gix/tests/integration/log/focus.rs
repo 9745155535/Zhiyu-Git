@@ -48,6 +48,68 @@ fn summaries(repo: &dyn GitRepository, mode: HistoryMode, focus: &HistoryFocusSe
 }
 
 #[test]
+fn aggregate_branch_focus_is_live_and_keeps_mainline_separate_without_checkout() {
+    let dir = forked_repo();
+    let path = dir.path();
+    run_git(path, &["merge", "--no-ff", "-qm", "integrate", "feature"]);
+    run_git(path, &["branch", "-D", "feature"]);
+    run_git(path, &["checkout", "-qb", "其他/项目", "HEAD~1"]);
+    run_git(path, &["commit", "--allow-empty", "-qm", "other-only"]);
+    run_git(path, &["checkout", "-q", "master"]);
+    run_git(path, &["checkout", "--orphan", "unrelated-temporary"]);
+    run_git(
+        path,
+        &["commit", "--allow-empty", "-qm", "unrelated-ref-only"],
+    );
+    run_git(path, &["update-ref", "refs/internal/unrelated", "HEAD"]);
+    run_git(path, &["update-ref", "refs/stash", "HEAD"]);
+    run_git(path, &["checkout", "-q", "master"]);
+    run_git(path, &["branch", "-D", "unrelated-temporary"]);
+    std::fs::write(path.join("保护.txt"), "staged\n").unwrap();
+    run_git(path, &["add", "."]);
+    std::fs::write(path.join("保护.txt"), "unstaged\n").unwrap();
+    let index = std::fs::read(path.join(".git/index")).unwrap();
+    let head = git_stdout(path, &["rev-parse", "HEAD"]);
+    let repo = GixBackend.open(path).unwrap();
+    let all = HistoryFocusSet::all_branches();
+    let full = summaries(repo.as_ref(), HistoryMode::FullReachable, &all);
+    assert!(full.iter().any(|summary| summary == "on-feature"));
+    assert!(!full.iter().any(|summary| summary == "unrelated-ref-only"));
+    let mainline = summaries(repo.as_ref(), HistoryMode::FirstParent, &all);
+    assert!(mainline.iter().any(|summary| summary == "other-only"));
+    assert!(!mainline.iter().any(|summary| summary == "on-feature"));
+    assert!(
+        !summaries(
+            repo.as_ref(),
+            HistoryMode::FirstParent,
+            &HistoryFocusSet::default()
+        )
+        .iter()
+        .any(|summary| summary == "other-only")
+    );
+    assert_eq!(
+        summaries(
+            repo.as_ref(),
+            HistoryMode::FirstParent,
+            &HistoryFocusSet::from_iter([HistoryFocus::local_branch("其他/项目")])
+        ),
+        vec!["other-only", "on-master", "base"]
+    );
+    assert_eq!(std::fs::read(path.join(".git/index")).unwrap(), index);
+    assert_eq!(
+        std::fs::read_to_string(path.join("保护.txt")).unwrap(),
+        "unstaged\n"
+    );
+    assert_eq!(git_stdout(path, &["rev-parse", "HEAD"]), head);
+    run_git(path, &["update-ref", "refs/heads/后来添加", "HEAD^2"]);
+    assert!(
+        summaries(repo.as_ref(), HistoryMode::FirstParent, &all)
+            .iter()
+            .any(|summary| summary == "on-feature")
+    );
+}
+
+#[test]
 fn focusing_a_local_branch_walks_only_that_branch() {
     let dir = forked_repo();
     let repo = GixBackend.open(dir.path()).unwrap();

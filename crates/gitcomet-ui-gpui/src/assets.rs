@@ -215,4 +215,44 @@ mod tests {
         let icon = super::window_icon().expect("the window icon decodes");
         assert!(icon.width() > 0 && icon.height() > 0);
     }
+
+    #[test]
+    fn selected_fork_artwork_renders_its_colours_and_transparency_at_small_sizes() {
+        let registry = Arc::new(AssetRegistry::from(GitCometAssets::default()));
+        let renderer = SvgRenderer::new(registry);
+        for bytes in [
+            include_bytes!("../../../assets/branding/zhiyu-git/logo.svg").as_slice(),
+            include_bytes!("../../../assets/branding/zhiyu-git/mark.svg").as_slice(),
+        ] {
+            let parsed = renderer
+                .parse_svg(bytes)
+                .expect("selected icon SVG wrapper");
+            for edge in [16, 32, 128] {
+                let image = renderer
+                    .render_parsed(
+                        &parsed,
+                        SvgSize::ExactSize(size(DevicePixels(edge), DevicePixels(edge))),
+                    )
+                    .expect("embedded selected PNG renders");
+                let pixels = image.as_bytes(0).unwrap().as_chunks::<4>().0;
+                assert!(
+                    pixels.iter().any(|pixel| pixel[3] == 0),
+                    "transparent corners at {edge}"
+                );
+                assert!(
+                    pixels
+                        .iter()
+                        .any(|pixel| pixel[3] > 200
+                            && pixel[..3].iter().all(|channel| *channel > 210)),
+                    "white branch at {edge}"
+                );
+                assert!(
+                    pixels.iter().any(|pixel| pixel[3] > 200
+                        && pixel[..3].iter().max().unwrap() - pixel[..3].iter().min().unwrap()
+                            > 100),
+                    "coloured seal at {edge}"
+                );
+            }
+        }
+    }
 }

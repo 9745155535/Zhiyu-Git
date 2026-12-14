@@ -50,6 +50,7 @@ pub(crate) struct PaneStore {
     pub policy: DiffPanePolicy,
     owner_policy: DiffPanePolicy,
     linked: bool,
+    owner_changes: bool,
 }
 
 impl From<Arc<AppStore>> for PaneStore {
@@ -62,6 +63,7 @@ impl From<Arc<AppStore>> for PaneStore {
             policy: DiffPanePolicy::default(),
             owner_policy: DiffPanePolicy::default(),
             linked: false,
+            owner_changes: false,
         }
     }
 }
@@ -103,6 +105,7 @@ impl PaneStore {
             policy: DiffPanePolicy::read_only(),
             owner_policy: DiffPanePolicy::read_only(),
             linked: false,
+            owner_changes: false,
         }
     }
 
@@ -128,6 +131,10 @@ impl PaneStore {
     pub fn set_policy(&mut self, policy: DiffPanePolicy) {
         self.owner_policy = policy;
         self.apply_policy();
+    }
+
+    pub(in crate::view) fn owner_handles_changes(&mut self, enabled: bool) {
+        self.owner_changes = enabled;
     }
 
     /// Follows the bound session onto or off a linked worktree. Staging and
@@ -221,10 +228,28 @@ impl PaneStore {
         self.store.upgrade().map(|store| store.snapshot())
     }
 
+    fn admit_message(&self, msg: impl Into<Msg>) -> Option<Msg> {
+        let msg = msg.into();
+        let owned = self.owner_changes
+            && matches!(
+                &msg,
+                Msg::ApplyPreparedDiffPatch { .. }
+                    | Msg::StagePath { .. }
+                    | Msg::UnstagePath { .. }
+                    | Msg::StagePaths { .. }
+                    | Msg::UnstagePaths { .. }
+                    | Msg::StageHunk { .. }
+                    | Msg::UnstageHunk { .. }
+                    | Msg::ApplyWorktreePatch { .. }
+                    | Msg::SaveWorktreeFile { .. }
+            );
+        (!self.read_only && !owned).then_some(msg)
+    }
+
     pub fn dispatch(&self, msg: impl Into<Msg>) {
-        if self.read_only {
+        let Some(msg) = self.admit_message(msg) else {
             return;
-        }
+        };
         let Some(store) = self.store.upgrade() else {
             return;
         };
@@ -254,7 +279,7 @@ impl PaneStore {
             Some(path) if target.worktree().is_none() => target.in_worktree(path.clone()),
             _ => target,
         };
-        let session = match msg.into() {
+        let session = match msg {
             Msg::SelectDiff {
                 repo_id: id,
                 target,

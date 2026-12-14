@@ -129,6 +129,11 @@ pub(super) fn git_operation_finished(
         git_hook_activity::finished(repo, operation_id, outer_outcome, duration);
     }
     if outer_outcome == crate::model::GitOperationOuterOutcome::Cancelled
+        && state.repos.iter().any(|repo| {
+            repo.id == repo_id
+                && !repo.is_backend_parked()
+                && matches!(repo.open, crate::model::Loadable::Ready(()))
+        })
         && !effects
             .iter()
             .any(|effect| matches!(effect, Effect::LoadLog { repo_id: id, .. } if *id == repo_id))

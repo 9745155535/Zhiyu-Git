@@ -40,6 +40,7 @@ fn finish_pull(repos: &mut RepositoryRuntimes, state: &mut AppState, error: Erro
         Msg::Internal(InternalMsg::RepoCommandFinished {
             repo_id: RepoId(1),
             command: RepoCommandKind::Pull {
+                checked: None,
                 mode: PullMode::Default,
             },
             result: Err(error),

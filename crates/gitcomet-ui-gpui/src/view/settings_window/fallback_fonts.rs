@@ -31,7 +31,7 @@ impl FontPickers {
         let fallback_search = cx.new(|cx| {
             components::TextInput::new(
                 components::TextInputOptions {
-                    placeholder: "Search fonts to add".into(),
+                    placeholder: crate::i18n::tr("Search fonts to add").into(),
                     ..Default::default()
                 },
                 window,
@@ -68,9 +68,9 @@ impl SettingsWindowView {
         let preferences = font_preferences::current(cx);
         let families = preferences.fallback_families();
         let label = if families.is_empty() {
-            "Automatic".into()
+            crate::i18n::tr("Automatic").into()
         } else {
-            format!("{} custom", families.len()).into()
+            crate::i18n::format!("{} custom", "{} 项自定义", families.len()).into()
         };
         let expanded = self.expanded_section == Some(SettingsSection::FallbackFonts);
         let card = card.child(
@@ -111,7 +111,7 @@ impl SettingsWindowView {
                     self.link_row(
                         "settings_install_fonts",
                         "Install fonts",
-                        "Noto fonts".into(),
+                        crate::i18n::tr("Noto fonts").into(),
                         theme,
                     )
                     .on_activate(
@@ -126,7 +126,8 @@ impl SettingsWindowView {
                     div()
                         .px_2()
                         .py_1()
-                        .text_size(theme.ui_text(12.0))
+                        .text_size(self.settings_text(theme, 14.0))
+                        .line_height(self.settings_text(theme, 22.0))
                         .text_color(theme.colors.foreground.secondary)
                         .child(font_installation_hint()),
                 ),
@@ -167,34 +168,40 @@ impl SettingsWindowView {
                     div()
                         .flex_none()
                         .text_color(theme.colors.foreground.secondary)
-                        .child("Unavailable"),
+                        .child(crate::i18n::tr("Unavailable")),
                 )
             })
             .child(
-                components::Button::new(format!("settings_fallback_font_{family}_up"), "Up")
-                    .disabled(index == 0)
-                    .on_click(theme, cx, move |this, _, _, cx| {
-                        this.move_fallback_font(index, -1, cx)
-                    })
-                    .aria_label(format!("Move {family} up")),
+                components::Button::new(
+                    format!("settings_fallback_font_{family}_up"),
+                    crate::i18n::tr("Up"),
+                )
+                .disabled(index == 0)
+                .on_click(theme, cx, move |this, _, _, cx| {
+                    this.move_fallback_font(index, -1, cx)
+                })
+                .aria_label(crate::i18n::format!("Move {family} up", "上移 {family}")),
             )
             .child(
-                components::Button::new(format!("settings_fallback_font_{family}_down"), "Down")
-                    .disabled(index + 1 == count)
-                    .on_click(theme, cx, move |this, _, _, cx| {
-                        this.move_fallback_font(index, 1, cx)
-                    })
-                    .aria_label(format!("Move {family} down")),
+                components::Button::new(
+                    format!("settings_fallback_font_{family}_down"),
+                    crate::i18n::tr("Down"),
+                )
+                .disabled(index + 1 == count)
+                .on_click(theme, cx, move |this, _, _, cx| {
+                    this.move_fallback_font(index, 1, cx)
+                })
+                .aria_label(crate::i18n::format!("Move {family} down", "下移 {family}")),
             )
             .child(
                 components::Button::new(
                     format!("settings_fallback_font_{family}_remove"),
-                    "Remove",
+                    crate::i18n::tr("Remove"),
                 )
                 .on_click(theme, cx, move |this, _, _, cx| {
                     this.remove_fallback_font(index, cx)
                 })
-                .aria_label(format!("Remove {family}")),
+                .aria_label(crate::i18n::format!("Remove {family}", "移除 {family}")),
             )
     }
 
@@ -325,7 +332,10 @@ impl SettingsWindowView {
                 let _ = view.update(cx, |this, cx| {
                     this.push_main_window_toast(
                         components::ToastKind::Error,
-                        format!("Could not save fallback fonts. {error}"),
+                        crate::i18n::format!(
+                            "Could not save fallback fonts. {error}",
+                            "无法保存备用字体设置。{error}"
+                        ),
                         cx,
                     );
                 });

@@ -12,6 +12,7 @@
 //! rows reuse the very menus their sidebar rows open, rather than a second list
 //! of actions to keep in step.
 
+use super::context_menu::extras::picker_caption;
 use super::*;
 use crate::kit::click::PointerClickExt as _;
 
@@ -406,24 +407,14 @@ pub(super) fn layer(
                 if !disabled {
                     nav_ix += 1;
                 }
-                let (icon_slot, tone) = crate::view::menu_presentation::entry_presentation(
-                    label.as_ref(),
-                    icon,
-                    reserve_icon_column,
-                );
                 list = list.child(
-                    components::ContextMenuEntry::new(
-                        ("picker_row_action", ix),
-                        components::ContextMenuText::new(label),
-                    )
-                    .icon(icon_slot)
-                    .tone(tone)
-                    .disabled(disabled)
-                    .selected(selected)
-                    .on_select(theme, ui_scale_percent, cx, move |this, _e, window, cx| {
-                        activate(this, (*action).clone(), window, cx);
-                    })
-                    .debug_selector(move || format!("picker_row_action_{ix}")),
+                    picker_action_entry(ix, label, icon, reserve_icon_column, action.as_ref())
+                        .disabled(disabled)
+                        .selected(selected)
+                        .on_select(theme, ui_scale_percent, cx, move |this, _e, window, cx| {
+                            activate(this, (*action).clone(), window, cx);
+                        })
+                        .debug_selector(move || format!("picker_row_action_{ix}")),
                 );
             }
             // Clicked rather than keyboard-selected, and no row menu has one.
@@ -566,4 +557,25 @@ pub(super) fn layer(
             ))
             .into_any_element(),
     )
+}
+
+fn picker_action_entry(
+    index: usize,
+    label: SharedString,
+    icon: Option<SharedString>,
+    reserve_icon_column: bool,
+    action: &ContextMenuAction,
+) -> components::ContextMenuEntry {
+    let (slot, tone) = crate::view::menu_presentation::entry_presentation(
+        label.as_ref(),
+        icon,
+        reserve_icon_column,
+    );
+    components::ContextMenuEntry::new(
+        ("picker_row_action", index),
+        picker_caption(label.clone(), action),
+    )
+    .debug_label(label)
+    .icon(slot)
+    .tone(tone)
 }

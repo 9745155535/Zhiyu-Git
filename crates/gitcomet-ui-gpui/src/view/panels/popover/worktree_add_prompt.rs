@@ -1,4 +1,5 @@
 use super::*;
+use crate::i18n::tr;
 use crate::kit::interaction as controls;
 use gitcomet_core::domain::{Remote, RemoteBranch, Upstream};
 use gitcomet_core::services::WorktreeCheckout;
@@ -222,6 +223,20 @@ fn new_branch_checkout(
     })
 }
 
+fn new_branch_inputs(this: &PopoverHost, theme: AppTheme) -> [AnyElement; 2] {
+    [
+        input_label(theme, tr("New branch name")).into_any_element(),
+        div()
+            .debug_selector(|| "worktree_add_new_branch".to_string())
+            .px_2()
+            .pb_1()
+            .w_full()
+            .min_w(px(0.0))
+            .child(this.worktree_new_branch_input.clone())
+            .into_any_element(),
+    ]
+}
+
 pub(super) fn panel(
     this: &mut PopoverHost,
     repo_id: RepoId,
@@ -245,9 +260,9 @@ pub(super) fn panel(
     });
     // Unticked, a branch that is checked out already opens where it is.
     let submit = match checked_out {
-        Some(_) => components::Button::new("worktree_add_open", "Open worktree")
+        Some(_) => components::Button::new("worktree_add_open", tr("Open worktree"))
             .separated_end_slot(super::hotkey_hint(theme, "worktree_add_open_hint", "Enter")),
-        None => components::Button::new("worktree_add_go", "Add")
+        None => components::Button::new("worktree_add_go", tr("Add"))
             .disabled(!can_submit)
             .separated_end_slot(super::hotkey_hint(theme, "worktree_add_go_hint", "Enter")),
     };
@@ -321,9 +336,9 @@ pub(super) fn panel(
         .flex()
         .flex_col()
         .w(scaled_px(640.0))
-        .child(popover_title(theme, "Add worktree"))
+        .child(popover_title(theme, tr("Add worktree")))
         .child(super::popover_rule(theme))
-        .child(input_label(theme, "Worktree folder"))
+        .child(input_label(theme, tr("Worktree folder")))
         .child(
             div()
                 .px_2()
@@ -340,7 +355,7 @@ pub(super) fn panel(
                         .child(this.worktree_path_input.clone()),
                 )
                 .child(
-                    components::Button::new("worktree_browse", "Browse")
+                    components::Button::new("worktree_browse", tr("Browse"))
                         .focus_handle(this.worktree_browse_focus_handle.clone())
                         .style(components::ButtonStyle::Outlined)
                         .on_click(theme, cx, move |this, _e, window, cx| {
@@ -425,19 +440,13 @@ pub(super) fn panel(
                     .pb_1()
                     .text_size(theme.ui_text(12.0))
                     .text_color(theme.colors.foreground.secondary)
-                    .child("Not a local branch: the worktree starts on a detached HEAD."),
+                    .child(tr(
+                        "Not a local branch: the worktree starts on a detached HEAD.",
+                    )),
             )
         })
         .when(create_branch, |panel| {
-            panel.child(input_label(theme, "New branch name")).child(
-                div()
-                    .debug_selector(|| "worktree_add_new_branch".to_string())
-                    .px_2()
-                    .pb_1()
-                    .w_full()
-                    .min_w(px(0.0))
-                    .child(this.worktree_new_branch_input.clone()),
-            )
+            panel.children(new_branch_inputs(this, theme))
         })
         .when_some(checked_out, |panel, notice| {
             panel.child(

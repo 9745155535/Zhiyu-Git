@@ -1,0 +1,16 @@
+{
+  "mode": "内置 image_gen",
+  "purpose": "校正预览中的同步计数与尚未导入空间状态",
+  "screens": [
+    {
+      "key": "01-git-log-v2",
+      "source": "D:\\GitComet-IDEA\\assets\\design-previews\\2026-12-11-ui-v1\\01-git-log.png",
+      "prompt": "Edit the supplied 枝域 Git desktop UI screenshot with ONE precise UI text correction: in the TOP project toolbar, the button immediately to the right of the dev branch selector currently says 拉取 with a red ↓3. Remove only that red ↓3 counter from that TOP button so it simply shows the download icon and 拉取. Keep the left sidebar hub-oa row as ↑2, hub-oa-h5 as ↓3, and hub-oa-web with no count. Keep the top 推送 ↑2 button unchanged. This makes the active hub-oa project's counts consistent. Preserve every other layout, text, typography, logo, graph, color, panel and detail exactly. No new elements, no crop, no redesign. Full opaque screenshot."
+    },
+    {
+      "key": "03-workspace-manager-v2",
+      "source": "D:\\GitComet-IDEA\\assets\\design-previews\\2026-12-11-ui-v1\\03-workspace-manager.png",
+      "prompt": "Edit the supplied 枝域 Git workspace-manager UI screenshot with ONE precise state correction: in the far LEFT saved workspace navigation, keep only the selected 开发环境 row and its 3 project count. Remove the two saved-list rows 测试环境 and 紧急修复 (including their folder icons and counts), leaving clean pale sidebar background there. They have not been imported yet. Do NOT remove or alter the same two names in the RIGHT import drawer: its checked 测试环境 and 紧急修复 candidates, 可导入 badges, 2-selected footer, and 导入所选（2） button must stay unchanged. Also retain the disabled already-imported 开发环境 candidate on the right. Preserve every other layout, text, typography, logo, colors, project paths, cards, header and bottom buttons exactly. No crop, no redesign. Full opaque screenshot."
+    }
+  ]
+}

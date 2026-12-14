@@ -240,7 +240,15 @@ fn background_authentication_continuation_survives_leaving_the_warm_set() {
     let ids = AtomicU64::new(1);
     let id = open_repo_ready(&mut repos, &ids, &mut state, "/tmp/auth-background");
     state.repos[0].repository_mode = Some(gitcomet_core::domain::RepositoryMode::WorkingTree);
-    reduce(&mut repos, &ids, &mut state, Msg::Push { repo_id: id });
+    reduce(
+        &mut repos,
+        &ids,
+        &mut state,
+        Msg::Push {
+            checked: None,
+            repo_id: id,
+        },
+    );
     assert_eq!(state.repos[0].push_in_flight, 1);
     for path in [
         "/tmp/auth-other-1",
@@ -260,7 +268,7 @@ fn background_authentication_continuation_survives_leaving_the_warm_set() {
         &mut state,
         Msg::Internal(InternalMsg::RepoCommandFinished {
             repo_id: id,
-            command: RepoCommandKind::Push,
+            command: RepoCommandKind::Push { checked: None },
             result: Err(Error::new(ErrorKind::Backend(
                 "fatal: could not read Password for 'https://alice@example.com': terminal prompts disabled".into(),
             ))),
@@ -303,7 +311,7 @@ fn background_authentication_continuation_survives_leaving_the_warm_set() {
         &mut state,
         Msg::Internal(InternalMsg::RepoCommandFinished {
             repo_id: id,
-            command: RepoCommandKind::Push,
+            command: RepoCommandKind::Push { checked: None },
             result: Ok(gitcomet_core::services::CommandOutput::default()),
         }),
     );
@@ -797,7 +805,10 @@ fn a_push_finishing_after_its_tab_goes_cold_parks_without_failing_its_refresh() 
             .cloned()
             .expect("pushing tab")
     };
-    store.dispatch(Msg::Push { repo_id: id });
+    store.dispatch(Msg::Push {
+        checked: None,
+        repo_id: id,
+    });
     wait_until("push to start", || tab(&store).push_in_flight == 1);
     for path in &tabs[1..] {
         open_repo_and_wait(&store, path);

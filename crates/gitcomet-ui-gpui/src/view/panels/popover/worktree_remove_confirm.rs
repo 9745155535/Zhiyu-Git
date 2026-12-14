@@ -11,7 +11,7 @@ pub(super) fn panel(
     let theme = AppTheme::current(cx);
     let delete_branch = this.worktree_remove_delete_branch;
 
-    let mut dialog = ConfirmDialog::new("Remove worktree", DIALOG_420_WIDTH).text(
+    let mut dialog = ConfirmDialog::new(crate::i18n::tr("Remove worktree"), DIALOG_420_WIDTH).text(
         theme,
         crate::view::path_display::home_relative_display(&path).to_string(),
     );
@@ -40,7 +40,9 @@ pub(super) fn panel(
         if delete_branch {
             dialog = dialog.note(
                 theme,
-                "The branch is deleted after the worktree. An unmerged branch asks first.",
+                crate::i18n::tr(
+                    "The branch is deleted after the worktree. An unmerged branch asks first.",
+                ),
             );
         }
     }
@@ -53,7 +55,7 @@ pub(super) fn panel(
             theme,
             cx,
         ),
-        components::Button::new("worktree_remove_go", "Remove")
+        components::Button::new("worktree_remove_go", crate::i18n::tr("Remove"))
             .style(components::ButtonStyle::Danger)
             .on_click(theme, cx, move |this, _e, _w, cx| {
                 this.store.dispatch(Msg::RemoveWorktree {

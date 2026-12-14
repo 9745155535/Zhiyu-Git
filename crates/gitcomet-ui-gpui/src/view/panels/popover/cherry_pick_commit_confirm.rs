@@ -40,11 +40,17 @@ pub(super) fn panel(
         this.close_popover_and_restore_focus(window, cx);
     };
 
-    let mut dialog = ConfirmDialog::new("Commit cherry-picked commit?", DIALOG_380_WIDTH)
-        .text(theme, format!("Apply {short} to the current branch?"))
-        .note(theme, "Commit the cherry-picked change immediately?");
+    let mut dialog = ConfirmDialog::new(
+        crate::i18n::tr("Commit cherry-picked commit?"),
+        DIALOG_380_WIDTH,
+    )
+    .text(theme, format!("Apply {short} to the current branch?"))
+    .note(
+        theme,
+        crate::i18n::tr("Commit the cherry-picked change immediately?"),
+    );
     if mainline.pending {
-        dialog = dialog.note(theme, "Checking the commit's parents…");
+        dialog = dialog.note(theme, crate::i18n::tr("Checking the commit's parents…"));
     }
     if is_merge {
         dialog = dialog.section(commit_mainline::mainline_section(
@@ -70,7 +76,7 @@ pub(super) fn panel(
             .items_center()
             .gap_1()
             .child(
-                components::Button::new("cherry_pick_commit_no", "No")
+                components::Button::new("cherry_pick_commit_no", crate::i18n::tr("No"))
                     .style(components::ButtonStyle::Outlined)
                     .disabled(actions_disabled)
                     .on_click(theme, cx, {
@@ -79,7 +85,7 @@ pub(super) fn panel(
                     }),
             )
             .child(
-                components::Button::new("cherry_pick_commit_yes", "Yes")
+                components::Button::new("cherry_pick_commit_yes", crate::i18n::tr("Yes"))
                     .style(components::ButtonStyle::Filled)
                     .disabled(actions_disabled)
                     .on_click(theme, cx, move |this, _e, window, cx| {

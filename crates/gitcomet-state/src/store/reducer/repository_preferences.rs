@@ -114,7 +114,9 @@ pub(super) fn apply(state: &mut AppState, snapshot: RepositoryPreferencesSnapsho
         }
         let repo = &mut state.repos[ix];
         let walk = repo.history_walk();
-        repo.history_state.history_scope = preferences.history_mode;
+        if repo.history_state.workspace_history_owner.is_none() {
+            repo.history_state.history_scope = preferences.history_mode;
+        }
         repo.shared_preferences = Some(snapshot.clone());
         repo.branch_sidebar_rev += 1;
         if repo.history_walk() != walk {

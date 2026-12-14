@@ -90,6 +90,7 @@ fn incoming_tracking_lazy_tabs_reconcile_selection_pull_and_other_window_checkou
             && incoming_count(state, &clone) == Some(3)
     });
     store.dispatch(Msg::Pull {
+        checked: None,
         repo_id,
         mode: PullMode::FastForwardOnly,
     });

@@ -73,6 +73,7 @@ mod log;
 mod maintenance;
 mod mergetool;
 mod mergetool_builtin;
+mod network_destination;
 pub(crate) mod object_store;
 mod operation_guards;
 mod patch;
@@ -81,14 +82,18 @@ mod porcelain;
 mod pull;
 mod remotes;
 mod remotes_push;
+mod selected_commit;
 mod shared;
 mod shared_ranges;
 mod signatures;
+mod staged_commit;
 mod status;
 mod submodules;
 mod tags;
 mod text_attributes;
 mod text_decode;
+mod workspace_repository;
+mod workspace_revert;
 mod worktrees;
 
 #[derive(Clone, Debug, Default, Eq, Hash, PartialEq)]
@@ -715,6 +720,25 @@ pub(crate) fn allow_test_repo_local_mergetool_command(workdir: &Path, tool_name:
 }
 
 impl GitRepository for GixRepo {
+    fn prepare_workspace_revert(
+        &self,
+        selection: &gitcomet_core::services::StagedCommit,
+        mode: gitcomet_core::workspace_revert::WorkspaceRevertMode,
+        cancellation: &CancellationToken,
+    ) -> Result<Arc<gitcomet_core::workspace_revert::PreparedWorkspaceRevert>> {
+        let _operation = self.operation_lease()?;
+        self.require_working_tree()?;
+        self.prepare_workspace_revert_impl(selection, mode, cancellation)
+    }
+
+    fn begin_workspace_revert(
+        &self,
+        prepared: Arc<gitcomet_core::workspace_revert::PreparedWorkspaceRevert>,
+        cancellation: &CancellationToken,
+    ) -> Result<Box<dyn gitcomet_core::workspace_revert::WorkspaceRevertTransaction>> {
+        self.begin_workspace_revert_impl(prepared, cancellation)
+    }
+
     fn acquire_operation_lease(&self) -> Result<gitcomet_core::services::RepositoryOperationLease> {
         let operation = self.operation_lease()?;
         Ok(gitcomet_core::services::RepositoryOperationLease::new(
@@ -1218,6 +1242,28 @@ impl GitRepository for GixRepo {
         self.head_path_is_gitlink_impl(path)
     }
 
+    fn configured_head_tracking(
+        &self,
+        cancellation: &CancellationToken,
+    ) -> Result<gitcomet_core::domain::HeadTracking> {
+        use gitcomet_core::domain::HeadTracking;
+        let _operation = self.operation_lease()?;
+        cancellation.check_cancelled()?;
+        let Some(branch) = self.current_branch_name()? else {
+            return Ok(HeadTracking::Detached);
+        };
+        let upstream = self.configured_branch_upstream(&branch)?;
+        cancellation.check_cancelled()?;
+        Ok(match upstream {
+            Some(upstream) => HeadTracking::Tracking {
+                branch,
+                upstream,
+                divergence: None,
+            },
+            None => HeadTracking::Untracked { branch },
+        })
+    }
+
     fn head_tracking(
         &self,
         cancellation: &CancellationToken,
@@ -1545,6 +1591,32 @@ impl GitRepository for GixRepo {
         self.require_working_tree()?;
         self.commit_with_identity_impl(message, identity, false, hooks)
     }
+    fn commit_selected_with_hooks(
+        &self,
+        message: &str,
+        selection: &gitcomet_core::services::SelectedCommit,
+        identity: Option<&gitcomet_core::commit_identity::CommitIdentity>,
+        hooks: GitHooks,
+    ) -> Result<CommitOperationOutcome> {
+        let _operation = self.operation_lease()?;
+        self.require_working_tree()?;
+        self.commit_selected_impl(message, selection, identity, hooks)
+    }
+    fn staged_commit_fingerprint(&self) -> Result<Option<String>> {
+        self.require_working_tree()?;
+        self.staged_commit_fingerprint_impl().map(Some)
+    }
+    fn commit_staged_with_hooks(
+        &self,
+        message: &str,
+        selection: &gitcomet_core::services::StagedCommit,
+        identity: Option<&gitcomet_core::commit_identity::CommitIdentity>,
+        hooks: GitHooks,
+    ) -> Result<CommitOperationOutcome> {
+        let _operation = self.operation_lease()?;
+        self.require_working_tree()?;
+        self.commit_staged_impl(message, selection, identity, hooks)
+    }
     fn commit_amend_with_identity(
         &self,
         message: &str,
@@ -1614,6 +1686,11 @@ impl GitRepository for GixRepo {
         self.refs_fingerprint_impl(cancellation)
     }
 
+    fn network_config_signature(&self) -> Result<u64> {
+        let _operation = self.operation_lease()?;
+        self.transport_config_signature_impl(true)
+    }
+
     fn fetch_config_signature(&self) -> Result<u64> {
         let _operation = self.operation_lease()?;
         self.fetch_config_signature_impl()
@@ -1649,6 +1726,25 @@ impl GitRepository for GixRepo {
     ) -> Result<gitcomet_core::tag_push::TagPushPreview> {
         let _operation = self.operation_lease()?;
         self.preview_tag_push_impl(request, cancellation)
+    }
+
+    fn configured_push_destination(
+        &self,
+        cancellation: &CancellationToken,
+    ) -> Result<Option<Upstream>> {
+        let _operation = self.operation_lease()?;
+        self.configured_push_destination_impl(cancellation)
+    }
+
+    fn pull_from_with_output(
+        &self,
+        source: &Upstream,
+        mode: PullMode,
+        scope: PullFetchScope,
+    ) -> Result<CommandOutput> {
+        let _operation = self.operation_lease()?;
+        self.require_working_tree()?;
+        self.pull_from_with_output_impl(source, mode, scope)
     }
 
     fn push_with_output(&self) -> Result<CommandOutput> {
@@ -1861,6 +1957,13 @@ impl GitRepository for GixRepo {
         self.remove_remote_with_output_impl(name)
     }
 
+    fn remote_configuration(
+        &self,
+        cancellation: &CancellationToken,
+    ) -> Result<Vec<gitcomet_core::remote_url::RemoteConfiguration>> {
+        self.remote_configuration_impl(cancellation)
+    }
+
     fn set_remote_url_with_output(
         &self,
         name: &str,
@@ -2008,6 +2111,34 @@ impl GitRepository for GixRepo {
         let metadata = self.list_ref_metadata_impl()?;
         cancellation.check_cancelled()?;
         Ok(metadata)
+    }
+
+    fn clone_workspace_repository(
+        &self,
+        path: &Path,
+        checkout: &WorktreeCheckout,
+        cancellation: &CancellationToken,
+    ) -> Result<CommandOutput> {
+        let _operation = self.operation_lease()?;
+        self.clone_workspace_repository_impl(path, checkout, cancellation)
+    }
+
+    fn clone_workspace_repository_head(
+        &self,
+        path: &Path,
+        cancellation: &CancellationToken,
+    ) -> Result<CommandOutput> {
+        let _operation = self.operation_lease()?;
+        self.clone_workspace_repository_head_impl(path, cancellation)
+    }
+
+    fn copy_workspace_repository(
+        &self,
+        path: &Path,
+        cancellation: &CancellationToken,
+    ) -> Result<CommandOutput> {
+        let _operation = self.operation_lease()?;
+        self.copy_workspace_repository_impl(path, cancellation)
     }
 
     fn add_worktree_with_output(

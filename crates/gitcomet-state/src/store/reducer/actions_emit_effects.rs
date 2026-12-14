@@ -161,6 +161,10 @@ fn bump_in_flight(
     if !repos.has_repository(&repo_id) {
         return;
     }
+    bump_loaded_or_reviewed_in_flight(state, repo_id, kind);
+}
+
+fn bump_loaded_or_reviewed_in_flight(state: &mut AppState, repo_id: RepoId, kind: InFlightKind) {
     if let Some(repo_state) = state.repos.iter_mut().find(|r| r.id == repo_id) {
         match kind {
             InFlightKind::Pull => {
@@ -340,9 +344,15 @@ pub(super) fn pull(
     state: &mut AppState,
     repo_id: RepoId,
     mode: PullMode,
+    checked: Option<std::sync::Arc<crate::model::CheckedNetworkCommand>>,
 ) -> Vec<Effect> {
-    bump_in_flight(repos, state, repo_id, InFlightKind::WorktreePull);
+    if checked.is_some() {
+        bump_loaded_or_reviewed_in_flight(state, repo_id, InFlightKind::WorktreePull);
+    } else {
+        bump_in_flight(repos, state, repo_id, InFlightKind::WorktreePull);
+    }
     vec![Effect::RepoCommand(RepoCommandEffect::Pull {
+        checked,
         repo_id,
         mode,
         scope: state.remote_settings.pull_fetch_scope,
@@ -384,9 +394,15 @@ pub(super) fn push(
     repos: &RepositoryRuntimes,
     state: &mut AppState,
     repo_id: RepoId,
+    checked: Option<std::sync::Arc<crate::model::CheckedNetworkCommand>>,
 ) -> Vec<Effect> {
-    bump_in_flight(repos, state, repo_id, InFlightKind::Push);
+    if checked.is_some() {
+        bump_loaded_or_reviewed_in_flight(state, repo_id, InFlightKind::Push);
+    } else {
+        bump_in_flight(repos, state, repo_id, InFlightKind::Push);
+    }
     vec![Effect::RepoCommand(RepoCommandEffect::Push {
+        checked,
         repo_id,
         auth: None,
     })]
@@ -842,7 +858,7 @@ fn command_may_change_large_file_support(command: &RepoCommandKind) -> bool {
         | RepoCommandKind::FetchRefspecs { .. }
         | RepoCommandKind::PruneMergedBranches
         | RepoCommandKind::PruneLocalTags
-        | RepoCommandKind::Push
+        | RepoCommandKind::Push { .. }
         | RepoCommandKind::PushWithTags { .. }
         | RepoCommandKind::PushAfterCommit { .. }
         | RepoCommandKind::ForcePush
@@ -953,7 +969,7 @@ fn command_clears_pending_force_push_lease(command: &RepoCommandKind) -> bool {
             | RepoCommandKind::MergeRef { .. }
             | RepoCommandKind::SquashRef { .. }
             | RepoCommandKind::PushWithTags { .. }
-            | RepoCommandKind::Push
+            | RepoCommandKind::Push { .. }
             | RepoCommandKind::PushAfterCommit { .. }
             | RepoCommandKind::ForcePush
             | RepoCommandKind::ForcePushWithLease { .. }
@@ -1080,6 +1096,7 @@ pub(super) fn repo_command_finished(
     let Some(repo_state) = state.repos.iter_mut().find(|r| r.id == repo_id) else {
         return Vec::new();
     };
+    let reviewed_unloaded = reviewed_project_is_unloaded(repo_state, &command);
     if command.writes_worktree() {
         repo_state.bump_local_worktree_write_rev();
     }
@@ -1096,12 +1113,7 @@ pub(super) fn repo_command_finished(
             repo_state.push_in_flight = repo_state.push_in_flight.saturating_sub(1);
         }
     }
-    if refresh_remote_branches && !matches!(repo_state.remote_branches, Loadable::Ready(_)) {
-        // A fetch may have updated or pruned refs even when a later phase failed.
-        // Keep a successful pre-command snapshot visible while it is revalidated;
-        // only repositories without usable data need a loading placeholder.
-        repo_state.set_remote_branches(Loadable::Loading);
-    }
+    mark_remote_branch_refresh(repo_state, refresh_remote_branches && !reviewed_unloaded);
     match &command {
         RepoCommandKind::FetchAll
         | RepoCommandKind::FetchRemote { .. }
@@ -1118,7 +1130,7 @@ pub(super) fn repo_command_finished(
             repo_state.bump_ops_rev();
         }
         RepoCommandKind::PushWithTags { .. }
-        | RepoCommandKind::Push
+        | RepoCommandKind::Push { .. }
         | RepoCommandKind::PushAfterCommit { .. }
         | RepoCommandKind::ForcePush
         | RepoCommandKind::ForcePushWithLease { .. }
@@ -1224,6 +1236,9 @@ pub(super) fn repo_command_finished(
                     .map(|entry| entry.summary.clone());
             }
         }
+    }
+    if reviewed_unloaded {
+        return Vec::new();
     }
     if command_succeeded && sync_conflict_session_after_resolution_command(repo_state, &command) {
         repo_state.bump_conflict_rev();
@@ -1382,6 +1397,19 @@ pub(super) fn repo_command_finished(
         }
     }
     effects
+}
+
+fn reviewed_project_is_unloaded(repo: &RepoState, command: &RepoCommandKind) -> bool {
+    command.checked_network().is_some()
+        && (repo.is_backend_parked() || !matches!(repo.open, Loadable::Ready(())))
+}
+
+fn mark_remote_branch_refresh(repo: &mut RepoState, refresh: bool) {
+    // A fetch can update refs even if its later merge failed. Keep usable data
+    // visible; only a repository without it needs a loading placeholder.
+    if refresh && !matches!(repo.remote_branches, Loadable::Ready(_)) {
+        repo.set_remote_branches(Loadable::Loading);
+    }
 }
 
 fn sync_conflict_session_after_resolution_command(

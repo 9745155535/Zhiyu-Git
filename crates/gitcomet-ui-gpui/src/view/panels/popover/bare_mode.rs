@@ -64,11 +64,14 @@ pub(super) fn panel(
         BareModeConversionState::AwaitingConfirmation(preview) => Some(Arc::clone(preview)),
         _ => None,
     };
-    let mut dialog = ConfirmDialog::new("Disable bare mode", DIALOG_540_WIDTH);
+    let mut dialog = ConfirmDialog::new(crate::i18n::tr("Disable bare mode"), DIALOG_540_WIDTH);
     let busy = conversion.is_busy();
     match &conversion {
         BareModeConversionState::Idle | BareModeConversionState::Previewing => {
-            dialog = dialog.text(theme, "Checking the repository before making changes…");
+            dialog = dialog.text(
+                theme,
+                crate::i18n::tr("Checking the repository before making changes…"),
+            );
         }
         BareModeConversionState::AwaitingConfirmation(preview) => {
             let root: SharedString = preview.root.display().to_string().into();
@@ -80,17 +83,17 @@ pub(super) fn panel(
                 .section(div().px_2().min_w(px(0.0)).child(
                     div().id("bare_mode_head").truncate().child(head.clone()).gitcomet_tooltip(theme, head),
                 ))
-                .text(theme, "Convert this folder into a normal checkout. Git data moves into its .git directory, and working files are created from the HEAD shown above.")
-                .text(theme, "Stop other Git tools, server jobs, and the git-annex assistant using this repository or its linked worktrees before continuing. Keep them stopped until conversion finishes.")
-                .note(theme, "Configured checkout filters may run while working files are created.");
+                .text(theme, crate::i18n::tr("Convert this folder into a normal checkout. Git data moves into its .git directory, and working files are created from the HEAD shown above."))
+                .text(theme, crate::i18n::tr("Stop other Git tools, server jobs, and the git-annex assistant using this repository or its linked worktrees before continuing. Keep them stopped until conversion finishes."))
+                .note(theme, crate::i18n::tr("Configured checkout filters may run while working files are created."));
         }
         BareModeConversionState::Converting => {
-            dialog = dialog.text(theme, "Disabling bare mode. Keep other Git tools stopped while the repository is converted…");
+            dialog = dialog.text(theme, crate::i18n::tr("Disabling bare mode. Keep other Git tools stopped while the repository is converted…"));
         }
         BareModeConversionState::Reopening => {
             dialog = dialog.text(
                 theme,
-                "Verifying and reopening the repository and its linked worktrees…",
+                crate::i18n::tr("Verifying and reopening the repository and its linked worktrees…"),
             );
         }
         BareModeConversionState::Failed(error) => {

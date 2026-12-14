@@ -32,16 +32,35 @@ impl ErrorReport {
         repo_id: RepoId,
         entry: &gitcomet_state::model::CommandLogEntry,
     ) -> Self {
+        Self::command_failure_for_language(repo_id, entry, crate::i18n::is_chinese())
+    }
+
+    fn command_failure_for_language(
+        repo_id: RepoId,
+        entry: &gitcomet_state::model::CommandLogEntry,
+        chinese: bool,
+    ) -> Self {
+        if entry.failure_id == Some(gitcomet_core::error::GitFailureId::BranchCheckedOutElsewhere) {
+            let title = crate::i18n::translate(chinese, "Branch is used in another directory");
+            let advice = crate::i18n::translate(
+                chinese,
+                "Choose another branch or explicitly open that directory. This project stays in its current directory.",
+            );
+            return Self::message(
+                Some(repo_id),
+                format!("{title}\n\n{advice}\n\n{}", entry.summary),
+            );
+        }
         if entry.failure_id != Some(gitcomet_core::error::GitFailureId::WorktreeWouldBeOverwritten)
             || entry.kind != gitcomet_state::model::CommandLogKind::Pull
         {
             return Self::message(Some(repo_id), entry.summary.clone());
         }
 
-        let mut message = format!(
-            "Pull blocked by local changes:\n\n    {}\n\nCommit or stash your changes, then pull again.",
-            entry.command
-        );
+        let title = crate::i18n::translate(chinese, "Pull blocked by local changes");
+        let advice =
+            crate::i18n::translate(chinese, "Commit or stash your changes, then pull again.");
+        let mut message = format!("{title}:\n\n    {}\n\n{advice}", entry.command);
         for output in [&entry.stdout, &entry.stderr] {
             if !output.trim().is_empty() {
                 message.push_str("\n\n");
@@ -89,18 +108,38 @@ pub(crate) enum ErrorAction {
 
 impl ErrorAction {
     pub(crate) fn label(&self) -> String {
+        self.label_for_language(crate::i18n::is_chinese())
+    }
+
+    fn label_for_language(&self, chinese: bool) -> String {
         match self {
             Self::Hosted(action) => action.label().to_string(),
-            Self::ReviewLocalChanges { .. } => "Review local changes".to_string(),
+            Self::ReviewLocalChanges { .. } => {
+                crate::i18n::translate(chinese, "Review local changes").to_owned()
+            }
             Self::SaveEditorAs { format, .. } => {
                 let bom = if format.bom && !format.encoding.is_utf16() {
-                    " with BOM"
+                    if chinese {
+                        "（带 BOM）"
+                    } else {
+                        " with BOM"
+                    }
                 } else {
                     ""
                 };
-                format!("Save as {}{bom}", format.encoding.name())
+                if chinese {
+                    format!("以 {}{bom} 保存", format.encoding.name())
+                } else {
+                    format!("Save as {}{bom}", format.encoding.name())
+                }
             }
-            Self::RevealInEditor { ch, .. } => format!("Go to ‘{ch}’"),
+            Self::RevealInEditor { ch, .. } => {
+                if chinese {
+                    format!("定位到字符“{ch}”")
+                } else {
+                    format!("Go to ‘{ch}’")
+                }
+            }
             Self::OpenUrl { label, .. } => label.clone(),
         }
     }
@@ -284,6 +323,102 @@ mod tests {
     use super::*;
 
     #[test]
+    fn occupied_branch_notice_localizes_recovery_and_keeps_branch_and_directory_verbatim() {
+        use gitcomet_core::error::{GitFailure, GitFailureId};
+        use gitcomet_state::model::{CommandLogEntry, CommandLogKind, CommandSource};
+        let failure = GitFailure::branch_checked_out_elsewhere(
+            "git checkout",
+            "功能/审批",
+            std::path::Path::new("D:/原项目/Working tree"),
+        );
+        let entry = CommandLogEntry {
+            source: CommandSource::User,
+            time: SystemTime::UNIX_EPOCH,
+            ok: false,
+            kind: CommandLogKind::Other,
+            command: "git checkout 功能/审批".into(),
+            summary: format!("Checkout failed:\n\n    {failure}"),
+            stdout: "".into(),
+            stderr: "".into(),
+            announce_success: false,
+            handled_by_prompt: false,
+            failure_id: Some(GitFailureId::BranchCheckedOutElsewhere),
+            hook_operation_id: None,
+            reviewed_network: false,
+        };
+        for (chinese, title) in [
+            (true, "分支正在其他目录使用"),
+            (false, "Branch is used in another directory"),
+        ] {
+            let report = ErrorReport::command_failure_for_language(RepoId(7), &entry, chinese);
+            assert!(report.message.starts_with(title));
+            assert!(report.message.contains("功能/审批"));
+            assert!(report.message.contains("D:/原项目/Working tree"));
+            assert!(report.message.contains(&entry.summary));
+            assert!(
+                report.actions.is_empty(),
+                "opening another directory must remain an explicit choice"
+            );
+        }
+    }
+
+    #[test]
+    fn local_change_recovery_localizes_prose_and_preserves_raw_git_data_and_actions() {
+        use gitcomet_core::error::GitFailureId;
+        use gitcomet_state::model::{CommandLogEntry, CommandLogKind, CommandSource};
+
+        let entry = CommandLogEntry {
+            source: CommandSource::User,
+            time: SystemTime::UNIX_EPOCH,
+            ok: false,
+            kind: CommandLogKind::Pull,
+            command: "git -C \"D:/中文 项目/Working tree\" pull -- origin feature/Unavailable".into(),
+            summary: "Working tree — 自定义服务器错误".into(),
+            stdout: "远端输出：Unavailable / Working tree\n".into(),
+            stderr: "error: 审批/Review local changes.txt would be overwritten\nhint: use git stash --include-untracked\n".into(),
+            announce_success: false,
+            handled_by_prompt: false,
+            failure_id: Some(GitFailureId::WorktreeWouldBeOverwritten),
+            hook_operation_id: None,
+            reviewed_network: true,
+        };
+        for (chinese, title, advice, action_label) in [
+            (
+                true,
+                "本地修改阻止了拉取",
+                "请先提交或储藏修改，再重新拉取。",
+                "查看本地修改",
+            ),
+            (
+                false,
+                "Pull blocked by local changes",
+                "Commit or stash your changes, then pull again.",
+                "Review local changes",
+            ),
+        ] {
+            let report = ErrorReport::command_failure_for_language(RepoId(7), &entry, chinese);
+            assert_eq!(report.repo_id, Some(RepoId(7)));
+            assert_eq!(
+                report.actions,
+                vec![ErrorAction::ReviewLocalChanges { repo_id: RepoId(7) }]
+            );
+            assert_eq!(report.actions[0].label_for_language(chinese), action_label);
+            let notice = ErrorNotice::new(report);
+            assert_eq!(notice.text.summary, title);
+            assert_eq!(notice.text.command.as_deref(), Some(entry.command.as_str()));
+            assert_eq!(notice.text.preview(), Some(advice));
+            let copied = notice.details_for_copy();
+            assert!(copied.contains(entry.stdout.trim_end()), "{copied}");
+            assert!(copied.contains(entry.stderr.trim_end()), "{copied}");
+            let mut other = entry.clone();
+            other.failure_id = Some(GitFailureId::CommandFailed);
+            let unchanged = ErrorReport::command_failure_for_language(RepoId(7), &other, chinese);
+            assert_eq!(unchanged.message, entry.summary);
+            assert!(unchanged.actions.is_empty());
+        }
+    }
+
+    #[test]
     fn a_failed_git_command_splits_into_summary_command_and_output() {
         let text = ErrorText::parse(
             "Push failed:\n\n    git push origin main\n\n     ! [rejected] main -> main (fetch first)\n    error: failed to push some refs",
@@ -388,14 +523,29 @@ mod tests {
             path: "a.txt".into(),
             format,
         };
-        assert_eq!(save(TextFormat::UTF_8).label(), "Save as UTF-8");
+        assert_eq!(
+            save(TextFormat::UTF_8).label_for_language(false),
+            "Save as UTF-8"
+        );
+        assert_eq!(
+            save(TextFormat::UTF_8).label_for_language(true),
+            "以 UTF-8 保存"
+        );
         assert_eq!(
             save(TextFormat {
                 encoding: gitcomet_core::text_format::TextEncoding::UTF_8,
                 bom: true,
             })
-            .label(),
+            .label_for_language(false),
             "Save as UTF-8 with BOM"
+        );
+        assert_eq!(
+            save(TextFormat {
+                encoding: gitcomet_core::text_format::TextEncoding::UTF_8,
+                bom: true,
+            })
+            .label_for_language(true),
+            "以 UTF-8（带 BOM） 保存"
         );
     }
 }

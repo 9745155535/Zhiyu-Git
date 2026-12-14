@@ -43,9 +43,9 @@ pub(super) fn model(this: &PopoverHost, repo_id: RepoId) -> ContextMenuModel {
         tooltips.insert(
             items.len() - 1,
             if loaded.is_some() {
-                "No remotes"
+                crate::i18n::git_menus::text("No remotes")
             } else {
-                "Remotes are still loading"
+                crate::i18n::git_menus::text("Remotes are still loading")
             }
             .into(),
         );

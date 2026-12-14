@@ -1067,6 +1067,7 @@ pub enum Msg {
     Pull {
         repo_id: RepoId,
         mode: PullMode,
+        checked: Option<Arc<crate::model::CheckedNetworkCommand>>,
     },
     PullBranch {
         repo_id: RepoId,
@@ -1093,6 +1094,7 @@ pub enum Msg {
     },
     Push {
         repo_id: RepoId,
+        checked: Option<Arc<crate::model::CheckedNetworkCommand>>,
     },
     PushAfterCommit {
         repo_id: RepoId,

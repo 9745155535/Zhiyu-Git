@@ -488,6 +488,7 @@ fn apply_state_snapshot_routes_command_errors_into_error_toasts(cx: &mut gpui::T
             handled_by_prompt: false,
             failure_id: None,
             hook_operation_id: None,
+            reviewed_network: false,
             source: gitcomet_state::model::CommandSource::User,
         });
     next.active_repo = Some(repo_id);
@@ -537,6 +538,7 @@ fn announced_command(summary: &str) -> gitcomet_state::model::CommandLogEntry {
         handled_by_prompt: false,
         failure_id: None,
         hook_operation_id: None,
+        reviewed_network: false,
         source: gitcomet_state::model::CommandSource::User,
     }
 }
@@ -783,6 +785,7 @@ fn auth_pull_attempt(kind: AuthPromptKind) -> gitcomet_state::model::CommandLogE
         handled_by_prompt: true,
         failure_id: None,
         hook_operation_id: None,
+        reviewed_network: false,
         source: gitcomet_state::model::CommandSource::User,
     }
 }
@@ -802,6 +805,7 @@ fn auth_pull_state(kind: AuthPromptKind) -> AppState {
             operation: AuthRetryOperation::RepoCommand {
                 repo_id: repo.id,
                 command: gitcomet_state::msg::RepoCommandKind::Pull {
+                    checked: None,
                     mode: PullMode::Default,
                 },
             },
@@ -1486,7 +1490,9 @@ fn pull_reconcile_prompt_recognizes_full_command_arguments(cx: &mut gpui::TestAp
 }
 
 #[gpui::test]
-fn pull_recovery_ignores_other_commands_and_timeouts(cx: &mut gpui::TestAppContext) {
+fn pull_recovery_ignores_other_commands_timeouts_and_reviewed_batches(
+    cx: &mut gpui::TestAppContext,
+) {
     use gitcomet_core::error::GitFailureId;
     use gitcomet_state::model::CommandLogKind;
 
@@ -1506,12 +1512,14 @@ fn pull_recovery_ignores_other_commands_and_timeouts(cx: &mut gpui::TestAppConte
             .is_empty()
     );
 
-    for (kind, failure_id) in [
-        (CommandLogKind::Other, GitFailureId::CommandFailed),
-        (CommandLogKind::Pull, GitFailureId::Timeout),
+    for (kind, failure_id, reviewed_network) in [
+        (CommandLogKind::Other, GitFailureId::CommandFailed, false),
+        (CommandLogKind::Pull, GitFailureId::Timeout, false),
+        (CommandLogKind::Pull, GitFailureId::CommandFailed, true),
     ] {
         entry.kind = kind;
         entry.failure_id = Some(failure_id);
+        entry.reviewed_network = reviewed_network;
         entry.stderr = "fatal: Not possible to fast-forward, aborting.".into();
         state.repos[0]
             .feedback_mut()
@@ -1520,6 +1528,14 @@ fn pull_recovery_ignores_other_commands_and_timeouts(cx: &mut gpui::TestAppConte
         test_support::redraw(cx);
         assert!(cx.debug_bounds("pull_reconcile_merge").is_none());
     }
+    entry.kind = CommandLogKind::Pull;
+    entry.reviewed_network = true;
+    entry.failure_id = Some(GitFailureId::WorktreeWouldBeOverwritten);
+    assert!(
+        !ErrorReport::command_failure(RepoId(1), &entry)
+            .actions
+            .is_empty()
+    );
 }
 
 #[gpui::test]
@@ -1550,7 +1566,14 @@ fn pull_blocked_after_authentication_has_one_actionable_failure_and_no_stale_pro
     cx.update(|_window, app| {
         let notices = view.read(app).toast_host.read(app).error_notices();
         assert_eq!(notices.len(), 1);
-        assert_eq!(notices[0].1.text.summary, "Pull blocked by local changes");
+        assert_eq!(
+            notices[0].1.text.summary,
+            if crate::i18n::is_chinese() {
+                "本地修改阻止了拉取"
+            } else {
+                "Pull blocked by local changes"
+            }
+        );
         assert_eq!(
             notices[0].1.actions,
             vec![ErrorAction::ReviewLocalChanges { repo_id: RepoId(1) }]

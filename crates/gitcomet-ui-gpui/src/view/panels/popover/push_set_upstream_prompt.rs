@@ -101,6 +101,22 @@ fn commit_or_open_remote_selection(this: &mut PopoverHost, cx: &mut gpui::Contex
     }
 }
 
+fn prompt_title(configure_only: bool) -> &'static str {
+    crate::i18n::tr(if configure_only {
+        "Set new upstream"
+    } else {
+        "Set upstream and push"
+    })
+}
+
+fn submit_label(configure_only: bool) -> &'static str {
+    crate::i18n::tr(if configure_only {
+        "Set upstream"
+    } else {
+        "Push"
+    })
+}
+
 pub(super) fn panel(
     this: &mut PopoverHost,
     repo_id: RepoId,
@@ -129,7 +145,7 @@ pub(super) fn panel(
     let remote_control = if remotes.len() > 1 {
         let selected_label: SharedString = selected_remote
             .clone()
-            .unwrap_or_else(|| "No remotes".to_string())
+            .unwrap_or_else(|| crate::i18n::tr("No remotes").to_string())
             .into();
         let picker_open = this.push_upstream_remote_menu_open;
         let mut selector = div().flex().flex_col().gap_1().child(
@@ -237,7 +253,8 @@ pub(super) fn panel(
         }
         div().px_2().pb_1().w_full().min_w(px(0.0)).child(selector)
     } else {
-        let label = selected_remote.unwrap_or_else(|| "No remotes configured".to_string());
+        let label =
+            selected_remote.unwrap_or_else(|| crate::i18n::tr("No remotes configured").to_string());
         div()
             .debug_selector(|| "push_upstream_remote_static".to_string())
             .px_2()
@@ -259,18 +276,11 @@ pub(super) fn panel(
         .flex()
         .flex_col()
         .w(scaled_px(320.0))
-        .child(popover_title(
-            theme,
-            if configure_only {
-                "Set new upstream"
-            } else {
-                "Set upstream and push"
-            },
-        ))
+        .child(popover_title(theme, prompt_title(configure_only)))
         .child(super::popover_rule(theme))
-        .child(input_label(theme, "Remote"))
+        .child(input_label(theme, crate::i18n::tr("Remote")))
         .child(remote_control)
-        .child(input_label(theme, "Remote branch"))
+        .child(input_label(theme, crate::i18n::tr("Remote branch")))
         .child(
             div()
                 .px_2()
@@ -290,22 +300,19 @@ pub(super) fn panel(
                         }),
                 )
                 .child(
-                    components::Button::new(
-                        "push_upstream_go",
-                        if configure_only {
-                            "Set upstream"
-                        } else {
-                            "Push"
-                        },
-                    )
-                    .focus_handle(this.push_upstream_focus.submit.clone())
-                    .disabled(!can_submit)
-                    .separated_end_slot(super::hotkey_hint(theme, "push_upstream_go_hint", "Enter"))
-                    .style(components::ButtonStyle::Filled)
-                    .on_click(theme, cx, |this, _e, _w, cx| {
-                        this.submit_push_set_upstream(cx);
-                    })
-                    .debug_selector(|| "push_upstream_go".to_string()),
+                    components::Button::new("push_upstream_go", submit_label(configure_only))
+                        .focus_handle(this.push_upstream_focus.submit.clone())
+                        .disabled(!can_submit)
+                        .separated_end_slot(super::hotkey_hint(
+                            theme,
+                            "push_upstream_go_hint",
+                            "Enter",
+                        ))
+                        .style(components::ButtonStyle::Filled)
+                        .on_click(theme, cx, |this, _e, _w, cx| {
+                            this.submit_push_set_upstream(cx);
+                        })
+                        .debug_selector(|| "push_upstream_go".to_string()),
                 ),
         )
 }

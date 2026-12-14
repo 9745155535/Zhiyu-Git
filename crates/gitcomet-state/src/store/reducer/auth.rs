@@ -28,6 +28,12 @@ fn auth_prompt_for_repo_command(
     command: &RepoCommandKind,
     error: &gitcomet_core::error::Error,
 ) -> Option<AuthPromptState> {
+    if command
+        .checked_network()
+        .is_some_and(|request| request.is_cancelled())
+    {
+        return None;
+    }
     let operation = AuthRetryOperation::RepoCommand {
         repo_id,
         command: command.clone(),
@@ -301,7 +307,7 @@ fn retry_msg_for_repo_command(repo_id: RepoId, command: RepoCommandKind) -> Opti
         RepoCommandKind::PruneMergedBranches => Msg::PruneMergedBranches { repo_id },
         RepoCommandKind::PruneLocalTags => Msg::PruneLocalTags { repo_id },
         RepoCommandKind::RunMaintenance => Msg::StartRepoMaintenance { repo_id },
-        RepoCommandKind::Pull { mode } => Msg::Pull { repo_id, mode },
+        RepoCommandKind::Pull { checked, mode } => Msg::pull(repo_id, mode, checked),
         RepoCommandKind::PullBranch { remote, branch } => Msg::PullBranch {
             repo_id,
             remote,
@@ -316,7 +322,7 @@ fn retry_msg_for_repo_command(repo_id: RepoId, command: RepoCommandKind) -> Opti
             fast_forward,
         },
         RepoCommandKind::SquashRef { reference } => Msg::SquashRef { repo_id, reference },
-        RepoCommandKind::Push => Msg::Push { repo_id },
+        RepoCommandKind::Push { checked } => Msg::Push { checked, repo_id },
         RepoCommandKind::PushWithTags { request } => Msg::PushWithTags { repo_id, request },
         RepoCommandKind::PushAfterCommit {
             target,

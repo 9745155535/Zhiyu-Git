@@ -93,7 +93,7 @@ fn diff_word_wrap_toggles_full_file_diff_wrapped_row_path(cx: &mut gpui::TestApp
     let (view, cx) = cx.add_window_view(|window, cx| {
         super::super::super::GitCometView::new(store, events, None, window, cx)
     });
-    cx.simulate_resize(gpui::size(px(1000.0), px(520.0)));
+    cx.simulate_resize(gpui::size(px(1400.0), px(520.0)));
 
     let path = PathBuf::from("src/lib.rs");
     let long_new_line = "new line with enough text to exercise the soft wrap render path softwrapneedle abcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyz";
@@ -409,7 +409,9 @@ index 1111111..2222222 100644
             .read(app)
             .diff_wrap_visible_cache_key
     });
-    cx.simulate_resize(gpui::size(px(760.0), px(520.0)));
+    // Change the wrap budget while keeping the queried word shorter than a
+    // visual row beside the wider v3 navigation and details panes.
+    cx.simulate_resize(gpui::size(px(900.0), px(520.0)));
     draw_and_drain_test_window(cx);
     cx.update(|_window, app| {
         let pane = view.read(app).diff_renderer.read(app);
@@ -1205,7 +1207,7 @@ async fn diff_word_wrap_column_count_consistency_with_available_width(
     );
     draw_and_drain_test_window(cx);
 
-    let (inline_columns, char_width, show_line_numbers) = cx.update(|window, app| {
+    let (inline_columns, char_width, show_line_numbers, appearance) = cx.update(|window, app| {
         let editor_font_family = crate::font_preferences::current_editor_font_family(app);
         let pane = view.read(app).diff_renderer.read(app);
         let cache_key = pane
@@ -1215,10 +1217,15 @@ async fn diff_word_wrap_column_count_consistency_with_available_width(
         let char_width = rows::diff_canvas_text_wrap_char_width(
             window,
             editor_font_family,
-            crate::appearance::Appearance::default().editor_font_size_px,
+            pane.theme.metrics.editor_font_size_px,
         );
         let show_line_numbers = pane.diff_show_line_numbers;
-        (inline_columns, char_width, show_line_numbers)
+        (
+            inline_columns,
+            char_width,
+            show_line_numbers,
+            pane.theme.metrics,
+        )
     });
 
     // Compute expected text-area pixel width.
@@ -1236,8 +1243,10 @@ async fn diff_word_wrap_column_count_consistency_with_available_width(
     let scrollbar_gutter = components::Scrollbar::gutter(components::ScrollbarAxis::Vertical);
     let available_width = (content_width - scrollbar_gutter).max(px(0.0));
     let pad = rows::diff_canvas_row_horizontal_padding(ui_scale_percent);
+    let metrics =
+        crate::ui_scale::UiScale::from_percent(ui_scale_percent).with_appearance(appearance);
     let inline_text_start = if show_line_numbers {
-        rows::diff_canvas_inline_text_start(ui_scale_percent)
+        rows::diff_canvas_inline_text_start(metrics)
     } else {
         pad
     };

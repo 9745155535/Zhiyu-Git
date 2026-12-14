@@ -34,7 +34,7 @@ pub(super) fn panel(
             .flex()
             .flex_col()
             .w(scaled_px(420.0))
-            .child(popover_title(theme, "Squash commits"))
+            .child(popover_title(theme, crate::i18n::tr("Squash commits")))
             .child(super::popover_rule(theme))
             .child(super::popover_detail(
                 theme,
@@ -97,7 +97,7 @@ pub(super) fn panel(
                     div()
                         .text_size(theme.ui_text(12.0))
                         .text_color(theme.colors.foreground.secondary)
-                        .child("Commit message"),
+                        .child(crate::i18n::tr("Commit message")),
                 )
                 .child(
                     div()
@@ -118,7 +118,7 @@ pub(super) fn panel(
                     div()
                         .text_size(theme.ui_text(12.0))
                         .text_color(theme.colors.foreground.secondary)
-                        .child("Description"),
+                        .child(crate::i18n::tr("Description")),
                 )
                 .child(
                     components::ScrollContainer::vertical(
@@ -145,7 +145,7 @@ pub(super) fn panel(
             super::prompt_footer_row()
                 .child(cancel_button(this, cx))
                 .child(
-                    components::Button::new("squash_go", "Squash")
+                    components::Button::new("squash_go", crate::i18n::tr("Squash"))
                         .focus_handle(this.squash_submit_focus_handle.clone())
                         .style(components::ButtonStyle::Filled)
                         .disabled(message_empty)

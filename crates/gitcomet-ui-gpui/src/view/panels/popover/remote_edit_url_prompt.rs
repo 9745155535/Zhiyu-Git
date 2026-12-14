@@ -2,11 +2,12 @@ use super::*;
 
 pub(super) fn panel(
     this: &mut PopoverHost,
-    _repo_id: RepoId,
+    repo_id: RepoId,
     name: String,
     kind: RemoteUrlKind,
     cx: &mut gpui::Context<PopoverHost>,
 ) -> gpui::Div {
+    this.load_remote_configuration(repo_id, cx);
     let theme = AppTheme::current(cx);
     let kind_label = match kind {
         RemoteUrlKind::Fetch => "fetch",
@@ -18,13 +19,30 @@ pub(super) fn panel(
     div()
         .flex()
         .flex_col()
-        .w(scaled_px(640.0))
+        .w_full()
+        .max_w(scaled_px(640.0))
         .child(popover_title(
             theme,
-            format!("Edit remote URL ({kind_label})"),
+            crate::i18n::tr(if kind_label == "fetch" {
+                "Edit fetch URL"
+            } else {
+                "Edit push URL"
+            }),
         ))
         .child(super::popover_rule(theme))
-        .child(super::popover_detail(theme, format!("Remote: {name}")))
+        .child(super::popover_detail(
+            theme,
+            format!("{}: {name}", crate::i18n::tr("Remote")),
+        ))
+        .when_some(this.remote_configuration_notice(), |panel, notice| {
+            panel.child(super::popover_detail(theme, notice))
+        })
+        .child(super::popover_detail(
+            theme,
+            crate::i18n::tr(
+                "Only the first address is edited. Other configured addresses are kept.",
+            ),
+        ))
         .child(
             div()
                 .px_2()
@@ -48,7 +66,7 @@ pub(super) fn panel(
                     }),
                 )
                 .child(
-                    components::Button::new("edit_remote_url_go", "Save")
+                    components::Button::new("edit_remote_url_go", crate::i18n::tr("Save"))
                         .focus_handle(this.remote_edit_focus.submit.clone())
                         .disabled(!can_submit)
                         .separated_end_slot(super::hotkey_hint(

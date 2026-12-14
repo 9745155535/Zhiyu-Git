@@ -3418,6 +3418,15 @@ fn wait_for_parsed_untracked_preview(
     path: &Path,
     text: &str,
 ) {
+    // This assertion checks every line's paint cache, not just the parsed
+    // document. Give this small document enough viewport at the actual editor
+    // size so virtualisation does not leave its last rows unpainted.
+    let height = cx.update(|_window, app| {
+        let scale = crate::ui_scale::UiScale::current(app);
+        AppTheme::current(app).editor_row_height(scale.percent()) * text.split('\n').count() as f32
+            + scale.px(320.0)
+    });
+    cx.simulate_resize(gpui::size(px(1400.0), height));
     wait_for_main_pane_condition_with_timeout(
         cx,
         view,

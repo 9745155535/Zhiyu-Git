@@ -1,4 +1,4 @@
-//! Errors: unavailable Git, missing handles, stale worktree routing.
+//! Errors: unavailable Git, missing handles, occupied branch refusal.
 
 use super::*;
 use crate::msg::{PersistenceEffect, RepoCommandEffect};
@@ -250,7 +250,7 @@ fn worktree_and_submodule_effects_report_missing_repo_handle() {
 }
 
 #[test]
-fn branch_action_in_other_worktree_fails_when_it_no_longer_holds_the_branch() {
+fn branch_action_refuses_reported_occupancy_without_opening_a_stale_directory() {
     let repo_id = RepoId(717);
     let mut fixture =
         worktree_redirect_fixture(repo_id, "gitcomet-redirect-moved-on", "main", false);
@@ -265,28 +265,17 @@ fn branch_action_in_other_worktree_fails_when_it_no_longer_holds_the_branch() {
     );
 
     let (others, finished) = recv_until_action_finished(&msg_rx);
-    assert!(
-        others.is_empty(),
-        "nothing to refresh after a failed guard: {others:?}"
-    );
-    assert!(matches!(
+    assert_occupied_branch_action_refused(
+        &fixture,
+        repo_id,
+        RepoActionKind::CreateBranchAndCheckout,
+        &others,
         &finished,
-        Msg::Internal(crate::msg::InternalMsg::RepoActionFinishedInWorktree {
-            repo_id: id,
-            action: RepoActionKind::CreateBranchAndCheckout,
-            result: Err(_),
-            ..
-        }) if *id == repo_id
-    ));
-    assert!(fixture.origin_calls.lock().unwrap().is_empty());
-    assert!(
-        fixture.worktree_calls.lock().unwrap().is_empty(),
-        "the overwrite must not run in a worktree that moved to another branch"
     );
 }
 
 #[test]
-fn branch_action_in_other_worktree_fails_when_backend_opens_own_workdir() {
+fn branch_action_refuses_occupancy_without_opening_an_inconsistent_backend() {
     let repo_id = RepoId(718);
     let mut fixture = worktree_redirect_fixture(repo_id, "gitcomet-redirect-self", "feature", true);
     let msg_rx = run_effect_with_fixture(
@@ -300,40 +289,17 @@ fn branch_action_in_other_worktree_fails_when_backend_opens_own_workdir() {
     );
 
     let (others, finished) = recv_until_action_finished(&msg_rx);
-    assert!(others.is_empty(), "unexpected messages: {others:?}");
-    assert!(matches!(
+    assert_occupied_branch_action_refused(
+        &fixture,
+        repo_id,
+        RepoActionKind::RenameBranch,
+        &others,
         &finished,
-        Msg::Internal(crate::msg::InternalMsg::RepoActionFinishedInWorktree {
-            repo_id: id,
-            action: RepoActionKind::RenameBranch,
-            result: Err(_),
-            ..
-        }) if *id == repo_id
-    ));
-    assert!(fixture.origin_calls.lock().unwrap().is_empty());
-    assert!(fixture.worktree_calls.lock().unwrap().is_empty());
+    );
 }
 
 #[test]
-fn worktree_effect_fixture_waits_for_worker_completion() {
-    struct BlockingBackend {
-        inner: Arc<dyn GitBackend>,
-        started: std::sync::mpsc::Sender<()>,
-        release: Arc<(Mutex<bool>, Condvar)>,
-    }
-
-    impl GitBackend for BlockingBackend {
-        fn open(&self, path: &Path) -> Result<Arc<dyn GitRepository>> {
-            self.started.send(()).expect("backend started");
-            let (lock, condvar) = &*self.release;
-            let mut released = lock.lock().expect("release mutex");
-            while !*released {
-                released = condvar.wait(released).expect("release wait");
-            }
-            self.inner.open(path)
-        }
-    }
-
+fn branch_effect_fixture_waits_for_the_local_occupancy_probe() {
     let repo_id = RepoId(719);
     let mut fixture = worktree_redirect_fixture(repo_id, "gitcomet-redirect-join", "feature", true);
     let (started_tx, started_rx) = std::sync::mpsc::channel();
@@ -341,11 +307,20 @@ fn worktree_effect_fixture_waits_for_worker_completion() {
     let release_guard = BlockingReleaseGuard {
         release: Arc::clone(&release),
     };
-    fixture.backend = Arc::new(BlockingBackend {
-        inner: Arc::clone(&fixture.backend),
+    let mut origin = RecordingCheckoutRepo::new(
+        RepoSpec {
+            workdir: unique_temp_path("gitcomet-branch-probe-origin"),
+        },
+        Arc::clone(&fixture.origin_calls),
+    );
+    origin.other_worktree = Some(fixture.worktree.clone());
+    origin.branch_barrier = Some(PreparedPatchBarrier {
         started: started_tx,
         release,
     });
+    fixture
+        .repos
+        .attach_repository_for_test(repo_id, Arc::new(origin));
     let (returned_tx, returned_rx) = std::sync::mpsc::channel();
     let runner = std::thread::spawn(move || {
         let msg_rx = run_effect_with_fixture(
@@ -357,12 +332,15 @@ fn worktree_effect_fixture_waits_for_worker_completion() {
                 force: true,
             },
         );
+        assert!(fixture.origin_calls.lock().unwrap().is_empty());
+        assert!(fixture.worktree_calls.lock().unwrap().is_empty());
+        assert!(fixture.opened.lock().unwrap().is_empty());
         returned_tx.send(msg_rx).expect("fixture returned");
     });
 
     started_rx
         .recv_timeout(Duration::from_secs(5))
-        .expect("worktree backend should start");
+        .expect("local branch occupancy probe should start");
     let early_return = returned_rx.recv_timeout(Duration::from_millis(100));
     drop(release_guard);
     let returned_early = early_return.is_ok();
@@ -373,7 +351,12 @@ fn worktree_effect_fixture_waits_for_worker_completion() {
             .expect("fixture should return after the worker finishes")
     });
     runner.join().expect("fixture runner panicked");
-    recv_until_action_finished(&msg_rx);
+    let (_, finished) = recv_until_action_finished(&msg_rx);
+    assert!(
+        matches!(finished, Msg::Internal(crate::msg::InternalMsg::RepoActionFinished {
+        repo_id: id, action: RepoActionKind::RenameBranch, result: Err(_),
+    }) if id == repo_id)
+    );
     assert!(
         !returned_early,
         "the fixture must join its worker before returning"

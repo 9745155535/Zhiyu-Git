@@ -2676,6 +2676,7 @@ fn schedule_effect_dispatches_many_variants_with_repo_present() {
         ),
         (
             Effect::RepoCommand(RepoCommandEffect::Pull {
+                checked: None,
                 repo_id,
                 mode: PullMode::FastForwardOnly,
                 scope: gitcomet_core::services::PullFetchScope::UpstreamBranch,
@@ -2709,6 +2710,7 @@ fn schedule_effect_dispatches_many_variants_with_repo_present() {
         ),
         (
             Effect::RepoCommand(RepoCommandEffect::Push {
+                checked: None,
                 repo_id,
                 auth: None,
             }),

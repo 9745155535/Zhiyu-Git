@@ -510,6 +510,40 @@ fn link_points_by_line(
     })
 }
 
+/// A shaped paragraph may extend below the visible document. Reveal the
+/// clicked visual segment before testing pointer routing or menu anchors.
+fn reveal_link_lines(
+    cx: &mut gpui::VisualTestContext,
+    view: &gpui::Entity<super::super::super::GitCometView>,
+    row_ix: usize,
+    url: &str,
+) -> Vec<gpui::Point<Pixels>> {
+    let pane = diff_renderer(cx, view);
+    let scroll = cx.update(|_, app| {
+        pane.read(app)
+            .worktree_preview_scroll
+            .0
+            .borrow()
+            .base_handle
+            .clone()
+    });
+    for _ in 0..4 {
+        crate::test_support::refresh_and_draw(cx);
+        cx.run_until_parked();
+        let points = link_points_by_line(cx, view, row_ix, url);
+        let on_link = *points.last().expect("a shaped point on the link");
+        let viewport = scroll.bounds();
+        if viewport.contains(&on_link) {
+            return points;
+        }
+        let offset = scroll.offset();
+        let next =
+            (offset.y + viewport.center().y - on_link.y).clamp(-scroll.max_offset().y, px(0.0));
+        set_scroll_handle_offset(&scroll, point(offset.x, next));
+    }
+    panic!("the clicked visual segment of {url} must be in the document viewport");
+}
+
 #[gpui::test]
 fn a_link_menu_opens_under_the_words_on_the_line_clicked(cx: &mut gpui::TestAppContext) {
     gitcomet_ui_kit::test_support::use_real_text_backend(cx);
@@ -578,7 +612,7 @@ fn a_link_menu_opens_under_the_words_on_the_line_clicked(cx: &mut gpui::TestAppC
             2,
         ),
     ] {
-        let points = link_points_by_line(cx, &view, row_ix, url);
+        let points = reveal_link_lines(cx, &view, row_ix, url);
         assert_eq!(points.len(), lines, "{url} is on {lines} visual line(s)");
         let row_top = cx.update(|_window, app| {
             view.read(app)

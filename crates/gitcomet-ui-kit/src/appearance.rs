@@ -75,8 +75,8 @@ impl FontRole {
     }
     pub fn default_size(self) -> u32 {
         match self {
-            Self::Ui => 14,
-            Self::Editor => 14,
+            Self::Ui => 16,
+            Self::Editor => 16,
             // Prose, not code: it reads at a size the other two would be too
             // dense at.
             Self::Markdown => 16,
@@ -108,8 +108,10 @@ impl Default for Appearance {
     fn default() -> Self {
         Self {
             density: UiDensity::default(),
-            ui_font_size_px: FontRole::Ui.default_size(),
-            editor_font_size_px: FontRole::Editor.default_size(),
+            // Neutral measurement anchor for legacy controls and compact
+            // fixture layouts. Stored preferences are resolved separately.
+            ui_font_size_px: 14,
+            editor_font_size_px: 14,
             markdown_preview_font_size_px: FontRole::Markdown.default_size(),
         }
     }
@@ -181,7 +183,7 @@ impl Appearance {
     }
 
     pub fn editor_line_height(self) -> f32 {
-        (self.editor_font_size_px as f32 * 20.0 / 13.0).ceil()
+        (self.editor_font_size_px as f32 * 1.5).ceil()
     }
 }
 
@@ -238,6 +240,8 @@ mod tests {
             Appearance::from_preferences(AppearancePreferences::default()),
             Appearance {
                 density: UiDensity::PREFERENCE_DEFAULT,
+                ui_font_size_px: 16,
+                editor_font_size_px: 16,
                 ..Appearance::default()
             },
             "a fresh session gets the preferred density over the baseline"
@@ -356,7 +360,7 @@ mod tests {
         };
         appearance.set_size(FontRole::Editor, 26);
         assert_eq!(appearance.row_height(24.0, 32.0), 32.0);
-        assert_eq!(appearance.editor_line_height(), 40.0);
+        assert_eq!(appearance.editor_line_height(), 39.0);
         assert_eq!(appearance.ui_text(14.0), 14.0);
         assert_eq!(
             appearance.markdown_preview_font_size_px,
@@ -368,7 +372,7 @@ mod tests {
     /// session without a stored size falls back to must be the same number.
     #[test]
     fn the_default_appearance_is_the_roles_own_defaults() {
-        let default = Appearance::default();
+        let default = Appearance::from_preferences(AppearancePreferences::default());
 
         for role in FontRole::ALL {
             assert_eq!(default.size(role), role.default_size());
@@ -389,7 +393,7 @@ mod tests {
                 default.editor_font_size_px,
                 default.markdown_preview_font_size_px
             ),
-            (14, 14, 16)
+            (16, 16, 16)
         );
     }
 }

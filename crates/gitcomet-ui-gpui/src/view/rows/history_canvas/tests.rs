@@ -33,6 +33,175 @@ impl Render for RefChipsTestView {
 
 struct InitialsCacheTestView;
 
+struct GraphRefsTestView {
+    percent: u32,
+    painted: Rc<std::cell::Cell<Option<u32>>>,
+}
+
+impl Render for GraphRefsTestView {
+    fn render(&mut self, _: &mut Window, _: &mut gpui::Context<Self>) -> impl IntoElement {
+        let percent = self.percent;
+        let painted = self.painted.clone();
+        super::super::canvas::keyed_canvas(
+            "graph_refs_budget",
+            |_, _, _| (),
+            move |_, _, window, cx| {
+                assert_graph_ref_paint_budget(percent, window, cx);
+                painted.set(Some(percent));
+            },
+        )
+        .w_full()
+        .h_full()
+    }
+}
+
+#[gpui::test]
+fn inline_graph_refs_preserve_subject_and_clip_real_chips_and_overflow(
+    cx: &mut gpui::TestAppContext,
+) {
+    let painted = Rc::new(std::cell::Cell::new(None));
+    let (view, cx) = cx.add_window_view(|_, _| GraphRefsTestView {
+        percent: 100,
+        painted: painted.clone(),
+    });
+    for percent in [100, 125, 200] {
+        cx.update(|window, app| {
+            crate::ui_scale::apply_to_window(window, percent);
+            view.update(app, |view, cx| {
+                view.percent = percent;
+                cx.notify();
+            });
+            let _ = window.draw(app);
+        });
+        assert_eq!(painted.get(), Some(percent));
+    }
+}
+
+fn assert_graph_ref_paint_budget(percent: u32, window: &mut Window, cx: &mut App) {
+    use super::ref_placement::{GraphRefCell, place_refs};
+    let scale = crate::ui_scale::UiScale::from_percent(percent);
+    let style = window.text_style();
+    let theme = AppTheme::gitcomet_dark();
+    let tags: Vec<_> = (0..8)
+        .map(|n| HistoryTextVm::new(format!("release-{n}").into()))
+        .collect();
+    let branches = [branch_chip(
+        "feature/very-long-branch-name",
+        true,
+        &[(BranchSection::Local, "feature/very-long-branch-name")],
+    )];
+    for width in [0.0, 20.0, 28.0, 80.0, 172.0, 320.0] {
+        let graph = Bounds::new(
+            point(scale.px(25.0), scale.px(10.0)),
+            scale.size(width, 28.0),
+        );
+        let summary = Bounds::new(point(graph.right(), graph.top()), scale.size(360.0, 28.0));
+        let separate = Bounds::new(point(scale.px(0.0), scale.px(10.0)), scale.size(24.0, 28.0));
+        for node_x in [
+            graph.left() + scale.px(14.0),
+            graph.right() - scale.px(4.0),
+            graph.right() + scale.px(20.0),
+        ] {
+            let node = Bounds::new(
+                point(node_x - scale.px(3.0), graph.top() + scale.px(11.0)),
+                scale.size(6.0, 6.0),
+            );
+            let author = Bounds::new(
+                point(node_x - scale.px(11.0), graph.top() + scale.px(3.0)),
+                scale.size(22.0, 22.0),
+            );
+            let placement = place_refs(
+                HistoryBranchNamesMode::Inline,
+                Some(GraphRefCell {
+                    bounds: graph,
+                    node: Some(node),
+                    author_hover: Some(author),
+                }),
+                summary,
+                separate,
+                scale.px(8.0),
+                scale.px(4.0),
+            );
+            assert!(
+                placement.content.left() >= graph.left()
+                    && placement.content.right() <= graph.right()
+            );
+            let refs = layout_history_ref_chips(
+                theme,
+                test_row_visual(theme),
+                placement.content,
+                RepoId(1),
+                &CommitId("tip".into()),
+                &tags,
+                &branches,
+                None,
+                None,
+                &style,
+                scale.px(11.0),
+                scale.px(16.0),
+                window,
+            );
+            paint_history_ref_chips(&refs, window, cx);
+            assert_eq!(
+                refs.shown + refs.hidden,
+                9,
+                "clipping retains every real ref for the hover menu"
+            );
+            assert!(refs.bounds.left() >= graph.left() && refs.bounds.right() <= graph.right());
+            assert_eq!(
+                placement.message_bounds(summary, refs.bounds.size.width, scale.px(4.0)),
+                summary,
+                "refs never consume the subject column while graph is visible"
+            );
+            if placement.content.size.width > px(0.0) {
+                assert!(placement.content.left() > author.right());
+                assert!(
+                    refs.bounds.size.width > px(0.0),
+                    "narrow slots keep a clipped overflow entry"
+                );
+            } else {
+                assert_eq!(refs.bounds.size.width, px(0.0));
+            }
+        }
+        let hidden = place_refs(
+            HistoryBranchNamesMode::Inline,
+            None,
+            summary,
+            separate,
+            scale.px(8.0),
+            scale.px(4.0),
+        );
+        assert_eq!(hidden.content.left(), summary.left());
+        assert!(hidden.content.size.width <= summary.size.width / 3.0);
+        assert!(
+            hidden
+                .message_bounds(summary, scale.px(20.0), scale.px(4.0))
+                .left()
+                > summary.left()
+        );
+        let separated = place_refs(
+            HistoryBranchNamesMode::SeparateColumn,
+            Some(GraphRefCell {
+                bounds: graph,
+                node: None,
+                author_hover: None,
+            }),
+            summary,
+            separate,
+            scale.px(8.0),
+            scale.px(4.0),
+        );
+        assert_eq!(
+            separated.content, separate,
+            "manual ref-column geometry is unchanged"
+        );
+        assert_eq!(
+            separated.message_bounds(summary, scale.px(20.0), scale.px(4.0)),
+            summary
+        );
+    }
+}
+
 impl Render for InitialsCacheTestView {
     fn render(&mut self, _: &mut Window, _: &mut gpui::Context<Self>) -> impl IntoElement {
         super::super::canvas::keyed_canvas(

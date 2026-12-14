@@ -4,11 +4,10 @@ use crate::view::components::{ControlInteractionExt, InteractionState, Interacti
 
 /// The settings window's scale, carrying the appearance so anything sized
 /// through it follows the UI zoom and the density selection.
-const SETTINGS_LICENSE_ROW_HEIGHT_PX: f32 = 24.0;
-const SETTINGS_LICENSE_ROW_COMFORTABLE_HEIGHT_PX: f32 = 32.0;
+const SETTINGS_LICENSE_ROW_HEIGHT_PX: f32 = 38.0;
+const SETTINGS_LICENSE_ROW_COMFORTABLE_HEIGHT_PX: f32 = 44.0;
 pub(super) const SETTINGS_LICENSE_NAME_COLUMN_PX: f32 = 200.0;
 pub(super) const SETTINGS_LICENSE_VERSION_COLUMN_PX: f32 = 90.0;
-use crate::view::components::SETTINGS_NAV_COLUMN_WIDTH_PX;
 
 impl SettingsWindowView {
     pub(super) fn row_scale(&self, theme: AppTheme) -> crate::ui_scale::UiScale {
@@ -16,6 +15,23 @@ impl SettingsWindowView {
     }
 
     pub(super) fn option_row(
+        &self,
+        id: impl Into<SharedString>,
+        label: impl Into<SharedString>,
+        detail: Option<SharedString>,
+        selected: bool,
+        theme: AppTheme,
+    ) -> Stateful<gpui::Div> {
+        self.raw_option_row(
+            id,
+            crate::i18n::shared(label.into()),
+            detail.map(crate::i18n::shared),
+            selected,
+            theme,
+        )
+    }
+
+    pub(super) fn raw_option_row(
         &self,
         id: impl Into<SharedString>,
         label: impl Into<SharedString>,
@@ -49,6 +65,8 @@ impl SettingsWindowView {
         selected: bool,
         theme: AppTheme,
     ) -> Stateful<gpui::Div> {
+        let label = crate::i18n::shared(label.into());
+        let detail = crate::i18n::shared(detail.into());
         let ui_scale = self.row_scale(theme);
         let id: SharedString = id.into();
         let debug_id = id.clone();
@@ -100,23 +118,25 @@ impl SettingsWindowView {
                     .gap_2()
                     .child(
                         div()
-                            .text_size(theme.ui_text(14.0))
+                            .text_size(self.settings_text(theme, 16.0))
+                            .line_height(self.settings_text(theme, 24.0))
                             .text_color(text_color)
                             .line_clamp(1)
                             .whitespace_nowrap()
                             .overflow_hidden()
-                            .child(label.into()),
+                            .child(label),
                     )
                     .child(
                         div()
                             .flex_1()
                             .min_w(px(0.0))
-                            .text_size(theme.ui_text(12.0))
+                            .text_size(self.settings_text(theme, 14.0))
+                            .line_height(self.settings_text(theme, 22.0))
                             .text_color(theme.colors.foreground.secondary)
                             .line_clamp(1)
                             .whitespace_nowrap()
                             .overflow_hidden()
-                            .child(detail.into()),
+                            .child(detail),
                     ),
             )
     }
@@ -129,9 +149,10 @@ impl SettingsWindowView {
             .min_h(px(0.0))
             .px_2()
             .py_1()
-            .text_size(theme.ui_text(14.0))
+            .text_size(self.settings_text(theme, 16.0))
+            .line_height(self.settings_text(theme, 24.0))
             .text_color(theme.colors.foreground.secondary)
-            .child(message)
+            .child(crate::i18n::tr(message))
             .into_any_element()
     }
 
@@ -219,7 +240,7 @@ impl SettingsWindowView {
     ) -> Stateful<gpui::Div> {
         components::settings_summary_row_with_value_prefix(
             id,
-            label,
+            crate::i18n::tr(label),
             prefix,
             value,
             expanded,
@@ -235,7 +256,13 @@ impl SettingsWindowView {
         enabled: bool,
         theme: AppTheme,
     ) -> Stateful<gpui::Div> {
-        components::settings_toggle_row(id, label, enabled, theme, self.row_scale(theme))
+        components::settings_toggle_row(
+            id,
+            crate::i18n::shared(label.into()),
+            enabled,
+            theme,
+            self.row_scale(theme),
+        )
     }
 
     pub(super) fn disabled_toggle_row(
@@ -245,7 +272,13 @@ impl SettingsWindowView {
         enabled: bool,
         theme: AppTheme,
     ) -> Stateful<gpui::Div> {
-        components::settings_disabled_toggle_row(id, label, enabled, theme, self.row_scale(theme))
+        components::settings_disabled_toggle_row(
+            id,
+            crate::i18n::shared(label.into()),
+            enabled,
+            theme,
+            self.row_scale(theme),
+        )
     }
 
     pub(super) fn info_row(
@@ -255,7 +288,7 @@ impl SettingsWindowView {
         value: impl IntoElement,
         theme: AppTheme,
     ) -> Stateful<gpui::Div> {
-        components::settings_info_row(id, label, value, theme)
+        components::settings_info_row(id, crate::i18n::shared(label.into()), value, theme)
     }
 
     /// Why the field above it rejected its value.
@@ -269,9 +302,10 @@ impl SettingsWindowView {
             .debug_selector(move || id.to_string())
             .px_2()
             .pb_1()
-            .text_size(theme.ui_text(12.0))
+            .text_size(self.settings_text(theme, 14.0))
+            .line_height(self.settings_text(theme, 22.0))
             .text_color(theme.colors.status.danger.foreground)
-            .child(message.into())
+            .child(crate::i18n::shared(message.into()))
     }
 
     /// Environment rows hold read-only fields so their values can be selected.
@@ -280,16 +314,17 @@ impl SettingsWindowView {
         theme: AppTheme,
         cx: &mut gpui::Context<Self>,
     ) -> Stateful<gpui::Div> {
-        let copy_button = components::Button::new("settings_window_copy_environment", "Copy")
-            .style(components::ButtonStyle::Outlined)
-            .start_slot(svg_icon(
-                "icons/copy.svg",
-                theme.colors.foreground.secondary,
-                self.row_scale(theme).px(12.0),
-            ))
-            .on_click(theme, cx, |this, _, window, cx| {
-                this.copy_environment_details(window, cx);
-            });
+        let copy_button =
+            components::Button::new("settings_window_copy_environment", crate::i18n::tr("Copy"))
+                .style(components::ButtonStyle::Outlined)
+                .start_slot(svg_icon(
+                    "icons/copy.svg",
+                    theme.colors.foreground.secondary,
+                    self.row_scale(theme).px(12.0),
+                ))
+                .on_click(theme, cx, |this, _, window, cx| {
+                    this.copy_environment_details(window, cx);
+                });
         let mut card = self.card_with_action(
             "settings_window_environment",
             "Environment",
@@ -309,8 +344,12 @@ impl SettingsWindowView {
                     .px_2()
                     .pt_3()
                     .pb_2()
+                    .text_size(self.settings_text(theme, 18.0))
+                    .line_height(self.settings_text(theme, 26.0))
                     .font_weight(FontWeight::MEDIUM)
-                    .child(section.title),
+                    .child(super::localization::environment_section_title(
+                        &section.title,
+                    )),
             );
             for row in section.rows {
                 let id: SharedString = if index == 0 {
@@ -319,9 +358,14 @@ impl SettingsWindowView {
                     format!("settings_window_{}_{}", row.key, index)
                 }
                 .into();
-                let input = self.environment_value_input(id.clone(), row.value, cx);
+                let value = if row.key == "rendering" {
+                    crate::i18n::shared(row.value.into()).to_string()
+                } else {
+                    row.value
+                };
+                let input = self.environment_value_input(id.clone(), value, cx);
                 shown.insert(id.clone());
-                card = card.child(self.info_row(id, row.label, input, theme));
+                card = card.child(self.info_row(id, crate::i18n::tr(row.label), input, theme));
             }
         }
         // Graphics sections follow the open windows.
@@ -368,7 +412,13 @@ impl SettingsWindowView {
         value: SharedString,
         theme: AppTheme,
     ) -> Stateful<gpui::Div> {
-        components::settings_link_row(id, label, value, theme, self.row_scale(theme))
+        components::settings_link_row(
+            id,
+            crate::i18n::tr(label),
+            value,
+            theme,
+            self.row_scale(theme),
+        )
     }
 
     /// One row per theme file the loader refused, named and with its reason.
@@ -413,7 +463,8 @@ impl SettingsWindowView {
                             .flex()
                             .items_center()
                             .gap_2()
-                            .text_size(theme.ui_text(14.0))
+                            .text_size(self.settings_text(theme, 16.0))
+                            .line_height(self.settings_text(theme, 24.0))
                             .child(svg_icon(
                                 "icons/warning.svg",
                                 theme.colors.status.warning.foreground,
@@ -425,7 +476,8 @@ impl SettingsWindowView {
                         div()
                             .w_full()
                             .min_w(px(0.0))
-                            .text_size(theme.ui_text(14.0))
+                            .text_size(self.settings_text(theme, 16.0))
+                            .line_height(self.settings_text(theme, 24.0))
                             .text_color(theme.colors.foreground.secondary)
                             .child(message),
                     )
@@ -444,7 +496,7 @@ impl SettingsWindowView {
             GitCompatibility::Checking => (
                 "icons/question.svg",
                 theme.colors.foreground.secondary,
-                "Checking...".into(),
+                crate::i18n::tr("Checking...").into(),
             ),
             GitCompatibility::Supported => (
                 "icons/check.svg",
@@ -459,7 +511,7 @@ impl SettingsWindowView {
             GitCompatibility::Unknown => (
                 "icons/warning.svg",
                 theme.colors.status.warning.foreground,
-                "Git version unknown".into(),
+                crate::i18n::tr("Git version unknown").into(),
             ),
             GitCompatibility::Unavailable => (
                 "icons/warning.svg",
@@ -556,11 +608,12 @@ impl SettingsWindowView {
                             .debug_selector(move || format!("{id}_label"))
                             .flex_1()
                             .min_w(px(0.0))
-                            .text_size(theme.ui_text(14.0))
+                            .text_size(self.settings_text(theme, 16.0))
+                            .line_height(self.settings_text(theme, 24.0))
                             .line_clamp(1)
                             .whitespace_nowrap()
                             .overflow_hidden()
-                            .child(label),
+                            .child(crate::i18n::tr(label)),
                     )
                     .child(
                         div()
@@ -574,10 +627,11 @@ impl SettingsWindowView {
                             })
                             .child(
                                 div()
-                                    .text_size(theme.ui_text(12.0))
+                                    .text_size(self.settings_text(theme, 14.0))
+                                    .line_height(self.settings_text(theme, 22.0))
                                     .text_color(status_color)
                                     .whitespace_nowrap()
-                                    .child(status_text),
+                                    .child(crate::i18n::shared(status_text)),
                             ),
                     ),
             )
@@ -587,7 +641,8 @@ impl SettingsWindowView {
                         .debug_selector(move || format!("{id}_value"))
                         .w_full()
                         .min_w(px(0.0))
-                        .text_size(theme.ui_text(14.0))
+                        .text_size(self.settings_text(theme, 16.0))
+                        .line_height(self.settings_text(theme, 24.0))
                         .font_family(UI_MONOSPACE_FONT_FAMILY)
                         .text_color(theme.colors.foreground.secondary)
                         .child(version_display),
@@ -598,9 +653,10 @@ impl SettingsWindowView {
                     div()
                         .w_full()
                         .min_w(px(0.0))
-                        .text_size(theme.ui_text(12.0))
+                        .text_size(self.settings_text(theme, 14.0))
+                        .line_height(self.settings_text(theme, 22.0))
                         .text_color(theme.colors.foreground.secondary)
-                        .child(description),
+                        .child(crate::i18n::tr(description)),
                 )
             })
     }
@@ -698,7 +754,8 @@ impl SettingsWindowView {
                     .child(
                         div()
                             .w(ui_scale.px(SETTINGS_LICENSE_NAME_COLUMN_PX))
-                            .text_size(theme.ui_text(14.0))
+                            .text_size(self.settings_text(theme, 16.0))
+                            .line_height(self.settings_text(theme, 24.0))
                             .line_clamp(1)
                             .whitespace_nowrap()
                             .overflow_hidden()
@@ -707,7 +764,8 @@ impl SettingsWindowView {
                     .child(
                         div()
                             .w(ui_scale.px(SETTINGS_LICENSE_VERSION_COLUMN_PX))
-                            .text_size(theme.ui_text(12.0))
+                            .text_size(self.settings_text(theme, 14.0))
+                            .line_height(self.settings_text(theme, 22.0))
                             .font_family(UI_MONOSPACE_FONT_FAMILY)
                             .text_color(theme.colors.foreground.secondary)
                             .whitespace_nowrap()
@@ -717,7 +775,8 @@ impl SettingsWindowView {
                         div()
                             .flex_1()
                             .min_w(px(0.0))
-                            .text_size(theme.ui_text(12.0))
+                            .text_size(self.settings_text(theme, 14.0))
+                            .line_height(self.settings_text(theme, 22.0))
                             .font_family(UI_MONOSPACE_FONT_FAMILY)
                             .text_color(theme.colors.foreground.secondary)
                             .line_clamp(1)
@@ -837,13 +896,8 @@ impl SettingsWindowView {
                         this.external_editor_is_custom()
                     }
                 };
-                let row = this.option_row(
-                    option.id.clone(),
-                    option.label.clone(),
-                    option.detail.clone().map(Into::into),
-                    selected,
-                    theme,
-                );
+                let (label, detail) = super::localization::editor_option(&option);
+                let row = this.raw_option_row(option.id.clone(), label, detail, selected, theme);
                 match option.kind {
                     crate::external_editor::ExternalEditorOptionKind::None => row
                         .on_activate(
@@ -1049,7 +1103,7 @@ impl SettingsWindowView {
             .map(|(id, size)| {
                 this.option_row(
                     id,
-                    format!("{size} spaces"),
+                    crate::i18n::format!("{size} spaces", "{size} 个空格"),
                     None,
                     this.diff_tab_size == size,
                     theme,
@@ -1217,7 +1271,14 @@ impl SettingsWindowView {
         title: &'static str,
         theme: AppTheme,
     ) -> Stateful<gpui::Div> {
-        components::settings_card(id, title, theme)
+        if SettingsCategory::ALL
+            .iter()
+            .any(|category| category.label() == title)
+        {
+            self.category_panel(id, theme)
+        } else {
+            components::settings_card(id, crate::i18n::tr(title), theme)
+        }
     }
 
     /// A card whose title row ends in one compact action.
@@ -1228,7 +1289,21 @@ impl SettingsWindowView {
         action: impl IntoElement,
         theme: AppTheme,
     ) -> Stateful<gpui::Div> {
-        components::settings_card_with_action(id, title, action, theme)
+        if SettingsCategory::ALL
+            .iter()
+            .any(|category| category.label() == title)
+        {
+            self.category_panel(id, theme).child(
+                div()
+                    .w_full()
+                    .min_w(px(0.0))
+                    .flex()
+                    .justify_end()
+                    .child(action),
+            )
+        } else {
+            components::settings_card_with_action(id, crate::i18n::tr(title), action, theme)
+        }
     }
 
     pub(super) fn subsection_heading(
@@ -1237,7 +1312,17 @@ impl SettingsWindowView {
         title: &'static str,
         theme: AppTheme,
     ) -> Stateful<gpui::Div> {
-        components::settings_subsection_heading(id, title, theme, self.row_scale(theme))
+        let heading = components::settings_subsection_heading(
+            id,
+            crate::i18n::tr(title),
+            theme,
+            self.row_scale(theme),
+        );
+        if id == "settings_window_appearance_typography" {
+            heading.pt(px(0.0))
+        } else {
+            heading
+        }
     }
 
     pub(super) fn settings_nav_item(
@@ -1250,7 +1335,7 @@ impl SettingsWindowView {
         components::settings_nav_item(
             category.nav_id(),
             category.icon(),
-            category.label(),
+            crate::i18n::tr(category.label()),
             selected,
             theme,
             self.row_scale(theme),
@@ -1282,7 +1367,9 @@ impl SettingsWindowView {
             .track_scroll(&self.nav_scroll)
             .flex()
             .flex_col()
-            .gap(px(1.0));
+            .gap(self.row_scale(theme).px(2.0))
+            .px(self.row_scale(theme).px(12.0))
+            .pb(self.row_scale(theme).px(12.0));
 
         let mut any_match = false;
         let extension_selected = self.extension_page.is_some();
@@ -1307,9 +1394,10 @@ impl SettingsWindowView {
                 div()
                     .px_2()
                     .py_1()
-                    .text_size(theme.ui_text(14.0))
+                    .text_size(self.settings_text(theme, 16.0))
+                    .line_height(self.settings_text(theme, 24.0))
                     .text_color(theme.colors.foreground.secondary)
-                    .child("No matching settings"),
+                    .child(crate::i18n::tr("No matching settings")),
             );
         }
 
@@ -1317,21 +1405,15 @@ impl SettingsWindowView {
             .id("settings_window_nav")
             .debug_selector(|| "settings_window_nav".to_string())
             .flex_none()
-            .w(self.row_scale(theme).px(SETTINGS_NAV_COLUMN_WIDTH_PX))
+            .w(self.row_scale(theme).px(252.0))
             .h_full()
             .min_h(px(0.0))
             .flex()
             .flex_col()
-            .gap_2()
-            .p_2()
+            .border_r_1()
+            .border_color(theme.colors.stroke.control)
             .bg(theme.colors.surface.chrome)
-            .child(
-                div()
-                    .id("settings_window_nav_search")
-                    .flex_none()
-                    .w_full()
-                    .child(self.search_input.clone()),
-            )
+            .child(self.nav_heading(theme))
             .child(list)
     }
 }

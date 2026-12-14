@@ -193,6 +193,12 @@ pub fn prepare(
     })
 }
 
+/// Normalize a selected-line/hunk patch to content-only headers. Callers must
+/// still validate its file scope and the snapshot it is applied against.
+pub fn normalize_partial_patch(patch: Vec<u8>) -> Result<Vec<u8>, PatchActionError> {
+    content_patch_headers(patch)
+}
+
 fn content_patch_headers(patch: Vec<u8>) -> Result<Vec<u8>, PatchActionError> {
     let text = std::str::from_utf8(&patch).map_err(|_| PatchActionError::Encoding)?;
     let mut output = Vec::with_capacity(patch.len());

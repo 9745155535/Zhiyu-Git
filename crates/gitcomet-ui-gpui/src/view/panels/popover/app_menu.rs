@@ -13,7 +13,7 @@ fn push_entry(
 ) {
     let ix = items.len();
     items.push(ContextMenuItem::Entry {
-        label: label.into(),
+        label: crate::i18n::tr(label).into(),
         icon: None,
         shortcut: shortcut.label().map(SharedString::from),
         disabled,
@@ -22,11 +22,36 @@ fn push_entry(
     debug_selectors.insert(ix, debug_selector.into());
 }
 
-pub(super) fn model(this: &PopoverHost) -> ContextMenuModel {
-    model_with_update_checks_disabled(
+pub(super) fn model(this: &PopoverHost, cx: &gpui::App) -> ContextMenuModel {
+    let mut model = model_with_update_checks_disabled(
         this,
         crate::view::manual_update_check_unavailable(this.extension_update_check),
-    )
+    );
+    let scheme = crate::keymap::Keymap::current(cx);
+    for item in &mut model.items {
+        if let ContextMenuItem::Entry {
+            shortcut, action, ..
+        } = item
+        {
+            let (id, original) = match action.as_ref() {
+                ContextMenuAction::AppMenu(AppMenuAction::CommandPalette) => {
+                    ("command-palette", Shortcut::Secondary("P"))
+                }
+                ContextMenuAction::AppMenu(AppMenuAction::Settings) => {
+                    ("open-settings", Shortcut::Secondary(","))
+                }
+                ContextMenuAction::AppMenu(AppMenuAction::OpenRemoteInBrowser) => {
+                    ("open-remote-in-browser", Shortcut::Secondary("K"))
+                }
+                _ => continue,
+            };
+            *shortcut = scheme
+                .shortcut(id, original)
+                .label()
+                .map(SharedString::from);
+        }
+    }
+    model
 }
 
 pub(super) fn model_with_update_checks_disabled(

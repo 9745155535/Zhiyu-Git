@@ -63,6 +63,91 @@ fn restored_config(paths: Vec<PathBuf>) -> GitCometViewConfig {
     }
 }
 
+#[gpui::test]
+fn native_command_line_sources_wait_for_validation_before_opening_originals(
+    cx: &mut gpui::TestAppContext,
+) {
+    let directory = tempfile::tempdir().unwrap();
+    let source = canonicalize_or_original(directory.path().to_path_buf());
+    cx.update(|app| crate::workspaces::initialize_for_test(app, Vec::new()));
+    for available in [false, true] {
+        let (store, _events, opens) = store(available, false);
+        let prepared = prepare(
+            &store,
+            GitCometViewConfig {
+                initial_path: Some(source.clone()),
+                ..GitCometViewConfig::normal(None)
+            },
+            session::UiSession::default(),
+            cx,
+        );
+        assert_eq!(prepared.workspace_sources, vec![source.clone()]);
+        assert!(prepared.config.initial_path.is_none());
+        assert!(prepared.ui_session.open_repos.is_empty());
+        assert!(prepared.pending_repo_open_reservations.is_empty());
+        assert!(prepared.deferred_repo_bootstrap.is_none());
+        store.shutdown_for_test().recv().unwrap();
+        assert_eq!(opens.load(Ordering::SeqCst), 0);
+    }
+}
+
+#[gpui::test]
+fn shared_checkout_restore_withholds_only_conflicted_paths_including_deferred_bootstrap(
+    cx: &mut gpui::TestAppContext,
+) {
+    let directory = tempfile::tempdir().unwrap();
+    let shared = directory.path().join("shared-project");
+    let unique = directory.path().join("独立项目");
+    std::fs::create_dir(&shared).unwrap();
+    std::fs::create_dir(&unique).unwrap();
+    let shared = canonicalize_or_original(shared);
+    let unique = canonicalize_or_original(unique);
+    let mut first = session::Workspace::new(vec![shared.clone(), unique.clone()]);
+    first.enable_project_catalog();
+    first.projects.as_mut().unwrap()[1].independent = true;
+    let mut second = session::Workspace::new(vec![shared.clone()]);
+    second.enable_project_catalog();
+    second.projects.as_mut().unwrap()[0].independent = true;
+    cx.update(|app| crate::workspaces::initialize_for_test(app, vec![first.clone(), second]));
+    for available in [false, true] {
+        let (store, _events, opens) = store(available, false);
+        let prepared = prepare(
+            &store,
+            GitCometViewConfig {
+                workspace: WorkspaceBootstrap::Saved(Box::new(first.clone())),
+                ..GitCometViewConfig::normal(None)
+            },
+            session::UiSession::default(),
+            cx,
+        );
+        assert_eq!(prepared.persisted_workspace_repo_paths, first.repositories);
+        assert_eq!(
+            prepared.persisted_workspace_active_repository,
+            Some(shared.clone())
+        );
+        assert_eq!(prepared.ui_session.open_repos, vec![unique.clone()]);
+        assert!(prepared.ui_session.active_repo.is_none());
+        assert_eq!(prepared.entry_denials.len(), 1);
+        if available {
+            wait_for_state(&store, |state| {
+                state.repos.len() == 1 && matches!(state.repos[0].open, Loadable::Ready(()))
+            });
+            assert_eq!(store.snapshot().repos[0].spec.workdir, unique);
+            assert_eq!(opens.load(Ordering::SeqCst), 1);
+        } else {
+            assert_eq!(
+                prepared.deferred_repo_bootstrap,
+                Some(DeferredRepoBootstrap::RestoreSession {
+                    open_repos: vec![unique.clone()],
+                    active_repo: None,
+                })
+            );
+            assert_eq!(opens.load(Ordering::SeqCst), 0);
+        }
+        shutdown(&store);
+    }
+}
+
 fn prepare(
     store: &AppStore,
     config: GitCometViewConfig,

@@ -4,11 +4,28 @@ use super::commands::Command;
 use super::{
     AnnexPopoverKind, AnnexPrompt, BranchPickerPurpose, CloseWindow, DecreaseUiScale, DiffArea,
     DiffViewMode, GitCometView, IncreaseUiScale, Loadable, Msg, NewWindow, OpenRepository,
-    PopoverKind, PullMode, PushRequest, RemotePopoverKind, RepoPopoverKind, ResetUiScale,
-    StashPickerPurpose, SubmodulePopoverKind, ToggleRevealCommit, Window, WorktreePopoverKind,
-    command_palette, components, head_branch_has_live_upstream, head_is_detached, push_request,
+    PopoverKind, RemotePopoverKind, RepoPopoverKind, ResetUiScale, StashPickerPurpose,
+    SubmodulePopoverKind, ToggleRevealCommit, Window, WorktreePopoverKind, command_palette,
+    components, head_branch_has_live_upstream, head_is_detached,
 };
 use crate::kit::search_keys::OpenActiveViewSearch;
+
+fn shell_action(command: Command) -> super::shell_policy::ShellAction {
+    match command {
+        Command::OpenRepository
+        | Command::SwitchRepository
+        | Command::OpenWorkspace
+        | Command::CloneRepository
+        | Command::InitializeRepository => super::shell_policy::ShellAction::RepositoryEntry,
+        _ if command_palette::COMMANDS
+            .iter()
+            .any(|entry| entry.id == command.id() && entry.requires_repo) =>
+        {
+            super::shell_policy::ShellAction::Repository
+        }
+        _ => super::shell_policy::ShellAction::Application,
+    }
+}
 
 impl GitCometView {
     /// Runs the built-in or extension command with palette id `command_id`.
@@ -100,21 +117,7 @@ impl GitCometView {
         window: Option<&mut Window>,
         cx: &mut gpui::Context<Self>,
     ) {
-        let action = match command {
-            Command::OpenRepository
-            | Command::SwitchRepository
-            | Command::OpenWorkspace
-            | Command::CloneRepository
-            | Command::InitializeRepository => super::shell_policy::ShellAction::RepositoryEntry,
-            _ if command_palette::COMMANDS
-                .iter()
-                .any(|entry| entry.id == command.id() && entry.requires_repo) =>
-            {
-                super::shell_policy::ShellAction::Repository
-            }
-            _ => super::shell_policy::ShellAction::Application,
-        };
-        if !self.shell_action_allowed(action) {
+        if !self.shell_action_allowed(shell_action(command)) {
             return;
         }
         if let Some(entry) = command_palette::COMMANDS
@@ -129,6 +132,10 @@ impl GitCometView {
             return;
         }
         match command {
+            Command::WorkspaceCommit
+            | Command::WorkspaceLog
+            | Command::WorkspaceUpdate
+            | Command::WorkspacePush => self.execute_workspace_command(command, window, cx),
             Command::KeyboardShortcuts => {
                 if let Some(window) = window {
                     // Palette selection is still borrowing the palette view.
@@ -468,38 +475,8 @@ impl GitCometView {
                     );
                 }
             }
-            Command::Pull => {
-                let Some(repo) = self.active_repo() else {
-                    return;
-                };
-                self.store.dispatch(Msg::Pull {
-                    repo_id: repo.id,
-                    mode: PullMode::Default,
-                });
-            }
-            Command::Push => {
-                let Some(repo) = self.active_repo() else {
-                    return;
-                };
-                let repo_id = repo.id;
-                match push_request(repo, &self.state.large_file_settings) {
-                    PushRequest::Push => self.store.dispatch(Msg::Push { repo_id }),
-                    PushRequest::SetUpstream { remote } => {
-                        if let Some(window) = window {
-                            self.open_popover_centered(
-                                PopoverKind::PushSetUpstreamPrompt {
-                                    repo_id,
-                                    remote,
-                                    configure_only_for: None,
-                                },
-                                window,
-                                cx,
-                            );
-                        }
-                    }
-                    PushRequest::NoRemotes | PushRequest::NotReady => {}
-                }
-            }
+            Command::Pull => self.execute_project_pull(window, cx),
+            Command::Push => self.execute_project_push(window, None, cx),
             Command::ForcePush => {
                 let Some(repo) = self.active_repo() else {
                     return;

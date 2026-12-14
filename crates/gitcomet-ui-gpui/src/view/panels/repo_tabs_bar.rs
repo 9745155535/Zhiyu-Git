@@ -10,10 +10,16 @@ use std::cell::Cell;
 use std::hash::{Hash, Hasher};
 use std::rc::Rc;
 
+fn workspace_tab_label(path: &std::path::Path, window: &Window, cx: &App) -> SharedString {
+    crate::workspaces::project_name_for_window(cx, window.window_handle().window_id(), path)
+        .unwrap_or_else(|| path_display::repo_path_name(path))
+}
+
 pub(in super::super) struct RepoTabsBarView {
     store: Arc<AppStore>,
     state: Arc<AppState>,
     _ui_model_subscription: gpui::Subscription,
+    _workspace_subscription: gpui::Subscription,
     root_view: WeakEntity<GitCometView>,
     open_terminal_repo_ids: FxHashSet<RepoId>,
     external_folder_drag_active: bool,
@@ -531,6 +537,8 @@ impl RepoTabsBarView {
             store,
             state,
             _ui_model_subscription: subscription,
+            _workspace_subscription: cx
+                .observe_global::<crate::workspaces::WorkspaceManager>(|_, cx| cx.notify()),
             root_view,
             open_terminal_repo_ids: FxHashSet::default(),
             external_folder_drag_active: false,
@@ -624,10 +632,15 @@ impl RepoTabsBarView {
             return;
         };
         let Some(ix) = self.state.repos.iter().position(|r| r.id == repo_id) else {
+            self.pending_reveal = None;
             return;
         };
+        if attempts >= MAX_REVEAL_ATTEMPTS {
+            self.pending_reveal = None;
+            return;
+        }
         if self.tab_scroll.is_measured() {
-            if self.tab_scroll.tab_is_visible(ix) || attempts >= MAX_REVEAL_ATTEMPTS {
+            if self.tab_scroll.tab_is_visible(ix) {
                 self.pending_reveal = None;
                 return;
             }
@@ -864,13 +877,101 @@ impl RepoTabsBarView {
     }
 }
 
+impl RepoTabsBarView {
+    fn external_folder_drop_target(
+        &self,
+        theme: AppTheme,
+        cx: &mut gpui::Context<Self>,
+    ) -> AnyElement {
+        div()
+            .id("repo_external_folder_drop_target")
+            .debug_selector(|| "repo_external_folder_drop_target".to_string())
+            .absolute()
+            .top_0()
+            .right_0()
+            .bottom_0()
+            .left_0()
+            .when(self.external_folder_drag_active, |target| {
+                target
+                    .border_1()
+                    .border_color(crate::theme::with_alpha(
+                        theme.colors.accent.foreground,
+                        0.32,
+                    ))
+                    .bg(crate::theme::with_alpha(
+                        theme.colors.accent.foreground,
+                        if theme.is_dark { 0.05 } else { 0.035 },
+                    ))
+            })
+            .when(
+                self.external_folder_drag_active && self.external_folder_drag_hovered,
+                |target| {
+                    target
+                        .border_2()
+                        .border_color(crate::theme::with_alpha(
+                            theme.colors.accent.foreground,
+                            0.9,
+                        ))
+                        .bg(crate::theme::with_alpha(
+                            theme.colors.accent.foreground,
+                            if theme.is_dark { 0.14 } else { 0.1 },
+                        ))
+                },
+            )
+            .on_drag_move(cx.listener(
+                |this, event: &gpui::DragMoveEvent<gpui::ExternalPaths>, _window, cx| {
+                    this.set_external_folder_drag_hovered(
+                        event.bounds.contains(&event.event.position),
+                        cx,
+                    );
+                },
+            ))
+            .can_drop(|dragged, _window, _cx| {
+                dragged
+                    .downcast_ref::<gpui::ExternalPaths>()
+                    .is_some_and(|paths| !paths.paths().is_empty())
+            })
+            .on_drop(
+                cx.listener(|this, paths: &gpui::ExternalPaths, window, cx| {
+                    if let Some(transfer) = window.take_file_drop() {
+                        transfer
+                            .completion
+                            .complete(Some(gpui::FileTransferOperation::Copy));
+                    }
+                    this.set_external_folder_drag_active(false, cx);
+                    let paths = paths.clone();
+                    let _ = this.root_view.update(cx, |root, cx| {
+                        root.submit_external_drag_payload_after_repo_drop(paths, cx);
+                    });
+                    cx.notify();
+                }),
+            )
+            .into_any_element()
+    }
+}
+
 impl Render for RepoTabsBarView {
     fn render(&mut self, window: &mut Window, cx: &mut gpui::Context<Self>) -> impl IntoElement {
+        let native_workspace =
+            crate::workspaces::native_project_navigation(cx, window.window_handle().window_id());
         if self.repo_tab_drag_visual.is_some() && !cx.has_active_drag() {
             self.repo_tab_drag_visual = None;
         }
 
         let theme = AppTheme::current(cx);
+        let external_drop_target = self.external_folder_drop_target(theme, cx);
+        if native_workspace {
+            self.pending_reveal = None;
+            self.revealed_repo = self.active_repo_id();
+            self.repo_tab_drag_visual = None;
+            self.drag_scroll_tick = None;
+            return div()
+                .relative()
+                .size_full()
+                .id("repo_tabs_responsive_root")
+                .child(external_drop_target)
+                .into_any_element();
+        }
         let drag_direction_reversal = px(REPO_TAB_DIRECTION_REVERSAL_PX);
         let active = self.active_repo_id();
         let spinner = |id: (&'static str, u64), color: gpui::Rgba| {
@@ -905,7 +1006,7 @@ impl Render for RepoTabsBarView {
             .state
             .repos
             .iter()
-            .map(|repo| path_display::repo_path_name(&repo.spec.workdir))
+            .map(|repo| workspace_tab_label(&repo.spec.workdir, window, cx))
             .collect::<Vec<_>>();
         let incoming_labels = self
             .state
@@ -1400,69 +1501,6 @@ impl Render for RepoTabsBarView {
         );
 
         let bar = bar.tab_end(add_repo).render();
-        let external_drop_target = div()
-            .id("repo_external_folder_drop_target")
-            .debug_selector(|| "repo_external_folder_drop_target".to_string())
-            .absolute()
-            .top_0()
-            .right_0()
-            .bottom_0()
-            .left_0()
-            .when(self.external_folder_drag_active, |target| {
-                target
-                    .border_1()
-                    .border_color(crate::theme::with_alpha(
-                        theme.colors.accent.foreground,
-                        0.32,
-                    ))
-                    .bg(crate::theme::with_alpha(
-                        theme.colors.accent.foreground,
-                        if theme.is_dark { 0.05 } else { 0.035 },
-                    ))
-            })
-            .when(
-                self.external_folder_drag_active && self.external_folder_drag_hovered,
-                |target| {
-                    target
-                        .border_2()
-                        .border_color(crate::theme::with_alpha(
-                            theme.colors.accent.foreground,
-                            0.9,
-                        ))
-                        .bg(crate::theme::with_alpha(
-                            theme.colors.accent.foreground,
-                            if theme.is_dark { 0.14 } else { 0.1 },
-                        ))
-                },
-            )
-            .on_drag_move(cx.listener(
-                |this, event: &gpui::DragMoveEvent<gpui::ExternalPaths>, _window, cx| {
-                    this.set_external_folder_drag_hovered(
-                        event.bounds.contains(&event.event.position),
-                        cx,
-                    );
-                },
-            ))
-            .can_drop(|dragged, _window, _cx| {
-                dragged
-                    .downcast_ref::<gpui::ExternalPaths>()
-                    .is_some_and(|paths| !paths.paths().is_empty())
-            })
-            .on_drop(
-                cx.listener(|this, paths: &gpui::ExternalPaths, window, cx| {
-                    if let Some(transfer) = window.take_file_drop() {
-                        transfer
-                            .completion
-                            .complete(Some(gpui::FileTransferOperation::Copy));
-                    }
-                    this.set_external_folder_drag_active(false, cx);
-                    let paths = paths.clone();
-                    let _ = this.root_view.update(cx, |root, cx| {
-                        root.submit_external_drag_payload_after_repo_drop(paths, cx);
-                    });
-                    cx.notify();
-                }),
-            );
         div()
             .relative()
             .size_full()
@@ -1498,6 +1536,7 @@ impl Render for RepoTabsBarView {
                 this.clear_repo_tab_drag_visual(cx);
                 cx.notify();
             }))
+            .into_any_element()
     }
 }
 

@@ -80,6 +80,9 @@ impl DiffPaneView {
         mut options: DiffPaneOptions,
         cx: &mut gpui::Context<Self>,
     ) -> Self {
+        if options.on_index_change.is_some() {
+            options.policy.allow_edit = false;
+        }
         if matches!(source, PaneSource::Snapshot(_)) {
             read_only_policy(&mut options.policy);
         }
@@ -1260,6 +1263,9 @@ impl DiffPaneImpl for HostedDiffPane {
     fn set_policy(&self, policy: DiffPanePolicy, cx: &mut App) {
         self.entity.update(cx, |pane, cx| {
             let mut policy = policy;
+            if pane.options.on_index_change.is_some() {
+                policy.allow_edit = false;
+            }
             if matches!(pane.source, PaneSource::Snapshot(_)) {
                 policy.allow_edit = false;
                 policy.allow_stage = false;

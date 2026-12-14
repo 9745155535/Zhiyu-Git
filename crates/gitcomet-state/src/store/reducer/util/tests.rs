@@ -43,6 +43,7 @@ fn dummy_log_entry(ix: usize) -> CommandLogEntry {
         handled_by_prompt: false,
         failure_id: None,
         hook_operation_id: None,
+        reviewed_network: false,
     }
 }
 
@@ -607,6 +608,7 @@ fn summarize_command_failure_covers_error_labels() {
         (RepoCommandKind::PruneLocalTags, "Prune local tags"),
         (
             RepoCommandKind::Pull {
+                checked: None,
                 mode: PullMode::Default,
             },
             "Pull",
@@ -631,7 +633,7 @@ fn summarize_command_failure_covers_error_labels() {
             },
             "Squash",
         ),
-        (RepoCommandKind::Push, "Push"),
+        (RepoCommandKind::Push { checked: None }, "Push"),
         (RepoCommandKind::ForcePush, "Force push"),
         (
             RepoCommandKind::PushSetUpstream {
@@ -872,6 +874,7 @@ fn summarize_command_success_covers_status_variants() {
 
     let (_, pull_up_to_date) = summarize_command(
         &RepoCommandKind::Pull {
+            checked: None,
             mode: PullMode::Default,
         },
         &command_output("git pull", "Already up to date", ""),
@@ -882,6 +885,7 @@ fn summarize_command_success_covers_status_variants() {
 
     let (_, pull_fast_forward) = summarize_command(
         &RepoCommandKind::Pull {
+            checked: None,
             mode: PullMode::Default,
         },
         &command_output("git pull", "Updating abc..def", ""),
@@ -892,6 +896,7 @@ fn summarize_command_success_covers_status_variants() {
 
     let (_, pull_merged) = summarize_command(
         &RepoCommandKind::Pull {
+            checked: None,
             mode: PullMode::Default,
         },
         &command_output("git pull", "Merge branch 'feature'", ""),
@@ -902,6 +907,7 @@ fn summarize_command_success_covers_status_variants() {
 
     let (_, pull_rebased) = summarize_command(
         &RepoCommandKind::Pull {
+            checked: None,
             mode: PullMode::Default,
         },
         &command_output(
@@ -951,7 +957,7 @@ fn summarize_command_success_covers_status_variants() {
     assert_eq!(squash_ref_summary, "Squash feature: Staged");
 
     let (_, push_uptodate) = summarize_command(
-        &RepoCommandKind::Push,
+        &RepoCommandKind::Push { checked: None },
         &command_output("git push", "", "Everything up-to-date"),
         true,
         None,
@@ -1446,6 +1452,7 @@ fn timeout_summary_bounds_both_streams_without_losing_the_reason() {
     )));
     let (actual_command, summary) = summarize_command(
         &RepoCommandKind::Pull {
+            checked: None,
             mode: PullMode::Rebase,
         },
         &CommandOutput::default(),

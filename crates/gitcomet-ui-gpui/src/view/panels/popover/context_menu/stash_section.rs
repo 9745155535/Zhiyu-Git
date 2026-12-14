@@ -37,7 +37,10 @@ pub(super) fn model(this: &PopoverHost, repo_id: RepoId) -> ContextMenuModel {
         },
     ];
     if !has_changes {
-        tooltips.insert(items.len() - 1, "No changes to stash".into());
+        tooltips.insert(
+            items.len() - 1,
+            crate::i18n::git_menus::text("No changes to stash").into(),
+        );
     }
     for (label, icon, shortcut, purpose) in [
         (
@@ -55,7 +58,10 @@ pub(super) fn model(this: &PopoverHost, repo_id: RepoId) -> ContextMenuModel {
     ] {
         items.push(picker(label, icon, shortcut, purpose));
         if !has_stashes {
-            tooltips.insert(items.len() - 1, "No stashes".into());
+            tooltips.insert(
+                items.len() - 1,
+                crate::i18n::git_menus::text("No stashes").into(),
+            );
         }
     }
     items.push(ContextMenuItem::Separator);
@@ -74,7 +80,10 @@ pub(super) fn model(this: &PopoverHost, repo_id: RepoId) -> ContextMenuModel {
         StashPickerPurpose::Drop,
     ));
     if !has_stashes {
-        tooltips.insert(items.len() - 1, "No stashes".into());
+        tooltips.insert(
+            items.len() - 1,
+            crate::i18n::git_menus::text("No stashes").into(),
+        );
     }
 
     ContextMenuModel::new(items).with_entry_tooltips(tooltips)

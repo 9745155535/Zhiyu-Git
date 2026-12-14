@@ -874,6 +874,11 @@ fn branch_tooltips_say_the_rows_marks_in_words() {
     use gitcomet_core::domain::{BranchPublication, Upstream};
     let theme = AppTheme::gitcomet_dark();
     let now = std::time::UNIX_EPOCH + std::time::Duration::from_secs(1_700_000_000);
+    let (hours, days) = if crate::i18n::is_chinese() {
+        ("2小时前", "3天前")
+    } else {
+        ("2 hours ago", "3 days ago")
+    };
     let text = |name: &str, kind: TooltipBranch<'_>| {
         branch_sidebar_branch_tooltip(theme, name, kind, now)
             .plain_text()
@@ -894,7 +899,7 @@ fn branch_tooltips_say_the_rows_marks_in_words() {
                 is_upstream: true,
             }
         ),
-        "origin/main\n2 hours ago · fedcba9\nRemote origin\nUpstream of the current branch"
+        format!("origin/main\n{hours} · fedcba9\nRemote origin\nUpstream of the current branch")
     );
     // Its date waits for ref metadata; the commit shows meanwhile.
     assert_eq!(
@@ -937,9 +942,11 @@ fn branch_tooltips_say_the_rows_marks_in_words() {
                 }),
             }
         ),
-        "main · current branch\n3 days ago · 0123456\nTracks origin/main\n2 commits to push\n\
+        format!(
+            "main · current branch\n{days} · 0123456\nTracks origin/main\n2 commits to push\n\
          1 commit to pull\nChecked out in /work/repo\nThis directory does not exist on disk.\n\
          Remove the worktree to clear it from Git.\n2 modified  1 added"
+        )
     );
     let never_pushed = Branch {
         name: "topic".into(),

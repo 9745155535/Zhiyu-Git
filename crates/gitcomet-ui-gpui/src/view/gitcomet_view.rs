@@ -119,6 +119,7 @@ impl GitCometView {
         window: &mut Window,
         cx: &mut gpui::Context<Self>,
     ) {
+        self.repositories.pending_branch_picker = None;
         let mut kind: PopoverRequest = kind.into();
         if self.window_gated && !kind.kind.survives_gate() {
             return;
@@ -153,6 +154,7 @@ impl GitCometView {
         window: &mut Window,
         cx: &mut gpui::Context<Self>,
     ) {
+        self.repositories.pending_branch_picker = None;
         let mut kind: PopoverRequest = kind.into();
         if self.window_gated && !kind.kind.survives_gate() {
             return;
@@ -598,6 +600,7 @@ impl GitCometView {
             initial_window_placement,
             workspace_theme_key,
             entry_denials,
+            workspace_sources,
             mut startup_repo_bootstrap_pending,
             startup_repo_open_failure_revision,
             deferred_repo_bootstrap,
@@ -606,14 +609,12 @@ impl GitCometView {
             ..
         } = bootstrap;
         let GitCometViewConfig {
-            initial_path: _,
-            initial_repository_launch_mode: _,
             view_mode,
             focused_diff,
             focused_mergetool,
             focused_mergetool_exit_code,
             startup_crash_report,
-            workspace: _,
+            ..
         } = config;
         crate::environment::track_window(window, cx);
         let focused_mergetool_labels = focused_mergetool.as_ref().map(|cfg| cfg.labels.clone());
@@ -766,19 +767,7 @@ impl GitCometView {
             startup_repo_bootstrap_pending = false;
         }
 
-        let ui_model_subscription = cx.observe(&ui_model, |this, model, cx| {
-            let next = Arc::clone(&model.read(cx).state);
-            let should_quit = crate::startup_probe::observe_app_state(next.as_ref());
-            let should_notify = this.apply_state_snapshot(next, cx);
-            this.process_filesystem_results(cx);
-            if should_notify {
-                cx.notify();
-            }
-            if should_quit {
-                crate::app::mark_clean_shutdown_from_view(cx);
-                cx.quit();
-            }
-        });
+        let ui_model_subscription = Self::observe_history_and_state(&ui_model, cx);
 
         let weak_view = cx.weak_entity();
         // The receiver retains a coalesced StateChanged even if repository loading
@@ -1140,11 +1129,11 @@ impl GitCometView {
         let scale = ui_scale::UiScale::from_percent(ui_scale.percent);
         let initial_sidebar_width_design =
             ui_scale::design_units_from_stored(restored_sidebar_width)
-                .unwrap_or(280.0)
+                .unwrap_or(326.0)
                 .max(SIDEBAR_MIN_PX);
         let initial_details_width_design =
             ui_scale::design_units_from_stored(restored_details_width)
-                .unwrap_or(420.0)
+                .unwrap_or(496.0)
                 .max(DETAILS_MIN_PX);
         let initial_sidebar_width = scale.px(initial_sidebar_width_design);
         let initial_details_width = scale.px(initial_details_width_design);
@@ -1184,10 +1173,7 @@ impl GitCometView {
 
         let mut view = Self {
             state: Arc::clone(&initial_state),
-            repositories: WindowRepositories {
-                active: ui_model.read(cx).active_repo_index.clone(),
-                registered_workdirs: Default::default(),
-            },
+            repositories: WindowRepositories::new(ui_model.read(cx).active_repo_index.clone()),
             window_handle: window.window_handle(),
             ui_model,
             store,
@@ -1388,11 +1374,7 @@ impl GitCometView {
         view.refresh_signing_tools(false, cx);
         view.schedule_after_initial_frame(window, cx);
 
-        view.sync_workspace_and_registry(cx);
-        if view.is_home_screen_active() {
-            let focus = view.home.read(cx).search_focus_handle(cx);
-            window.focus(&focus, cx);
-        }
+        view.initialize_workspace_surface(window, workspace_sources, cx);
 
         view
     }
@@ -2269,7 +2251,7 @@ impl GitCometView {
         if !path.exists() {
             self.push_toast(
                 components::ToastKind::Error,
-                format!("Path not found: {}", path.display()),
+                crate::i18n::format!("Path not found: {}", "路径不存在：{}", path.display()),
                 cx,
             );
             return;
@@ -2284,7 +2266,10 @@ impl GitCometView {
             Err(err) => {
                 self.push_toast(
                     components::ToastKind::Error,
-                    format!("Failed to open in code editor: {err}"),
+                    crate::i18n::format!(
+                        "Failed to open in code editor: {err}",
+                        "无法在代码编辑器中打开：{err}"
+                    ),
                     cx,
                 );
                 return;
@@ -2298,7 +2283,10 @@ impl GitCometView {
                 if let Err(err) = result {
                     this.push_toast(
                         components::ToastKind::Error,
-                        format!("Failed to open in code editor: {err}"),
+                        crate::i18n::format!(
+                            "Failed to open in code editor: {err}",
+                            "无法在代码编辑器中打开：{err}"
+                        ),
                         cx,
                     );
                 }

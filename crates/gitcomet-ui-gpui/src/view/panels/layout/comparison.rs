@@ -446,14 +446,14 @@ impl DetailsPaneView {
                         div()
                             .text_size(theme.ui_text(14.0))
                             .line_clamp(1)
-                            .child("Uncommitted changes"),
+                            .child(crate::i18n::tr("Uncommitted changes")),
                     )
                     .child(
                         div()
                             .text_size(theme.ui_text(12.0))
                             .text_color(theme.colors.foreground.secondary)
                             .line_clamp(1)
-                            .child("Working tree"),
+                            .child(crate::i18n::tr("Working tree")),
                     ),
             )
             .into_any_element()
@@ -525,7 +525,7 @@ impl DetailsPaneView {
             .debug_selector(|| "multi_commit_no_merged_diff".to_string())
             .text_size(theme.ui_text(14.0))
             .text_color(theme.colors.foreground.secondary)
-            .child("Select two rows to compare them, or consecutive rows to see their combined changes.");
+            .child(crate::i18n::tr("Select two rows to compare them, or consecutive rows to see their combined changes."));
         let body = self.commit_cards_list(repo_id, count, cx);
 
         div()
@@ -695,7 +695,7 @@ impl DetailsPaneView {
                 .debug_selector(|| "range_files_loading".to_string())
                 .text_size(theme.ui_text(14.0))
                 .text_color(theme.colors.foreground.secondary)
-                .child("Loading")
+                .child(crate::i18n::tr("Loading"))
                 .into_any_element(),
             // An error must not render as "No files." — that is exactly what a
             // pair of identical commits looks like, so the user would read a
@@ -710,7 +710,7 @@ impl DetailsPaneView {
                 .debug_selector(|| "range_files_empty".to_string())
                 .text_size(theme.ui_text(14.0))
                 .text_color(theme.colors.foreground.secondary)
-                .child("No files.")
+                .child(crate::i18n::tr("No files."))
                 .into_any_element(),
             RangeFilesState::Loaded(_) => Self::vertical_scroll_frame_content(
                 theme,

@@ -228,6 +228,13 @@ impl UiScale {
         self.px(self.appearance.ui_text(design_px))
     }
 
+    /// Typography measured against the approved 16 px interface baseline.
+    /// Geometry continues to use `px`, so a saved font choice cannot resize
+    /// fixed panes or accidentally apply zoom twice.
+    pub fn design_text(self, design_px: f32) -> Pixels {
+        self.px(design_px * self.appearance.ui_font_size_px as f32 / 16.0)
+    }
+
     pub fn percent(self) -> u32 {
         self.percent
     }

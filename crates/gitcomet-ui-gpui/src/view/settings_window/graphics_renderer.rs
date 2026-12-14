@@ -23,7 +23,7 @@ impl SettingsWindowView {
             self.summary_row(
                 "settings_graphics_renderer",
                 "Graphics renderer",
-                state.saved.label().into(),
+                crate::i18n::tr(state.saved.label()).into(),
                 self.expanded_section == Some(SettingsSection::GraphicsRenderer),
                 theme,
             )
@@ -73,7 +73,8 @@ impl SettingsWindowView {
                 div()
                     .px_2()
                     .pb_1()
-                    .text_size(theme.ui_text(12.0))
+                    .text_size(self.settings_text(theme, 14.0))
+                    .line_height(self.settings_text(theme, 22.0))
                     .text_color(theme.colors.foreground.secondary)
                     .child(state.status_message()),
             ),
@@ -121,11 +122,17 @@ impl SettingsWindowView {
                         view.upgrade()?;
                         Some(window.prompt(
                             gpui::PromptLevel::Info,
-                            &format!("Restart {}?", crate::view::product_name()),
-                            Some("The saved graphics renderer takes effect after restarting."),
+                            &crate::i18n::format!(
+                                "Restart {}?",
+                                "重启 {}？",
+                                crate::view::product_name()
+                            ),
+                            Some(crate::i18n::tr(
+                                "The saved graphics renderer takes effect after restarting.",
+                            )),
                             &[
-                                gpui::PromptButton::new("Restart now"),
-                                gpui::PromptButton::cancel("Later"),
+                                gpui::PromptButton::new(crate::i18n::tr("Restart now")),
+                                gpui::PromptButton::cancel(crate::i18n::tr("Later")),
                             ],
                             cx,
                         ))

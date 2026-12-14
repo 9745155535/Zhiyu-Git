@@ -713,7 +713,10 @@ fn sticky_sidebar_pinned_branch_interactions_highlight_only_the_clicked_copy(
     let (store, events) = AppStore::new_test(Arc::new(TestBackend));
     let (view, cx) =
         cx.add_window_view(|window, cx| GitCometView::new(store, events, None, window, cx));
-    let mut state = fixture(4);
+    // Only the current branch and the branch whose three copies are tested.
+    // More unrelated group members would virtualize the tree copy below the
+    // viewport before this test begins checking its paint and interactions.
+    let mut state = fixture(2);
     let repo = &mut Arc::make_mut(&mut state).repos[0];
     repo.history_state.selected_commit = Some(CommitId("a".into()));
     repo.history_state.log = Loadable::Ready(Arc::new(LogPage {
@@ -1885,21 +1888,35 @@ fn sticky_sidebar_surfaces_and_pin_alignment_follow_theme_density_and_scale(
                 let headers = cx.update(|_, app| {
                     pane.update(app, |pane, _| {
                         let p = pane.branch_sidebar_presentation_cached().unwrap();
-                        pane.sticky_context
-                            .as_ref()
-                            .unwrap()
-                            .eligible_rows
-                            .iter()
-                            .copied()
-                            .filter_map(|ix| {
+                        let context = pane.sticky_context.as_ref().unwrap();
+                        let tops = pane.sidebar_row_tops_for_test();
+                        let handle = pane.branches_scroll.0.borrow();
+                        let height = f32::from(handle.base_handle.bounds().size.height);
+                        let selected = p.rows.iter().rposition(|row| matches!(row,
+                            BranchSidebarRow::Branch { target, .. } if target == &BranchMenuTarget::remote("origin", "shared/topic-000050"))).unwrap();
+                        let mut priority = p.structure.sections.clone();
+                        priority.push(selected);
+                        priority.sort_unstable();
+                        let fitted = crate::view::sidebar_sticky::fitted_rows(
+                            &context.eligible_rows, &priority, &p.structure.sections, height, tops.line());
+                        if height < (context.eligible_rows.len() + 1) as f32 * tops.line() {
+                            assert!(fitted.len() <= priority.len(), "ancestor paths compact before consuming the body row");
+                        } else {
+                            assert_eq!(fitted, context.eligible_rows.as_ref());
+                        }
+                        let expected = crate::view::sidebar_sticky::fit_pins(
+                            fitted, &p.structure.pin_roots, None,
+                            -f32::from(handle.base_handle.offset().y), height, &tops);
+                        assert!(expected.slots.len() as f32 * tops.line() < height, "sticky slots must reserve a real scrolling body row");
+                        let actual = pane.decorated_sidebar_rows();
+                        assert_eq!(actual.as_ref(), expected.rows.as_ref(), "only the rows that fit are decorated");
+                        actual.iter().copied().filter_map(|ix| {
                                 crate::view::sidebar_sticky::header_key(&p.rows[ix])?;
                                 let group = matches!(
                                     &p.rows[ix],
                                     BranchSidebarRow::GroupHeader { .. }
                                         | BranchSidebarRow::RemoteHeader { .. }
                                 );
-                                let tops = pane.sidebar_row_tops_for_test();
-                                let handle = pane.branches_scroll.0.borrow();
                                 let natural_top = handle.base_handle.bounds().top()
                                     + handle.base_handle.offset().y
                                     + px(tops.top(ix));

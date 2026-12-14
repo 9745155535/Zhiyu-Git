@@ -271,6 +271,7 @@ fn pending_history_reveal_visible_target_scrolls_and_clears() {
         commit_id: CommitId("c".into()),
         fallback_scope: Some(LogScope::AllBranches),
         missing_tag: None,
+        missing_branch: None,
     };
 
     let decision = decide_pending_history_reveal(
@@ -313,6 +314,7 @@ fn pending_history_reveal_missing_target_requests_load_more() {
         commit_id: CommitId("c".into()),
         fallback_scope: Some(LogScope::AllBranches),
         missing_tag: None,
+        missing_branch: None,
     };
 
     let decision = decide_pending_history_reveal(
@@ -357,6 +359,7 @@ fn pending_history_reveal_switches_to_fallback_scope_after_exhausting_current_mo
         commit_id: CommitId("c".into()),
         fallback_scope: Some(LogScope::AllBranches),
         missing_tag: None,
+        missing_branch: None,
     };
 
     let decision = decide_pending_history_reveal(
@@ -399,6 +402,7 @@ fn pending_history_reveal_missing_target_with_exhausted_history_and_no_fallback_
         commit_id: CommitId("c".into()),
         fallback_scope: None,
         missing_tag: None,
+        missing_branch: None,
     };
 
     let decision = decide_pending_history_reveal(
@@ -415,7 +419,7 @@ fn pending_history_reveal_missing_target_with_exhausted_history_and_no_fallback_
         Some(&HistoryVisibleIndices::all(2)),
         &HistoryListPlan::new(false, Vec::new()),
         None,
-        false,
+        true,
     );
 
     assert_eq!(
@@ -442,6 +446,7 @@ fn pending_history_reveal_already_selected_commit_still_scrolls() {
         commit_id: selected.clone(),
         fallback_scope: None,
         missing_tag: None,
+        missing_branch: None,
     };
 
     let decision = decide_pending_history_reveal(
@@ -489,6 +494,7 @@ fn pending_history_reveal_unique_abbreviated_commit_scrolls_and_selects_full_id(
         commit_id: CommitId(full[..8].into()),
         fallback_scope: Some(LogScope::AllBranches),
         missing_tag: None,
+        missing_branch: None,
     };
 
     let decision = decide_pending_history_reveal(
@@ -540,6 +546,7 @@ fn pending_history_reveal_abbreviated_commit_takes_a_visible_match_with_pages_le
         commit_id: CommitId(full[..8].into()),
         fallback_scope: Some(LogScope::AllBranches),
         missing_tag: None,
+        missing_branch: None,
     };
 
     let decision = decide_pending_history_reveal(
@@ -581,6 +588,7 @@ fn pending_history_reveal_abbreviated_commit_waits_for_display_page_before_selec
         commit_id: CommitId("abcdef01".into()),
         fallback_scope: Some(LogScope::AllBranches),
         missing_tag: None,
+        missing_branch: None,
     };
 
     let decision = decide_pending_history_reveal(
@@ -624,6 +632,7 @@ fn pending_history_reveal_abbreviated_commit_waits_for_matching_cache_before_sel
         commit_id: CommitId(full[..8].into()),
         fallback_scope: Some(LogScope::AllBranches),
         missing_tag: None,
+        missing_branch: None,
     };
 
     let decision = decide_pending_history_reveal(
@@ -671,6 +680,7 @@ fn pending_history_reveal_uppercase_abbreviated_commit_scrolls_and_selects_full_
         commit_id: CommitId(full[..8].to_ascii_uppercase().into()),
         fallback_scope: Some(LogScope::AllBranches),
         missing_tag: None,
+        missing_branch: None,
     };
 
     let decision = decide_pending_history_reveal(
@@ -718,6 +728,7 @@ fn pending_history_reveal_ambiguous_abbreviated_commit_clears_without_selecting(
         commit_id: CommitId(first[..8].into()),
         fallback_scope: Some(LogScope::AllBranches),
         missing_tag: None,
+        missing_branch: None,
     };
 
     let decision = decide_pending_history_reveal(
@@ -776,6 +787,7 @@ fn pending_history_reveal_clears_a_focus_that_hides_the_commit() {
         commit_id: CommitId("cccccccccccccccccccccccccccccccccccccccc".into()),
         fallback_scope: Some(LogScope::AllBranches),
         missing_tag: None,
+        missing_branch: None,
     };
     let decide = |focus_active| {
         decide_pending_history_reveal(
@@ -819,6 +831,7 @@ fn pending_history_reveal_ends_as_not_found_for_a_tag_no_branch_reaches() {
         commit_id: CommitId("cccccccccccccccccccccccccccccccccccccccc".into()),
         fallback_scope: Some(LogScope::AllBranches),
         missing_tag: Some("v0.1.9".into()),
+        missing_branch: None,
     };
     let decide = |scope, has_more| {
         decide_pending_history_reveal(

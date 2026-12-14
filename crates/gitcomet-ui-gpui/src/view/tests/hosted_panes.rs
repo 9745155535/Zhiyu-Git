@@ -3710,6 +3710,10 @@ fn grouped_file_lists_pin_the_current_group_without_replanning(cx: &mut gpui::Te
     );
 
     // The pinned header collapses its group like the row does.
+    // Reveal the group's last row before testing its disappearance. A larger
+    // editor/UI font may virtualise it below the viewport at offset 30.
+    scroll.scroll_to_item(60, gpui::ScrollStrategy::Bottom);
+    draw(cx);
     let sticky = selector(format!("hosted_file_list_{id}_sticky_Added"));
     let last_added = selector(format!("hosted_file_list_{id}_file_a59.rs"));
     let header = cx.debug_bounds(sticky).unwrap();

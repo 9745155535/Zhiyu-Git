@@ -1,6 +1,127 @@
 use super::*;
 use crate::history_filter::HistoryFilterMsg;
 
+#[test]
+fn workspace_history_scope_is_not_shared_or_broadened_when_a_selected_branch_disappears() {
+    use crate::model::{RepositoryKey, RepositoryPreferencesSnapshot, SharedRepositoryPreferences};
+    use crate::session::WorkspaceHistoryView;
+    let mut state = repo_state_for_focus_tests();
+    let mut repos = RepositoryRuntimes::default();
+    let id_alloc = AtomicU64::new(2);
+    let lifetime = state.repos[0].lifetime();
+    let owner = (100, 200);
+    let focus = HistoryFocusSet::from_iter([gitcomet_core::domain::HistoryFocus::local_branch(
+        "功能/审批",
+    )]);
+    let view = WorkspaceHistoryView::new(LogScope::FirstParent, focus.clone(), None);
+    let effects = reduce(
+        &mut repos,
+        &id_alloc,
+        &mut state,
+        HistoryFilterMsg::RestoreWorkspaceView {
+            repo_id: RepoId(1),
+            lifetime,
+            owner,
+            view,
+        }
+        .into(),
+    );
+    assert_eq!(
+        state.repos[0].history_state.workspace_history_owner,
+        Some(owner)
+    );
+    assert!(
+        !effects
+            .iter()
+            .any(|effect| matches!(effect, Effect::Persistence(_)))
+    );
+    let key = RepositoryKey::Worktree(state.repos[0].spec.workdir.clone());
+    reduce(
+        &mut repos,
+        &id_alloc,
+        &mut state,
+        Msg::ApplyRepositoryPreferences(RepositoryPreferencesSnapshot {
+            key,
+            revision: 20,
+            preferences: Arc::new(SharedRepositoryPreferences {
+                history_mode: LogScope::AllBranches,
+                ..Default::default()
+            }),
+        }),
+    );
+    assert_eq!(
+        state.repos[0].history_state.history_scope,
+        LogScope::FirstParent
+    );
+    reduce(
+        &mut repos,
+        &id_alloc,
+        &mut state,
+        Msg::Internal(crate::msg::InternalMsg::BranchesLoaded {
+            repo_id: RepoId(1),
+            result: Ok(vec![branch_named("dev")]),
+        }),
+    );
+    assert_eq!(state.repos[0].history_state.history_focus, focus);
+    let effects = reduce(
+        &mut repos,
+        &id_alloc,
+        &mut state,
+        HistoryFilterMsg::SetView {
+            repo_id: RepoId(1),
+            lifetime,
+            owner: Some((100, 999)),
+            view: WorkspaceHistoryView::default(),
+        }
+        .into(),
+    );
+    assert!(effects.is_empty());
+    assert_eq!(state.repos[0].history_state.history_focus, focus);
+    let effects = reduce(
+        &mut repos,
+        &id_alloc,
+        &mut state,
+        HistoryFilterMsg::SetScope {
+            repo_id: RepoId(1),
+            scope: LogScope::FullReachable,
+        }
+        .into(),
+    );
+    assert!(
+        !effects
+            .iter()
+            .any(|effect| matches!(effect, Effect::Persistence(_)))
+    );
+}
+
+#[test]
+fn legacy_all_branch_view_retains_its_range_when_switching_to_mainline() {
+    let mut state = repo_state_for_focus_tests();
+    state.repos[0].history_state.history_scope = LogScope::AllBranches;
+    let mut repos = RepositoryRuntimes::default();
+    let id_alloc = AtomicU64::new(2);
+    let effects = reduce(
+        &mut repos,
+        &id_alloc,
+        &mut state,
+        HistoryFilterMsg::SetScope {
+            repo_id: RepoId(1),
+            scope: LogScope::FirstParent,
+        }
+        .into(),
+    );
+    assert_eq!(
+        state.repos[0].history_state.history_scope,
+        LogScope::FirstParent
+    );
+    assert!(state.repos[0].history_state.history_focus.is_all_branches());
+    assert!(effects.iter().any(
+        |effect| matches!(effect, Effect::LoadLog { walk, focus, .. }
+        if walk.mode() == LogScope::FirstParent && focus.is_all_branches())
+    ));
+    assert!(effects.iter().any(|effect| matches!(effect, Effect::Persistence(PersistenceEffect::PersistRepoHistoryFocus { focus, .. }) if focus.is_all_branches())));
+}
+
 fn repo_state_for_focus_tests() -> AppState {
     let mut state = AppState::test_default();
     state.repos.push(RepoState::new_opening(

@@ -4072,35 +4072,56 @@ fn rename_branch_force_over_current_branch_resets_head_and_deletes_old() {
 }
 
 #[test]
-fn rename_branch_force_over_branch_held_by_linked_worktree_from_that_handle_detaches_main() {
+fn rename_of_a_branch_held_elsewhere_preserves_both_checkout_states() {
     test_git_env::ensure_initialized();
     let dir = tempfile::tempdir().unwrap();
     let fixture = init_repo_with_linked_worktree(dir.path());
-
-    let backend = GixBackend;
-    let from_linked = backend.open(&fixture.linked).unwrap();
-    from_linked.rename_branch_force("main", "feature").unwrap();
-
-    assert_eq!(
-        run_git_output(&fixture.linked, &["rev-parse", "--abbrev-ref", "HEAD"]),
-        "feature"
-    );
-    assert_eq!(
-        run_git_output(&fixture.linked, &["rev-parse", "HEAD"]),
-        fixture.second_commit
-    );
-    assert_eq!(
-        run_git_output(&fixture.repo, &["rev-parse", "--abbrev-ref", "HEAD"]),
-        "HEAD",
-        "the main worktree is left detached"
-    );
-    assert_eq!(
-        run_git_output(&fixture.repo, &["rev-parse", "HEAD"]),
-        fixture.second_commit,
-        "detaching keeps the main worktree at its commit"
-    );
-    assert!(fixture.repo.join("b.txt").exists());
-    assert!(!branch_exists(&fixture.repo, "main"));
+    for path in [&fixture.repo, &fixture.linked] {
+        fs::write(path.join("keep-new.txt"), "staged text\n").unwrap();
+        run_git(path, &["add", "keep-new.txt"]);
+        fs::write(path.join("a.txt"), "unstaged text\n").unwrap();
+    }
+    let snapshot = || {
+        [&fixture.repo, &fixture.linked]
+            .into_iter()
+            .map(|path| {
+                (
+                    run_git_output(path, &["symbolic-ref", "HEAD"]),
+                    run_git_output(path, &["for-each-ref", "--format=%(refname) %(objectname)"]),
+                    run_git_output(path, &["ls-files", "--stage"]),
+                    run_git_output(path, &["config", "--local", "--list"]),
+                    fs::read(path.join("a.txt")).unwrap(),
+                    fs::read(path.join("keep-new.txt")).unwrap(),
+                )
+            })
+            .collect::<Vec<_>>()
+    };
+    let before = snapshot();
+    let from_linked = GixBackend.open(&fixture.linked).unwrap();
+    for (force, target) in [(false, "renamed"), (true, "feature"), (true, "renamed")] {
+        let error = if force {
+            from_linked.rename_branch_force("main", target)
+        } else {
+            from_linked.rename_branch("main", target)
+        }
+        .expect_err("renaming must not change another checkout's branch or detach its HEAD");
+        assert_git_failure(
+            &error,
+            if force {
+                "git branch -M"
+            } else {
+                "git branch -m"
+            },
+            GitFailureId::BranchCheckedOutElsewhere,
+        );
+        assert_eq!(snapshot(), before);
+        assert_eq!(
+            run_git_output(&fixture.repo, &["rev-parse", "HEAD"]),
+            fixture.second_commit
+        );
+        assert!(branch_exists(&fixture.repo, "main"));
+        assert!(!branch_exists(&fixture.repo, "renamed"));
+    }
 }
 
 #[test]

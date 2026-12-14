@@ -1,6 +1,231 @@
 use super::*;
 
 #[gpui::test]
+fn shared_checkout_repair_replaces_only_the_captured_project_and_keeps_its_ui_state(
+    cx: &mut gpui::TestAppContext,
+) {
+    let path = PathBuf::from("/old/中文后端");
+    let mut a = Workspace::new(vec![path.clone()]);
+    a.enable_project_catalog();
+    let mut b = a.clone();
+    b.id = session::WorkspaceId::new();
+    b.custom_name = Some("功能开发".to_owned());
+    b.changes_ui.draft = "修复时保留草稿 🧪".to_owned();
+    b.changes_ui.collapsed_repositories = vec![path.clone()];
+    b.changes_ui.collapsed_folders = vec![(path.clone(), "src/审批".into())];
+    let original = b.projects.as_ref().unwrap()[0].clone();
+    let mut prepared = session::WorkspaceProject::existing("/managed/功能后端".into());
+    prepared.source = path.clone();
+    prepared.branch = Some("feature/审批".to_owned());
+    prepared.managed = true;
+    prepared.independent = true;
+    cx.update(|app| {
+        initialize_for_test(app, vec![a.clone(), b.clone()]);
+        assert_eq!(
+            workspace_restore_paths(app, Some(b.id), vec![path.clone()]),
+            vec![path.clone()]
+        );
+        assert!(!workspace_needs_checkout_repair(app, &b));
+        let mut stale = original.clone();
+        stale.name = "已过期的名称".to_owned();
+        assert!(!replace_workspace_checkout(
+            app,
+            b.id,
+            &stale,
+            prepared.clone()
+        ));
+        assert_eq!(workspace(app, b.id).unwrap(), b);
+        assert!(replace_workspace_checkout(
+            app,
+            b.id,
+            &original,
+            prepared.clone()
+        ));
+        let repaired = workspace(app, b.id).unwrap();
+        assert_eq!(workspace(app, a.id).unwrap(), a);
+        assert_eq!(repaired.repositories, vec![prepared.workdir.clone()]);
+        assert_eq!(repaired.active_repository, Some(prepared.workdir.clone()));
+        let project = &repaired.projects.as_ref().unwrap()[0];
+        assert_eq!(project.id, original.id);
+        assert_eq!(project.name, original.name);
+        assert_eq!(project.source, original.source);
+        assert_eq!(project.branch.as_deref(), Some("feature/审批"));
+        assert_eq!(repaired.changes_ui.draft, b.changes_ui.draft);
+        assert_eq!(
+            repaired.changes_ui.collapsed_repositories,
+            vec![prepared.workdir.clone()]
+        );
+        assert_eq!(
+            repaired.changes_ui.collapsed_folders,
+            vec![(prepared.workdir.clone(), "src/审批".into())]
+        );
+        assert!(!workspace_needs_checkout_repair(app, &repaired));
+        assert!(
+            checkout_available_for(app, a.id, &path),
+            "original directories remain usable without copying"
+        );
+        assert!(checkout_available_for(app, b.id, &path));
+        assert!(!replace_workspace_checkout(
+            app,
+            b.id,
+            &original,
+            prepared.clone()
+        ));
+    });
+}
+
+#[gpui::test]
+fn native_project_transfer_is_atomic_and_keeps_name_branch_and_source_identity(
+    cx: &mut gpui::TestAppContext,
+) {
+    let first = cx.add_window(|_, _| gpui::Empty);
+    let second = cx.add_window(|_, _| gpui::Empty);
+    cx.update(|cx| {
+        initialize_for_test(cx, vec![]);
+        let a = create_native_workspace(cx, "日常开发").unwrap();
+        let b = create_native_workspace(cx, "功能开发").unwrap();
+        sync_window(cx, first.window_id(), Some(a.id), vec![], None);
+        sync_window(cx, second.window_id(), Some(b.id), vec![], None);
+        let mut project = session::WorkspaceProject::existing("/projects/中文后端".into());
+        project.source = "/source/中文后端".into();
+        project.managed = true;
+        project.independent = true;
+        project.name = "映射名".into();
+        project.branch = Some("feature/审批".into());
+        assert!(register_workspace_projects(cx, a.id, vec![project.clone()]));
+        assert!(transfer_workspace_project(
+            cx,
+            first.window_id(),
+            second.window_id(),
+            &project.workdir
+        ));
+        // The old store can publish one more snapshot before MoveRepoOut lands.
+        sync_window(
+            cx,
+            first.window_id(),
+            Some(a.id),
+            vec![project.workdir.clone()],
+            Some(project.workdir.clone()),
+        );
+        assert!(workspace(cx, a.id).unwrap().repositories.is_empty());
+        assert_eq!(
+            workspace(cx, b.id).unwrap().projects.unwrap(),
+            vec![project.clone()]
+        );
+        assert!(checkout_available_for(cx, b.id, &project.workdir));
+    });
+}
+
+#[gpui::test]
+fn native_project_catalog_survives_tab_closure_and_related_worktree_navigation(
+    cx: &mut gpui::TestAppContext,
+) {
+    let window = cx.add_window(|_, _| gpui::Empty);
+    let mut workspace = Workspace::native("日常开发");
+    let a = PathBuf::from("/projects/后端");
+    let b = PathBuf::from("/projects/前端");
+    workspace.repositories = vec![a.clone(), b.clone()];
+    workspace.active_repository = Some(a.clone());
+    workspace.projects = Some(
+        workspace
+            .repositories
+            .iter()
+            .cloned()
+            .map(session::WorkspaceProject::existing)
+            .collect(),
+    );
+    let id = workspace.id;
+    cx.update(|cx| {
+        initialize_for_test(cx, vec![workspace]);
+        assert_eq!(
+            sync_window(
+                cx,
+                window.window_id(),
+                Some(id),
+                vec![a.clone()],
+                Some(a.clone())
+            ),
+            Some(id)
+        );
+        assert_eq!(
+            sync_window(
+                cx,
+                window.window_id(),
+                Some(id),
+                vec!["/related/worktree".into()],
+                Some("/related/worktree".into())
+            ),
+            Some(id)
+        );
+        assert_eq!(
+            self::workspace(cx, id).unwrap().repositories,
+            vec![a.clone(), b.clone()]
+        );
+        assert_eq!(self::workspace(cx, id).unwrap().active_repository, Some(a));
+        assert_eq!(
+            sync_window(cx, window.window_id(), Some(id), vec![], None),
+            Some(id)
+        );
+        assert_eq!(self::workspace(cx, id).unwrap().repositories.len(), 2);
+    });
+}
+
+#[gpui::test]
+fn native_empty_workspace_is_saved_before_any_project_opens(cx: &mut gpui::TestAppContext) {
+    let window = cx.add_window(|_, _| gpui::Empty);
+    cx.update(|cx| {
+        initialize_for_test(cx, vec![]);
+        assert!(create_native_workspace(cx, "   ").is_none());
+        let created = create_native_workspace(cx, " 稍后添加项目 ").unwrap();
+        assert_eq!(created.display_name(), "稍后添加项目");
+        assert_eq!(created.projects, Some(vec![]));
+        assert_eq!(workspaces(cx).len(), 1);
+        assert_eq!(
+            sync_window(cx, window.window_id(), Some(created.id), vec![], None),
+            Some(created.id)
+        );
+        assert!(workspace(cx, created.id).unwrap().repositories.is_empty());
+    });
+}
+
+#[gpui::test]
+fn native_projects_reject_shared_checkouts_and_keep_names_and_branch_combinations(
+    cx: &mut gpui::TestAppContext,
+) {
+    cx.update(|cx| {
+        initialize_for_test(cx, vec![]);
+        let first = create_native_workspace(cx, "日常开发").unwrap();
+        let second = create_native_workspace(cx, "功能开发").unwrap();
+        let mut a = session::WorkspaceProject::existing("/managed/first/backend".into());
+        a.source = "/repos/source".into();
+        a.managed = true;
+        a.independent = true;
+        a.name = "后端服务".into();
+        a.branch = Some("dev".into());
+        assert!(register_workspace_projects(cx, first.id, vec![a.clone()]));
+        assert!(!checkout_available_for(cx, second.id, &a.workdir));
+        assert!(!register_workspace_projects(cx, second.id, vec![a.clone()]));
+        assert!(workspace(cx, second.id).unwrap().repositories.is_empty());
+        let mut b = session::WorkspaceProject::existing("/managed/second/backend".into());
+        b.source = a.source.clone();
+        b.name = a.name.clone();
+        b.branch = Some("功能/审批".into());
+        b.managed = true;
+        b.independent = true;
+        assert!(register_workspace_projects(cx, second.id, vec![b.clone()]));
+        assert!(checkout_available_for(cx, first.id, &a.workdir));
+        assert!(!record_workspace_project_branch(
+            cx,
+            first.id,
+            &b.workdir,
+            Some("wrong".into())
+        ));
+        assert_eq!(workspace(cx, first.id).unwrap().projects.unwrap()[0], a);
+        assert_eq!(workspace(cx, second.id).unwrap().projects.unwrap()[0], b);
+    });
+}
+
+#[gpui::test]
 fn pr530_focus_changes_persist_only_when_flushed(cx: &mut gpui::TestAppContext) {
     let first = cx.add_window(|_, _| gpui::Empty);
     let second = cx.add_window(|_, _| gpui::Empty);
@@ -48,6 +273,79 @@ fn pr530_focus_changes_persist_only_when_flushed(cx: &mut gpui::TestAppContext) 
 
 fn path(value: &str) -> PathBuf {
     PathBuf::from(value)
+}
+
+#[gpui::test]
+fn workspace_changes_are_captured_before_debounce_and_close_flushes_latest_draft(
+    cx: &mut gpui::TestAppContext,
+) {
+    let first = cx.add_window(|_, _| gpui::Empty);
+    let second = cx.add_window(|_, _| gpui::Empty);
+    cx.update(|cx| initialize_for_test(cx, Vec::new()));
+    for (window, repo) in [(first, "/repo/中文"), (second, "/repo/other")] {
+        cx.update(|cx| {
+            sync_window(cx, window.window_id(), None, vec![path(repo)], None);
+        });
+    }
+    let writes = Arc::new(Mutex::new(Vec::new()));
+    let recorded = Arc::clone(&writes);
+    cx.update(|cx| {
+        cx.global::<WorkspaceManager>().state.borrow_mut().writer =
+            Some(Arc::new(WorkspaceWriter {
+                pending: Mutex::new(None),
+                wake: Condvar::new(),
+                writing: Mutex::new(()),
+                worker_running: AtomicBool::new(false),
+                sink: Box::new(move |workspaces| lock(&recorded).push(workspaces.to_vec())),
+            }));
+        let draft = session::WorkspaceChangesUiState {
+            commit_staged: true,
+            draft: "统一草稿 🧪\n保留多行  ".into(),
+            panel_width: 570,
+            collapsed_repositories: vec![path("/repo/中文")],
+            collapsed_folders: vec![(path("/repo/中文"), path("文档"))],
+        };
+        assert!(record_window_changes_ui(
+            cx,
+            first.window_id(),
+            draft.clone()
+        ));
+        assert!(!record_window_changes_ui(
+            cx,
+            first.window_id(),
+            draft.clone()
+        ));
+        assert_eq!(
+            workspace_for_window(cx, first.window_id())
+                .unwrap()
+                .changes_ui,
+            draft
+        );
+        assert!(
+            workspace_for_window(cx, second.window_id())
+                .unwrap()
+                .changes_ui
+                .is_default()
+        );
+        assert!(
+            lock(&writes).is_empty(),
+            "typing must not fsync on the UI thread"
+        );
+        // Closing cannot wait for the component's timer; even unchanged bounds flush it.
+        update_window_environment(cx, first.window_id(), WorkspaceLayout::default(), None);
+    });
+    let writes = lock(&writes);
+    assert_eq!(writes.len(), 1);
+    let saved = writes[0]
+        .iter()
+        .find(|workspace| workspace.repositories == [path("/repo/中文")])
+        .unwrap();
+    assert_eq!(saved.changes_ui.draft, "统一草稿 🧪\n保留多行  ");
+    assert_eq!(saved.changes_ui.panel_width, 570);
+    assert_eq!(
+        saved.changes_ui.collapsed_folders,
+        vec![(path("/repo/中文"), path("文档"))]
+    );
 }
 
 #[gpui::test]

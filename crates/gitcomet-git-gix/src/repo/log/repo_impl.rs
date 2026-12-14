@@ -810,6 +810,15 @@ impl GixRepo {
         focus: &HistoryFocusSet,
         cancellation: Option<&CancellationToken>,
     ) -> Result<Arc<[gix::ObjectId]>> {
+        if focus.is_all_branches() {
+            let range = gitcomet_core::services::HistoryWalk::for_focus(
+                walk.mode(),
+                walk.hidden_remotes().iter().cloned(),
+                focus,
+            )
+            .with_hidden_refs(walk.hidden_refs().clone());
+            return self.all_branches_tips(repo, &range, cancellation);
+        }
         if !focus.is_empty() {
             return focus_tips(repo, focus, cancellation);
         }
@@ -842,6 +851,10 @@ impl GixRepo {
             cancellation_token,
         )?;
         let hidden_refs = walk.hidden_refs();
+        let branch_refs = walk
+            .focuses_all_branches()
+            .then(|| branch_range_remote_refs(repo, &refs, cancellation_token))
+            .transpose()?;
 
         // Refs left out of History: the product's fixed filter and the walk's.
         // Every all-branches reader (pages, authors, the index, snapshots)
@@ -853,6 +866,10 @@ impl GixRepo {
         let excluded = |reference: &crate::refs::Reference<'_>| {
             hidden_remote_refs.contains(reference.name())
                 || excluded_name(reference.name().as_bstr())
+                || branch_refs.as_ref().is_some_and(|allowed| {
+                    let name: &[u8] = reference.name().as_bstr();
+                    !name.starts_with(b"refs/heads/") && !allowed.contains(name)
+                })
         };
 
         // Fingerprint pass: names, raw targets and followed symbolic chains
@@ -862,6 +879,7 @@ impl GixRepo {
         head_id.hash(&mut hasher);
         fixed.hash(&mut hasher);
         hidden_refs.hash(&mut hasher);
+        walk.focuses_all_branches().hash(&mut hasher);
         let mut ref_count = 0usize;
         let iter = refs
             .all()
@@ -883,7 +901,7 @@ impl GixRepo {
             ref_count += 1;
         }
         // Older stash entries are reflog-only and need explicit tips.
-        let stash_tips = if excluded_name(b"refs/stash") {
+        let stash_tips = if branch_refs.is_some() || excluded_name(b"refs/stash") {
             Vec::new()
         } else {
             stash_reflog_tips(repo, 50)?
@@ -942,7 +960,14 @@ impl GixRepo {
         }
 
         tips.sort_unstable();
+        Ok(self.cache_all_branch_tips(fingerprint, tips))
+    }
 
+    fn cache_all_branch_tips(
+        &self,
+        fingerprint: u64,
+        tips: Vec<gix::ObjectId>,
+    ) -> Arc<[gix::ObjectId]> {
         let mut cached = self
             .history_cache
             .tips
@@ -960,7 +985,7 @@ impl GixRepo {
             fingerprint,
             tips: Arc::clone(&tips),
         });
-        Ok(tips)
+        tips
     }
 
     pub(super) fn log_all_branches_page_impl_inner(
@@ -1313,12 +1338,27 @@ fn find_commit_by_id<'repo>(
         .map_err(|e| Error::new(ErrorKind::Backend(format!("gix peel commit {spec}: {e}"))))
 }
 
-/// Resolves a focus set to the union of the tips its walk is seeded from.
-///
-/// A target that no longer resolves contributes no tips rather than failing: a
-/// focused branch can be deleted, renamed or pruned between the moment it is
-/// picked and the moment the walk runs, and an empty history the user can clear
-/// from the header is a better answer than a failed load.
+/// Tracking destinations follow fetch mappings, including nonstandard namespaces.
+fn branch_range_remote_refs(
+    repo: &gix::Repository,
+    refs: &crate::refs::RefsView<'_>,
+    cancellation: &CancellationToken,
+) -> Result<FxHashSet<Vec<u8>>> {
+    let mut allowed = FxHashSet::default();
+    for remote in repo.remote_names() {
+        cancellation.check_cancelled()?;
+        let tracked = crate::repo::remotes::tracking_refs_of_remote(
+            repo,
+            refs,
+            &remote.to_str_lossy(),
+            cancellation,
+        )?;
+        allowed.extend(tracked.into_iter().map(|name| name.as_bstr().to_vec()));
+    }
+    Ok(allowed)
+}
+
+/// A missing selected ref contributes no tips; it never broadens the walk to HEAD.
 pub(super) fn focus_tips(
     repo: &gix::Repository,
     focus: &HistoryFocusSet,
@@ -1356,6 +1396,11 @@ fn append_focus_target_tips(
     seen: &mut FxHashSet<gix::ObjectId>,
 ) -> Result<()> {
     let ref_names: Vec<String> = match focus {
+        HistoryFocus::AllBranches => {
+            return Err(Error::new(ErrorKind::Unsupported(
+                "all-branches focus requires a history walk",
+            )));
+        }
         HistoryFocus::LocalBranch { name } => vec![format!("refs/heads/{name}")],
         HistoryFocus::Tag { name } => vec![format!("refs/tags/{name}")],
         // A remote that is no longer configured has no refspecs to map

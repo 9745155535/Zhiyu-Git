@@ -396,7 +396,7 @@ impl SettingsWindowView {
     ) -> Stateful<gpui::Div> {
         let follow = ThemeTile {
             mode: None,
-            label: "Follow app theme".into(),
+            label: crate::i18n::tr("Follow app theme").into(),
             orb: self.app_theme_orb(themes, theme),
         };
         let target = ThemeTarget::Workspace(id);
@@ -450,11 +450,11 @@ impl SettingsWindowView {
                     .child(
                         div()
                             .px_2()
-                            .text_size(theme.ui_text(12.0))
-                            .line_height(theme.ui_text(16.0))
+                            .text_size(self.settings_text(theme, 14.0))
+                            .line_height(self.settings_text(theme, 22.0))
                             .font_weight(FontWeight::MEDIUM)
                             .text_color(theme.colors.foreground.secondary)
-                            .child(group.label()),
+                            .child(crate::i18n::tr(group.label())),
                     )
                     .child(row),
             );
@@ -515,8 +515,8 @@ impl SettingsWindowView {
                     .min_w(px(0.0))
                     .text_center()
                     .truncate()
-                    .text_size(theme.ui_text(12.0))
-                    .line_height(theme.ui_text(16.0))
+                    .text_size(self.settings_text(theme, 14.0))
+                    .line_height(self.settings_text(theme, 22.0))
                     .when(selected, |label| label.font_weight(FontWeight::MEDIUM))
                     .text_color(if selected {
                         theme.colors.foreground.primary
@@ -561,9 +561,12 @@ impl SettingsWindowView {
             return None;
         }
         let label = if count == 1 {
-            "1 workspace uses its own theme.".to_string()
+            crate::i18n::tr("1 workspace uses its own theme.").to_string()
         } else {
-            format!("{count} workspaces use their own theme.")
+            crate::i18n::format!(
+                "{count} workspaces use their own theme.",
+                "{count} 个工作空间使用独立主题。"
+            )
         };
         Some(
             div()
@@ -578,7 +581,8 @@ impl SettingsWindowView {
                 .gap_1()
                 .rounded(px(theme.radii.row))
                 .control_interaction(InteractionStyle::new(theme), InteractionState::default())
-                .text_size(theme.ui_text(13.0))
+                .text_size(self.settings_text(theme, 14.0))
+                .line_height(self.settings_text(theme, 22.0))
                 .child(
                     div()
                         .text_color(theme.colors.foreground.secondary)
@@ -587,7 +591,7 @@ impl SettingsWindowView {
                 .child(
                     div()
                         .text_color(theme.colors.accent.foreground)
-                        .child("Manage in Workspaces"),
+                        .child(crate::i18n::tr("Manage in Workspaces")),
                 )
                 .on_activate(
                     false,

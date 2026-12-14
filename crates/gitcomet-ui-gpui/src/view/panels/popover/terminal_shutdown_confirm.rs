@@ -12,6 +12,9 @@ pub(super) fn panel(
         format!("{} terminals", prompt.summary.terminal_count)
     };
     let title = match prompt.action {
+        TerminalShutdownAction::RemoveWorkspaceProject { .. } => {
+            crate::i18n::tr("Remove project from workspace?").to_owned()
+        }
         TerminalShutdownAction::QuitApp => format!("Quit {}?", crate::view::product_name()),
         TerminalShutdownAction::CloseWindow => "Close window?".to_string(),
         TerminalShutdownAction::DeleteWorkspace { .. } => "Delete workspace?".to_string(),
@@ -22,6 +25,9 @@ pub(super) fn panel(
         | TerminalShutdownAction::CloseTerminalTab { .. } => "Close terminal?".to_string(),
     };
     let confirm_label = match prompt.action {
+        TerminalShutdownAction::RemoveWorkspaceProject { .. } => {
+            crate::i18n::tr("Terminate and remove")
+        }
         TerminalShutdownAction::QuitApp => "Terminate and quit",
         TerminalShutdownAction::CloseWindow => "Terminate and close",
         TerminalShutdownAction::DeleteWorkspace { .. } => "Terminate and delete",

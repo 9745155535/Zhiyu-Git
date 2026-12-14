@@ -46,6 +46,7 @@ const BRANCH_ROW_TRAILING_PAD_PX: f32 = 4.0;
 /// call. Its methods are the shared row pieces (icons, slots, indents).
 pub(in crate::view) struct SidebarRowContext {
     repo_id: RepoId,
+    checkout_target: Option<crate::view::workspace_branches::SidebarCheckoutTarget>,
     /// The list's surface, before a row's pinned override.
     surface: SidebarRowSurface,
     pub(in crate::view) theme: AppTheme,
@@ -147,6 +148,7 @@ impl SidebarRowContext {
         repo_id: RepoId,
         surface: SidebarRowSurface,
         presentation: SidebarPresentation,
+        window: &Window,
         cx: &mut App,
     ) -> Self {
         let is_collapsed_popover = surface == SidebarRowSurface::Rail;
@@ -157,6 +159,13 @@ impl SidebarRowContext {
             .unwrap_or_default();
         Self {
             repo_id,
+            checkout_target: this.active_repo().map(|repo| {
+                crate::view::workspace_branches::SidebarCheckoutTarget::capture(
+                    repo,
+                    window.window_handle().window_id(),
+                    cx,
+                )
+            }),
             surface,
             theme,
             ui_scale_percent,
@@ -196,7 +205,9 @@ impl SidebarRowContext {
                 let worktree = worktrees.iter().find(|worktree| worktree.path == path)?;
                 worktree.branch.clone().filter(|_| !worktree.detached)
             }),
-            focus_eyes: !history_focus.is_empty() && !is_collapsed_popover,
+            focus_eyes: !history_focus.is_empty()
+                && !history_focus.is_all_branches()
+                && !is_collapsed_popover,
             history_focus,
             content_inset: if is_collapsed_popover {
                 0.0
@@ -881,7 +892,7 @@ impl SidebarRowContext {
         let mut badge = self
             .badge_chip(colors)
             .child(self.svg_icon("icons/cloud.svg", colors.icon, 9.0))
-            .child("Upstream");
+            .child(crate::i18n::tr("Upstream"));
         if let Some(debug_selector) = debug_selector {
             badge = badge.debug_selector(move || debug_selector.clone());
         }
@@ -953,7 +964,7 @@ impl SidebarPaneView {
             return Vec::new();
         };
         let rows = presentation.rows.clone();
-        let ctx = SidebarRowContext::new(this, repo_id, surface, presentation, cx);
+        let ctx = SidebarRowContext::new(this, repo_id, surface, presentation, _window, cx);
         let decorated: std::rc::Rc<[usize]> = if surface == SidebarRowSurface::Tree {
             this.decorated_sidebar_rows()
         } else {

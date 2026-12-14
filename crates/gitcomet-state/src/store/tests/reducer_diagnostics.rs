@@ -61,6 +61,7 @@ fn timing_state_clone_with_full_repository_logs() {
                 handled_by_prompt: false,
                 failure_id: None,
                 hook_operation_id: None,
+                reviewed_network: false,
             });
         }
         repo

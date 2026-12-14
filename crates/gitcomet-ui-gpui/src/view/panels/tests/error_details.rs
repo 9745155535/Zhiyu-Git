@@ -320,6 +320,7 @@ Please commit your changes or stash them before you merge.\nAborting\n";
         handled_by_prompt: false,
         failure_id: Some(GitFailureId::WorktreeWouldBeOverwritten),
         hook_operation_id: None,
+        reviewed_network: false,
         source: gitcomet_state::model::CommandSource::User,
     });
     super::shortcuts::apply_state(cx, &view, app_state_with_repo(repo, repo_id));
@@ -329,11 +330,16 @@ Please commit your changes or stash them before you merge.\nAborting\n";
     cx.update(|_, app| {
         let notices = view.read(app).toast_host.read(app).error_notices();
         let notice = &notices[0].1;
-        assert_eq!(notice.text.summary, "Pull blocked by local changes");
-        assert_eq!(
-            notice.text.preview(),
-            Some("Commit or stash your changes, then pull again.")
-        );
+        let (title, advice) = if crate::i18n::is_chinese() {
+            ("本地修改阻止了拉取", "请先提交或储藏修改，再重新拉取。")
+        } else {
+            (
+                "Pull blocked by local changes",
+                "Commit or stash your changes, then pull again.",
+            )
+        };
+        assert_eq!(notice.text.summary, title);
+        assert_eq!(notice.text.preview(), Some(advice));
         assert_eq!(
             notice.actions,
             vec![ErrorAction::ReviewLocalChanges { repo_id }]

@@ -337,27 +337,27 @@ fn status_action_labels_default_to_full_before_the_panel_is_measured() {
 fn status_action_labels_rewrite_the_wording() {
     assert_eq!(
         status_action_count_label(StatusActionLabels::Full, "Discard", 12),
-        "Discard (12)"
+        format!("{} (12)", crate::i18n::tr("Discard"))
     );
     assert_eq!(
         status_action_count_label(StatusActionLabels::Compact, "Stage", 3),
-        "Stg (3)"
+        format!("{} (3)", crate::i18n::tr("Stg"))
     );
     assert_eq!(
         status_action_count_label(StatusActionLabels::Compact, "Discard", 12),
-        "Disc (12)"
+        format!("{} (12)", crate::i18n::tr("Disc"))
     );
     assert_eq!(
         status_action_count_label(StatusActionLabels::Compact, "Unstage", 1),
-        "Ustg (1)"
+        format!("{} (1)", crate::i18n::tr("Ustg"))
     );
     assert_eq!(
         status_action_all_label(StatusActionLabels::Full, "Unstage all changes"),
-        "Unstage all changes"
+        crate::i18n::tr("Unstage all changes")
     );
     assert_eq!(
         status_action_all_label(StatusActionLabels::Compact, "Unstage all changes"),
-        "All"
+        crate::i18n::tr("All")
     );
 }
 

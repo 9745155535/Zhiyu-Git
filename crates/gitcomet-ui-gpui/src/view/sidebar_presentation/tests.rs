@@ -1,5 +1,53 @@
 use super::*;
 
+#[test]
+fn workspace_projection_hides_repository_directories_and_reuses_its_row_cache() {
+    let (mut state, pins) = review_cache_fixture();
+    state.repos[0].worktrees = Loadable::Ready(Arc::new(vec![gitcomet_core::domain::Worktree {
+        path: "/linked/不应作为项目显示".into(),
+        bare: false,
+        head: None,
+        branch: Some("feature/审批".into()),
+        detached: false,
+        last_activity: None,
+        missing: false,
+    }]));
+    let collapsed = BTreeMap::new();
+    let mut cache = SidebarPresentationCache {
+        hide_worktrees: true,
+        ..Default::default()
+    };
+    let contains_directory = |rows: &[BranchSidebarRow]| {
+        rows.iter().any(|row| {
+            matches!(
+                row,
+                BranchSidebarRow::WorktreesHeader { .. }
+                    | BranchSidebarRow::WorktreeItem { .. }
+                    | BranchSidebarRow::WorktreePlaceholder { .. }
+            )
+        })
+    };
+    let first = build_sidebar_presentation(&mut cache, &state, &collapsed, &pins, "").unwrap();
+    assert!(!contains_directory(&first.rows));
+    assert!(
+        first
+            .rows
+            .iter()
+            .any(|row| matches!(row, BranchSidebarRow::Branch { .. }))
+    );
+    let second = build_sidebar_presentation(&mut cache, &state, &collapsed, &pins, "").unwrap();
+    assert!(Rc::ptr_eq(&first.rows, &second.rows));
+    let searched =
+        build_sidebar_presentation(&mut cache, &state, &collapsed, &pins, "feat").unwrap();
+    assert!(!contains_directory(&searched.rows));
+    cache.hide_worktrees = false;
+    let standalone = build_sidebar_presentation(&mut cache, &state, &collapsed, &pins, "").unwrap();
+    assert!(contains_directory(&standalone.rows));
+    assert!(
+        matches!(&state.repos[0].worktrees, Loadable::Ready(worktrees) if worktrees.len() == 1)
+    );
+}
+
 fn review_cache_fixture() -> (AppState, BTreeMap<PathBuf, BTreeSet<String>>) {
     let mut repo = repo_state(RepoId(1), "/tmp/repo");
     repo.branches = Loadable::Ready(Arc::new(

@@ -265,7 +265,7 @@ fn more_worktrees_on_a_commit_fold_into_a_menu(cx: &mut gpui::TestAppContext) {
         .expect("the rest fold into a +N chip");
     assert!(
         chip.right() <= more.left() && more.right() <= message.right(),
-        "+N follows the chip at the end of the message cell"
+        "+N follows the chip at the end of the message cell: first={chip:?}, more={more:?}, message={message:?}"
     );
     assert!(
         chip.left() >= message.center().x - px(8.0),

@@ -2,6 +2,7 @@
 //! user's encoding / line-ending choices for it.
 
 use super::*;
+use crate::i18n::{is_chinese, tr};
 use gitcomet_core::domain::FileDiffTextSource;
 use gitcomet_core::text_format::{
     EolSource, FormatSource, LineEnding, LineEndingStats, SideTextFormat, TabWidthSource,
@@ -50,37 +51,52 @@ fn source_description(source: FormatSource, attributes: &TextAttributes) -> Stri
             .unwrap_or_default()
     };
     match source {
-        FormatSource::Override => "Chosen for this file".to_string(),
-        FormatSource::WorkingTreeEncoding => format!(
-            "working-tree-encoding={} in .gitattributes",
-            label(&attributes.working_tree_encoding)
-        ),
+        FormatSource::Override => tr("Chosen for this file").to_string(),
+        FormatSource::WorkingTreeEncoding => {
+            let value = label(&attributes.working_tree_encoding);
+            if is_chinese() {
+                format!("来自 .gitattributes：working-tree-encoding={value}")
+            } else {
+                format!("working-tree-encoding={value} in .gitattributes")
+            }
+        }
         FormatSource::GitInternalUtf8 => {
-            "Git stores this file as UTF-8 (working-tree-encoding)".to_string()
+            tr("Git stores this file as UTF-8 (working-tree-encoding)").to_string()
         }
-        FormatSource::Bom => "Byte order mark".to_string(),
+        FormatSource::Bom => tr("Byte order mark").to_string(),
         FormatSource::EncodingAttribute => {
-            format!("encoding={} in .gitattributes", label(&attributes.encoding))
+            let value = label(&attributes.encoding);
+            if is_chinese() {
+                format!("来自 .gitattributes：encoding={value}")
+            } else {
+                format!("encoding={value} in .gitattributes")
+            }
         }
-        FormatSource::Utf8 => "Valid UTF-8".to_string(),
+        FormatSource::Utf8 => tr("Valid UTF-8").to_string(),
         FormatSource::GuiEncoding => {
-            format!(
-                "gui.encoding={} in git config",
-                label(&attributes.gui_encoding)
-            )
+            let value = label(&attributes.gui_encoding);
+            if is_chinese() {
+                format!("来自 Git 配置：gui.encoding={value}")
+            } else {
+                format!("gui.encoding={value} in git config")
+            }
         }
-        FormatSource::Detected { confident: true } => "Detected".to_string(),
+        FormatSource::Detected { confident: true } => tr("Detected").to_string(),
         FormatSource::Detected { confident: false } => {
-            "Guessed; pick the right encoding if the text looks wrong".to_string()
+            tr("Guessed; pick the right encoding if the text looks wrong").to_string()
         }
-        FormatSource::Binary => "Binary".to_string(),
+        FormatSource::Binary => tr("Binary").to_string(),
     }
 }
 
 fn encoding_name(format: &SideTextFormat) -> String {
     let mut name = format.format.encoding.name().to_string();
     if format.format.bom && format.format.encoding.is_utf8() {
-        name.push_str(" with BOM");
+        name.push_str(if is_chinese() {
+            "（带 BOM）"
+        } else {
+            " with BOM"
+        });
     }
     name
 }
@@ -89,7 +105,7 @@ fn line_ending_name(stats: LineEndingStats) -> Option<&'static str> {
     if stats.total() == 0 {
         None
     } else if stats.is_mixed() {
-        Some("Mixed")
+        Some(tr("Mixed"))
     } else {
         stats.dominant().map(LineEnding::label)
     }
@@ -98,22 +114,26 @@ fn line_ending_name(stats: LineEndingStats) -> Option<&'static str> {
 fn eol_policy_description(attributes: &TextAttributes) -> String {
     let policy = attributes.eol_policy;
     let why = match policy.source {
-        EolSource::None => return "Git keeps line endings as they are".to_string(),
-        EolSource::EolAttribute => "eol in .gitattributes",
-        EolSource::TextAttribute => "text in .gitattributes with core.eol / core.autocrlf",
+        EolSource::None => return tr("Git keeps line endings as they are").to_string(),
+        EolSource::EolAttribute => tr("eol in .gitattributes"),
+        EolSource::TextAttribute => tr("text in .gitattributes with core.eol / core.autocrlf"),
         EolSource::CoreAutocrlf => "core.autocrlf",
     };
-    let checkout = policy.checkout.map_or("as stored", LineEnding::label);
-    format!("Git stores LF and checks out {checkout} ({why})")
+    let checkout = policy.checkout.map_or(tr("as stored"), LineEnding::label);
+    if is_chinese() {
+        format!("Git 以 LF 保存，检出时使用 {checkout}（依据：{why}）")
+    } else {
+        format!("Git stores LF and checks out {checkout} ({why})")
+    }
 }
 
 fn format_details(format: &SideTextFormat, attributes: &TextAttributes) -> String {
     let mut details = vec![source_description(format.source, attributes)];
     if format.malformed {
-        details.push("Some bytes are not valid in this encoding and show as �".to_string());
+        details.push(tr("Some bytes are not valid in this encoding and show as �").to_string());
     }
     if format.lossy {
-        details.push("Saving in this encoding would change bytes; editing is off".to_string());
+        details.push(tr("Saving in this encoding would change bytes; editing is off").to_string());
     }
     details.join("\n")
 }
@@ -127,7 +147,7 @@ impl DiffRenderer {
 
     fn show_text_format_warning(&self, message: &'static str, cx: &mut gpui::Context<Self>) {
         self.commands.defer(
-            DiffCommand::Toast(components::ToastKind::Warning, message.into()),
+            DiffCommand::Toast(components::ToastKind::Warning, tr(message).into()),
             cx,
         );
     }
@@ -274,11 +294,19 @@ impl DiffRenderer {
         let (encoding_label, encoding_tooltip) = match old.filter(|_| differs) {
             Some(old) => (
                 format!("{} → {}", encoding_name(&old), encoding_name(&new)),
-                format!(
-                    "Old: {}\nNew: {}",
-                    format_details(&old, &attributes),
-                    format_details(&new, &attributes)
-                ),
+                if is_chinese() {
+                    format!(
+                        "原版本：{}\n新版本：{}",
+                        format_details(&old, &attributes),
+                        format_details(&new, &attributes)
+                    )
+                } else {
+                    format!(
+                        "Old: {}\nNew: {}",
+                        format_details(&old, &attributes),
+                        format_details(&new, &attributes)
+                    )
+                },
             ),
             None => (encoding_name(&new), format_details(&new, &attributes)),
         };
@@ -314,7 +342,7 @@ impl DiffRenderer {
             line_ending_tooltip: line_ending_tooltip.into(),
             editable,
             tab_label: format!("Tab: {tab_size}").into(),
-            tab_tooltip: tab_source.into(),
+            tab_tooltip: tr(tab_source).into(),
         })
     }
 

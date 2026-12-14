@@ -3,6 +3,22 @@
 
 use super::*;
 
+fn project_badge_labels(path: &std::path::Path, cx: &gpui::App) -> (String, SharedString) {
+    let label = crate::workspaces::with_workspaces(cx, |spaces| {
+        spaces.iter().find_map(|space| {
+            space
+                .projects
+                .as_ref()?
+                .iter()
+                .find(|project| project.workdir == path)
+                .map(|project| format!("{} / {}", space.display_name(), project.name))
+        })
+    })
+    .unwrap_or_else(|| crate::view::path_display::repo_path_name(path).to_string());
+    let tooltip = format!("{label}\n{}", path.display()).into();
+    (label, tooltip)
+}
+
 impl SidebarPaneView {
     /// One local or remote branch, in the tree or among the pins.
     #[allow(clippy::too_many_arguments)]
@@ -30,7 +46,7 @@ impl SidebarPaneView {
         } = slot;
         let theme = ctx.theme;
         let repo_id = ctx.repo_id;
-        let full_name_for_checkout: SharedString = name.clone();
+        let checkout_target = ctx.checkout_target.clone();
         let surface = if ix < ctx.pin_count {
             SidebarRowSurface::Pins
         } else {
@@ -92,7 +108,7 @@ impl SidebarPaneView {
             && ctx.selected_worktree_branch.as_deref() == Some(name.as_ref()));
         let has_worktree = worktree_badge_path.is_some();
         let has_active_worktree = active_worktree_path.is_some();
-        let show_worktree_badge = has_worktree;
+        let show_worktree_badge = has_worktree && !this.is_workspace_project_mode();
         let worktree_row_menu_invoker: Option<SharedString> =
             worktree_badge_path.as_ref().map(|path| {
                 format!(
@@ -288,7 +304,9 @@ impl SidebarPaneView {
         let tooltip = {
             let sidebar = cx.weak_entity();
             let name = full_name_for_tooltip.clone();
-            let worktree = worktree_badge_path.clone();
+            let worktree = show_worktree_badge
+                .then(|| worktree_badge_path.clone())
+                .flatten();
             let extension = patch.as_ref().and_then(|patch| patch.tooltip.clone());
             let is_upstream = is_upstream && section == BranchSection::Remote;
             move |cx: &mut App| {
@@ -381,46 +399,13 @@ impl SidebarPaneView {
                     if e.click_count() < 2 {
                         return;
                     }
-                    match section {
-                        BranchSection::Local => {
-                            match local_branch_double_click_action(
-                                full_name_for_checkout.as_ref(),
-                                badge_worktree_path.as_deref(),
-                            ) {
-                                LocalBranchDoubleClickAction::CheckoutBranch { name } => {
-                                    if this.active_repo().is_some_and(RepoState::is_bare) {
-                                        this.explain_working_tree_required(cx);
-                                        return;
-                                    }
-                                    this.store.dispatch(Msg::CheckoutBranch { repo_id, name });
-                                    this.rebuild_diff_cache(cx);
-                                    cx.notify();
-                                }
-                                LocalBranchDoubleClickAction::OpenWorktree { path } => {
-                                    crate::app::open_repository_from_view(
-                                        cx,
-                                        window.window_handle().window_id(),
-                                        path,
-                                    );
-                                    cx.notify();
-                                }
-                            }
-                        }
-                        BranchSection::Remote => {
-                            if let Some((remote, branch)) = target_for_checkout.remote_parts() {
-                                this.open_popover_at(
-                                    PopoverKind::CheckoutRemoteBranchPrompt {
-                                        repo_id,
-                                        remote: remote.to_string(),
-                                        branch: branch.to_string(),
-                                    },
-                                    e.position(),
-                                    window,
-                                    cx,
-                                );
-                                cx.notify();
-                            }
-                        }
+                    if let Some(checkout_target) = &checkout_target {
+                        this.checkout_sidebar_branch(
+                            checkout_target.clone(),
+                            target_for_checkout.clone(),
+                            window,
+                            cx,
+                        );
                     }
                 }),
             )
@@ -464,8 +449,8 @@ impl SidebarPaneView {
         let worktree_path_for_menu = worktree_badge_path.clone();
         let worktree_path_for_open = worktree_badge_path.clone();
         let worktree_path_for_right_click = worktree_badge_path.clone();
-        let worktree_badge_label = crate::view::path_display::repo_path_name(&worktree_badge_path);
-        let worktree_badge_tooltip: SharedString = worktree_badge_path.display().to_string().into();
+        let (worktree_badge_label, worktree_badge_tooltip) =
+            project_badge_labels(&worktree_badge_path, cx);
         let branch_name_for_click = name.to_string();
         let branch_name_for_right_click = branch_name_for_click.clone();
         let badge_colors = ctx.lane_badge_colors(

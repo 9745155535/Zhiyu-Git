@@ -1,5 +1,4 @@
-//! End-to-end: a branch held by another worktree is opened there instead of
-//! failing here, through the real gix backend and a real linked worktree.
+//! Local branch actions stay in the selected project and never alter another checkout.
 use super::*;
 
 fn git_output(repo: &Path, args: &[&str]) -> String {
@@ -47,7 +46,7 @@ pub(in crate::store) fn repo_with_linked_worktree() -> (tempfile::TempDir, PathB
     )
 }
 
-pub(super) fn wait_until(description: &str, ready: impl Fn() -> bool) {
+pub(in crate::store) fn wait_until(description: &str, ready: impl Fn() -> bool) {
     let deadline = Instant::now() + Duration::from_secs(10);
     while !ready() {
         assert!(
@@ -73,16 +72,6 @@ pub(super) fn open_repo_and_wait(store: &AppStore, path: &Path) -> RepoId {
     store.snapshot().active_repo.expect("active repo")
 }
 
-fn wait_for_active_tab(store: &AppStore, workdir: &Path) {
-    wait_until("worktree tab to open and activate", || {
-        let snapshot = store.snapshot();
-        snapshot
-            .active_repo
-            .and_then(|id| snapshot.repos.iter().find(|repo| repo.id == id))
-            .is_some_and(|repo| repo.spec.workdir == workdir)
-    });
-}
-
 fn assert_no_error_diagnostics(store: &AppStore, repo_id: RepoId) {
     let snapshot = store.snapshot();
     let repo = snapshot
@@ -100,8 +89,14 @@ fn assert_no_error_diagnostics(store: &AppStore, repo_id: RepoId) {
 }
 
 #[test]
-fn checkout_of_branch_held_by_linked_worktree_opens_that_worktree_tab() {
+fn checkout_of_an_occupied_branch_reports_its_location_without_opening_another_tab() {
     let (_dir, repo, worktree) = repo_with_linked_worktree();
+    fs::write(repo.join("a.txt"), "origin unstaged\n").unwrap();
+    fs::write(repo.join("keep-new.txt"), "origin staged\n").unwrap();
+    run_git(&repo, &["add", "keep-new.txt"]);
+    fs::write(worktree.join("a.txt"), "other directory\n").unwrap();
+    let index = git_output(&repo, &["ls-files", "--stage"]);
+    let other_index = git_output(&worktree, &["ls-files", "--stage"]);
     let (store, _events) = AppStore::new_test(Arc::new(gitcomet_git_gix::GixBackend));
     let repo_id = open_repo_and_wait(&store, &repo);
 
@@ -110,139 +105,242 @@ fn checkout_of_branch_held_by_linked_worktree_opens_that_worktree_tab() {
         name: "feature".to_string(),
     });
 
-    wait_for_active_tab(&store, &worktree);
-    wait_until("origin action to finish", || {
+    let location = worktree.display().to_string().replace('\\', "/");
+    wait_until("occupied checkout to fail in its original project", || {
         store
             .snapshot()
             .repos
             .iter()
             .find(|repo| repo.id == repo_id)
-            .is_some_and(|repo| repo.local_actions_in_flight == 0)
+            .is_some_and(|repo| {
+                repo.local_actions_in_flight == 0
+                    && repo
+                        .feedback
+                        .diagnostics
+                        .iter()
+                        .any(|entry| entry.kind == DiagnosticKind::Error)
+            })
     });
-    assert_no_error_diagnostics(&store, repo_id);
+    let snapshot = store.snapshot();
+    let feedback = &snapshot
+        .repos
+        .iter()
+        .find(|repo| repo.id == repo_id)
+        .unwrap()
+        .feedback;
+    assert!(
+        feedback
+            .diagnostics
+            .iter()
+            .any(|entry| entry.kind == DiagnosticKind::Error
+                && entry.message.contains("feature")
+                && entry.message.replace('\\', "/").contains(&location)),
+        "checkout feedback: {:?}",
+        feedback.diagnostics
+    );
+    assert_eq!(store.snapshot().active_repo, Some(repo_id));
+    assert_eq!(store.snapshot().repos.len(), 1);
     assert_eq!(
         git_output(&repo, &["rev-parse", "--abbrev-ref", "HEAD"]),
         "main",
         "nothing is checked out in the origin worktree"
     );
-}
-
-#[test]
-fn overwrite_of_branch_held_by_linked_worktree_resets_it_there_and_opens_the_tab() {
-    let (_dir, repo, worktree) = repo_with_linked_worktree();
-    let main_commit = git_output(&repo, &["rev-parse", "main"]);
-    let (store, _events) = AppStore::new_test(Arc::new(gitcomet_git_gix::GixBackend));
-    let repo_id = open_repo_and_wait(&store, &repo);
-
-    store.dispatch(Msg::CreateBranchAndCheckout {
-        repo_id,
-        name: "feature".to_string(),
-        target: "main".to_string(),
-        force: true,
-    });
-
-    wait_for_active_tab(&store, &worktree);
-    wait_until("origin action to finish", || {
-        store
-            .snapshot()
-            .repos
-            .iter()
-            .find(|repo| repo.id == repo_id)
-            .is_some_and(|repo| repo.local_actions_in_flight == 0)
-    });
-    assert_no_error_diagnostics(&store, repo_id);
     assert_eq!(
-        git_output(&worktree, &["rev-parse", "--abbrev-ref", "HEAD"]),
+        git_output(&worktree, &["branch", "--show-current"]),
         "feature"
     );
+    assert_eq!(git_output(&repo, &["ls-files", "--stage"]), index);
+    assert_eq!(git_output(&worktree, &["ls-files", "--stage"]), other_index);
     assert_eq!(
-        git_output(&worktree, &["rev-parse", "HEAD"]),
-        main_commit,
-        "the branch was reset inside the worktree that holds it"
+        fs::read_to_string(repo.join("a.txt")).unwrap(),
+        "origin unstaged\n"
     );
     assert_eq!(
-        git_output(&repo, &["rev-parse", "--abbrev-ref", "HEAD"]),
-        "main"
+        fs::read_to_string(worktree.join("a.txt")).unwrap(),
+        "other directory\n"
     );
 }
 
 #[test]
-fn rename_onto_branch_held_by_linked_worktree_overwrites_there_and_opens_the_tab() {
+fn checkout_of_an_existing_available_branch_selects_it_without_a_creation_prompt() {
+    let (_dir, repo, _worktree) = repo_with_linked_worktree();
+    run_git(&repo, &["branch", "available"]);
+    let (store, _events) = AppStore::new_test(Arc::new(gitcomet_git_gix::GixBackend));
+    let repo_id = open_repo_and_wait(&store, &repo);
+    store.dispatch(Msg::CheckoutBranch {
+        repo_id,
+        name: "available".into(),
+    });
+    wait_until("existing branch checkout", || {
+        store.snapshot().repos.iter().any(|repo| {
+            repo.id == repo_id
+                && matches!(&repo.head_branch, Loadable::Ready(name) if name == "available")
+                && repo.local_actions_in_flight == 0
+        })
+    });
+    assert_eq!(
+        git_output(&repo, &["branch", "--show-current"]),
+        "available"
+    );
+    assert_eq!(store.snapshot().active_repo, Some(repo_id));
+    assert_eq!(store.snapshot().repos.len(), 1);
+    assert!(store.snapshot().branch_exists_prompt.is_none());
+    assert_no_error_diagnostics(&store, repo_id);
+}
+
+#[test]
+fn checkout_refuses_an_unfinished_clean_merge_and_keeps_its_index_and_work_files() {
+    let (_dir, repo, _worktree) = repo_with_linked_worktree();
+    run_git(&repo, &["checkout", "-qb", "merge-side"]);
+    fs::write(repo.join("side.txt"), "merge result\n").unwrap();
+    run_git(&repo, &["add", "side.txt"]);
+    run_git(&repo, &["commit", "-qm", "side"]);
+    run_git(&repo, &["checkout", "-q", "main"]);
+    run_git(&repo, &["branch", "available"]);
+    run_git(&repo, &["merge", "--no-ff", "--no-commit", "merge-side"]);
+    let merge_head = fs::read(repo.join(".git/MERGE_HEAD")).unwrap();
+    let working_file = fs::read(repo.join("side.txt")).unwrap();
+    let index = git_output(&repo, &["ls-files", "--stage"]);
+    let head = git_output(&repo, &["rev-parse", "HEAD"]);
+    let (store, _events) = AppStore::new_test(Arc::new(gitcomet_git_gix::GixBackend));
+    let repo_id = open_repo_and_wait(&store, &repo);
+    store.dispatch(Msg::CheckoutBranch {
+        repo_id,
+        name: "available".into(),
+    });
+    wait_until("unfinished operation checkout rejection", || {
+        store.snapshot().repos.iter().any(|repo| {
+            repo.id == repo_id
+                && repo.local_actions_in_flight == 0
+                && repo.feedback.diagnostics.iter().any(|entry| {
+                    entry.kind == DiagnosticKind::Error
+                        && entry.message.contains("Finish the current Git operation")
+                })
+        })
+    });
+    assert_eq!(git_output(&repo, &["branch", "--show-current"]), "main");
+    assert_eq!(git_output(&repo, &["rev-parse", "HEAD"]), head);
+    assert_eq!(git_output(&repo, &["ls-files", "--stage"]), index);
+    assert_eq!(fs::read(repo.join(".git/MERGE_HEAD")).unwrap(), merge_head);
+    assert_eq!(fs::read(repo.join("side.txt")).unwrap(), working_file);
+    assert_eq!(store.snapshot().repos.len(), 1);
+}
+
+#[derive(Debug, PartialEq, Eq)]
+struct ProtectedCheckout {
+    head: String,
+    refs: String,
+    config: String,
+    index: Vec<u8>,
+    tracked: Vec<u8>,
+    added: Vec<u8>,
+}
+
+fn protected_checkout_snapshot(path: &Path) -> ProtectedCheckout {
+    let index = PathBuf::from(git_output(path, &["rev-parse", "--absolute-git-dir"])).join("index");
+    ProtectedCheckout {
+        head: git_output(path, &["symbolic-ref", "HEAD"]),
+        refs: git_output(
+            path,
+            &[
+                "for-each-ref",
+                "--format=%(refname) %(objectname) %(upstream)",
+            ],
+        ),
+        config: git_output(path, &["config", "--local", "--list"]),
+        index: fs::read(index).unwrap(),
+        tracked: fs::read(path.join("a.txt")).unwrap(),
+        added: fs::read(path.join("keep-new.txt")).unwrap(),
+    }
+}
+
+fn assert_branch_action_keeps_both_directories(
+    repo: &Path,
+    worktree: &Path,
+    action: impl FnOnce(RepoId) -> Msg,
+) {
+    for path in [repo, worktree] {
+        fs::write(
+            path.join("keep-new.txt"),
+            format!("staged at {}", path.display()),
+        )
+        .unwrap();
+        run_git(path, &["add", "keep-new.txt"]);
+        fs::write(
+            path.join("a.txt"),
+            format!("unstaged at {}", path.display()),
+        )
+        .unwrap();
+    }
+    let (store, _events) = AppStore::new_test(Arc::new(gitcomet_git_gix::GixBackend));
+    store.disable_repo_monitors_for_test();
+    let repo_id = open_repo_and_wait(&store, repo);
+    wait_until("initial repository reads to settle", || {
+        !store.snapshot().repos[0].loads_in_flight.any_in_flight()
+    });
+    let before = (
+        protected_checkout_snapshot(repo),
+        protected_checkout_snapshot(worktree),
+    );
+    store.dispatch(action(repo_id));
+    wait_until("occupied branch action to refuse", || {
+        let state = store.snapshot();
+        let repo = &state.repos[0];
+        repo.local_actions_in_flight == 0
+            && repo.feedback.diagnostics.iter().any(|entry| {
+                entry.kind == DiagnosticKind::Error
+                    && entry.message.contains("feature")
+                    && entry.message.contains(&worktree.display().to_string())
+            })
+    });
+    assert_eq!(store.snapshot().active_repo, Some(repo_id));
+    assert_eq!(store.snapshot().repos.len(), 1);
+    assert_eq!(store.snapshot().repos[0].spec.workdir, repo);
+    assert_eq!(
+        (
+            protected_checkout_snapshot(repo),
+            protected_checkout_snapshot(worktree)
+        ),
+        before,
+        "HEAD, refs, tracking configuration, index and both working directories must stay intact"
+    );
+    store.shutdown_for_test().recv().unwrap();
+}
+
+#[test]
+fn overwrite_of_branch_held_by_linked_worktree_preserves_both_directories() {
+    let (_dir, repo, worktree) = repo_with_linked_worktree();
+    assert_branch_action_keeps_both_directories(&repo, &worktree, |repo_id| {
+        Msg::CreateBranchAndCheckout {
+            repo_id,
+            name: "feature".into(),
+            target: "main".into(),
+            force: true,
+        }
+    });
+}
+
+#[test]
+fn rename_onto_branch_held_by_linked_worktree_preserves_source_and_target() {
     let (_dir, repo, worktree) = repo_with_linked_worktree();
     run_git(&repo, &["branch", "renamed-source", "main"]);
-    let main_commit = git_output(&repo, &["rev-parse", "main"]);
-    let (store, _events) = AppStore::new_test(Arc::new(gitcomet_git_gix::GixBackend));
-    let repo_id = open_repo_and_wait(&store, &repo);
-
-    store.dispatch(Msg::RenameBranch {
+    assert_branch_action_keeps_both_directories(&repo, &worktree, |repo_id| Msg::RenameBranch {
         repo_id,
-        old_name: "renamed-source".to_string(),
-        new_name: "feature".to_string(),
+        old_name: "renamed-source".into(),
+        new_name: "feature".into(),
         force: true,
     });
-
-    wait_for_active_tab(&store, &worktree);
-    wait_until("origin action to finish", || {
-        store
-            .snapshot()
-            .repos
-            .iter()
-            .find(|repo| repo.id == repo_id)
-            .is_some_and(|repo| repo.local_actions_in_flight == 0)
-    });
-    assert_no_error_diagnostics(&store, repo_id);
-    assert_eq!(git_output(&worktree, &["rev-parse", "HEAD"]), main_commit);
-    assert_eq!(
-        git_output(&worktree, &["rev-parse", "--abbrev-ref", "HEAD"]),
-        "feature"
-    );
-    assert!(
-        gitcomet_core::test_support::git_fixture::git_command()
-            .args([
-                "-C",
-                repo.to_str().expect("utf-8"),
-                "show-ref",
-                "--verify",
-                "--quiet",
-                "refs/heads/renamed-source"
-            ])
-            .status()
-            .expect("show-ref")
-            .code()
-            != Some(0),
-        "the old name is gone"
-    );
-    assert_eq!(
-        git_output(&repo, &["rev-parse", "--abbrev-ref", "HEAD"]),
-        "main",
-        "the origin worktree keeps its branch"
-    );
-}
-
-fn git_config_is_unset(repo: &Path, key: &str) -> bool {
-    !gitcomet_core::test_support::git_fixture::git_command()
-        .arg("-C")
-        .arg(repo)
-        .args(["config", "--get", key])
-        .status()
-        .expect("git runs")
-        .success()
 }
 
 #[test]
-fn overwrite_from_remote_branch_held_by_linked_worktree_clears_its_upstream() {
+fn overwrite_from_remote_branch_held_by_linked_worktree_preserves_tracking() {
     let (dir, repo, worktree) = repo_with_linked_worktree();
     let origin = dir.path().join("origin.git");
-    fs::create_dir_all(&origin).expect("origin dir");
+    fs::create_dir_all(&origin).unwrap();
     run_git(&origin, &["init", "-q", "--bare"]);
     run_git(
         &repo,
-        &[
-            "remote",
-            "add",
-            "origin",
-            origin.to_str().expect("utf-8 path"),
-        ],
+        &["remote", "add", "origin", origin.to_str().unwrap()],
     );
     run_git(
         &repo,
@@ -253,33 +351,14 @@ fn overwrite_from_remote_branch_held_by_linked_worktree_clears_its_upstream() {
         &repo,
         &["config", "branch.feature.merge", "refs/heads/feature"],
     );
-    let main_commit = git_output(&repo, &["rev-parse", "main"]);
-    let (store, _events) = AppStore::new_test(Arc::new(gitcomet_git_gix::GixBackend));
-    let repo_id = open_repo_and_wait(&store, &repo);
-
-    store.dispatch(Msg::CreateBranchAndCheckout {
-        repo_id,
-        name: "feature".to_string(),
-        target: "origin/feature".to_string(),
-        force: true,
+    assert_branch_action_keeps_both_directories(&repo, &worktree, |repo_id| {
+        Msg::CreateBranchAndCheckout {
+            repo_id,
+            name: "feature".into(),
+            target: "origin/feature".into(),
+            force: true,
+        }
     });
-
-    wait_for_active_tab(&store, &worktree);
-    wait_until("origin action to finish", || {
-        store
-            .snapshot()
-            .repos
-            .iter()
-            .find(|repo| repo.id == repo_id)
-            .is_some_and(|repo| repo.local_actions_in_flight == 0)
-    });
-    assert_no_error_diagnostics(&store, repo_id);
-    assert_eq!(git_output(&worktree, &["rev-parse", "HEAD"]), main_commit);
-    assert!(
-        git_config_is_unset(&worktree, "branch.feature.remote")
-            && git_config_is_unset(&worktree, "branch.feature.merge"),
-        "an overwritten branch tracks nothing, even when reset in another worktree"
-    );
 }
 
 /// A list and a session on a linked worktree read that checkout through the

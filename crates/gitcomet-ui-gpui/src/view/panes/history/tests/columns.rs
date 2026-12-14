@@ -15,8 +15,9 @@ fn inline_refs_release_width_for_columns_and_graph_resizing() {
     let mut layout = all_columns_visible_drag_layout();
     let available = px(HISTORY_COL_GRAPH_PX
         + HISTORY_COL_AUTHOR_PX
-        + HISTORY_COL_DATE_PX
-        + HISTORY_COL_MESSAGE_MIN_PX);
+        + HISTORY_COL_BRANCH_PX.max(HISTORY_COL_DATE_PX)
+        + HISTORY_COL_MESSAGE_MIN_PX
+        + 2.0);
     assert_eq!(
         history_visible_columns_for_layout(available, layout, 100),
         (true, false, false)
@@ -32,7 +33,10 @@ fn inline_refs_release_width_for_columns_and_graph_resizing() {
         layout.author_w + layout.date_w + layout.sha_w
     );
     let widths = history_reset_widths_for_available_width(
-        history_columns_available_width(px(396.0)),
+        history_columns_available_width(
+            px(HISTORY_COL_GRAPH_PX + HISTORY_COL_MESSAGE_MIN_PX + 2.0)
+                + history_scrollbar_gutter(),
+        ),
         HistoryBranchNamesMode::Inline,
         true,
         (true, true, true),
@@ -40,6 +44,19 @@ fn inline_refs_release_width_for_columns_and_graph_resizing() {
     );
     assert_eq!(widths.graph, px(HISTORY_COL_GRAPH_PX));
     assert_eq!(widths.branch, px(HISTORY_COL_BRANCH_PX));
+    let narrow = history_columns_available_width(px(396.0));
+    let clamped = history_reset_widths_for_available_width(
+        narrow,
+        HistoryBranchNamesMode::Inline,
+        true,
+        (true, true, true),
+        100,
+    );
+    assert_eq!(
+        clamped.graph,
+        narrow - history_message_min_width(100),
+        "a narrower message budget clamps the graph instead of stealing subject space"
+    );
 }
 
 #[test]
@@ -173,7 +190,8 @@ fn reset_widths_clamp_branch_after_graph_reaches_minimum() {
 
 #[test]
 fn history_resize_state_uses_actual_visible_columns_in_narrow_windows() {
-    let available = history_columns_available_width(px(500.0));
+    let available =
+        px(HISTORY_COL_BRANCH_PX + HISTORY_COL_GRAPH_PX + HISTORY_COL_MESSAGE_MIN_PX + 2.0);
     let layout = all_columns_visible_drag_layout();
     let state = history_column_resize_state(
         HistoryColResizeHandle::Graph,

@@ -1,4 +1,4 @@
-<?xml version='1.0' encoding='windows-1252'?>
+<?xml version='1.0' encoding='utf-8'?>
 <?if $(sys.BUILDARCH) = x64 or $(sys.BUILDARCH) = arm64 ?>
     <?define PlatformProgramFilesFolder = "ProgramFiles64Folder" ?>
 <?else ?>
@@ -13,34 +13,46 @@
 <Wix xmlns='http://schemas.microsoft.com/wix/2006/wi'>
     <Product
         Id='*'
-        Name='GitComet'
-        UpgradeCode='{3A9166E5-EB30-45B6-8128-C19FEA3A26DF}'
-        Manufacturer='AutoExplore Oy'
-        Language='1033'
-        Codepage='1252'
+        Name='枝域 Git'
+        UpgradeCode='{A26F36A8-FF3F-4F82-9836-1A795BEF7364}'
+        Manufacturer='枝域 Git 贡献者'
+        Language='2052'
+        Codepage='936'
         Version='$(var.Version)'>
 
         <Package
             Id='*'
-            Keywords='Installer'
-            Description='GitComet desktop application'
-            Manufacturer='AutoExplore Oy'
+            Keywords='安装程序'
+            Description='枝域 Git 桌面应用'
+            Comments='枝域 Git Windows 桌面客户端安装包。'
+            Manufacturer='枝域 Git 贡献者'
             InstallerVersion='$(var.PlatformInstallerVersion)'
-            Languages='1033'
+            Languages='2052'
             Compressed='yes'
             InstallScope='perMachine'
-            SummaryCodepage='1252'/>
+            SummaryCodepage='936'/>
 
         <MajorUpgrade
             Schedule='afterInstallInitialize'
-            DowngradeErrorMessage='A newer version of [ProductName] is already installed. Setup will now exit.'/>
+            AllowSameVersionUpgrades='yes'
+            DowngradeErrorMessage='已安装更新版本的 [ProductName]，请先退出安装。'/>
 
         <Media Id='1' Cabinet='media1.cab' EmbedCab='yes' DiskPrompt='CD-ROM #1'/>
-        <Property Id='DiskPrompt' Value='GitComet Installation'/>
+        <Property Id='DiskPrompt' Value='枝域 Git 安装'/>
+        <Property Id='APPLICATIONFOLDER' Secure='yes'>
+            <RegistrySearch Id='PreviousInstallDirectory' Root='HKLM'
+                Key='Software\GitComet-IDEA' Name='InstallDirectory'
+                Type='raw' Win64='yes'/>
+        </Property>
 
         <Directory Id='TARGETDIR' Name='SourceDir'>
             <Directory Id='$(var.PlatformProgramFilesFolder)' Name='PFiles'>
-                <Directory Id='APPLICATIONFOLDER' Name='GitComet'>
+                <Directory Id='APPLICATIONFOLDER' Name='GitComet-IDEA'>
+                    <Component Id='InstallDirectory' Guid='*'>
+                        <RegistryValue Root='HKLM' Key='Software\GitComet-IDEA'
+                            Name='InstallDirectory' Value='[APPLICATIONFOLDER]'
+                            Type='string' KeyPath='yes'/>
+                    </Component>
                     <Component Id='License' Guid='*'>
                         <File
                             Id='LicenseFile'
@@ -59,8 +71,19 @@
                             KeyPath='yes'/>
                     </Component>
 
+                    <Component Id='WixLicense' Guid='*'>
+                        <File Id='WixLicenseFile' Name='LICENSE-WIX-TOOLSET.txt' DiskId='1'
+                            Source='docs\licenses\LICENSE-WIX-TOOLSET.txt' KeyPath='yes'/>
+                    </Component>
+                    <?ifdef var.BuildMetadataFile ?>
+                    <Component Id='BuildMetadata' Guid='*'>
+                        <File Id='BuildMetadataFile' Name='BUILD.json' DiskId='1'
+                            Source='$(var.BuildMetadataFile)' KeyPath='yes'/>
+                    </Component>
+                    <?endif ?>
+
                     <Directory Id='Bin' Name='bin'>
-                        <Component Id='Path' Guid='{206A9CFD-BF69-4386-851B-D88EECA93314}' KeyPath='yes'>
+                        <Component Id='Path' Guid='{1F33D039-2726-4870-B6FD-8C1EE15598B9}' KeyPath='yes'>
                             <Environment
                                 Id='PATH'
                                 Name='PATH'
@@ -74,24 +97,29 @@
                         <Component Id='MainBinary' Guid='*'>
                             <File
                                 Id='MainExeFile'
-                                Name='gitcomet.exe'
+                                Name='枝域 Git.exe'
                                 DiskId='1'
                                 Source='$(var.CargoTargetBinDir)\gitcomet.exe'
-                                KeyPath='yes'/>
+                                KeyPath='yes'>
+                                <!-- Existing Git tool commands may retain the old installed path. -->
+                                <CopyFile Id='LegacyGitCometIdeaCommand'
+                                    DestinationDirectory='Bin'
+                                    DestinationName='gitcomet-idea.exe'/>
+                            </File>
                         </Component>
                     </Directory>
                 </Directory>
             </Directory>
 
             <Directory Id='ProgramMenuFolder'>
-                <Directory Id='GitCometProgramMenuDir' Name='GitComet'>
+                <Directory Id='GitCometProgramMenuDir' Name='枝域 Git'>
                     <Component Id='StartMenuShortcut' Guid='*'>
                         <Shortcut
                             Id='GitCometStartMenuShortcut'
                             Directory='GitCometProgramMenuDir'
-                            Name='GitComet'
-                            Description='Git GUI built with GPUI'
-                            Target='[Bin]gitcomet.exe'
+                            Name='枝域 Git'
+                            Description='枝域 Git 工作空间 Git 客户端'
+                            Target='[#MainExeFile]'
                             WorkingDirectory='APPLICATIONFOLDER'
                             Icon='ProductICO'
                             IconIndex='0'
@@ -99,7 +127,7 @@
                         <RemoveFolder Id='RemoveGitCometProgramMenuDir' Directory='GitCometProgramMenuDir' On='uninstall'/>
                         <RegistryValue
                             Root='HKCU'
-                            Key='Software\AutoExplore\GitComet'
+                            Key='Software\GitComet-IDEA'
                             Name='StartMenuShortcut'
                             Type='integer'
                             Value='1'
@@ -111,23 +139,28 @@
 
         <Feature
             Id='Binaries'
-            Title='Application'
-            Description='Installs all binaries and the license.'
+            Title='应用程序'
+            Description='安装程序、许可证和第三方声明。'
             Level='1'
             ConfigurableDirectory='APPLICATIONFOLDER'
             AllowAdvertise='no'
             Display='expand'
             Absent='disallow'>
             <ComponentRef Id='License'/>
+            <ComponentRef Id='InstallDirectory'/>
             <ComponentRef Id='Notices'/>
+            <ComponentRef Id='WixLicense'/>
+            <?ifdef var.BuildMetadataFile ?>
+            <ComponentRef Id='BuildMetadata'/>
+            <?endif ?>
             <ComponentRef Id='MainBinary'/>
             <ComponentRef Id='StartMenuShortcut'/>
 
             <Feature
                 Id='Environment'
-                Title='PATH Environment Variable'
-                Description='Add the install location of the [ProductName] executable to the PATH system environment variable.'
-                Level='1'
+                Title='系统 PATH（可选）'
+                Description='将 [ProductName] 的程序目录加入系统 PATH，默认不启用。'
+                Level='2'
                 Absent='allow'>
                 <ComponentRef Id='Path'/>
             </Feature>
@@ -135,9 +168,9 @@
 
         <SetProperty Id='ARPINSTALLLOCATION' Value='[APPLICATIONFOLDER]' After='CostFinalize'/>
 
-        <Icon Id='ProductICO' SourceFile='assets\\gitcomet.ico'/>
+        <Icon Id='ProductICO' SourceFile='assets\\branding\\zhiyu-git\\icon.ico'/>
         <Property Id='ARPPRODUCTICON' Value='ProductICO'/>
-        <Property Id='ARPHELPLINK' Value='https://github.com/Auto-Explore/GitComet'/>
+        <Property Id='ARPHELPLINK' Value='https://github.com/9745155535/GitComet-IDEA'/>
 
         <UI>
             <UIRef Id='WixUI_FeatureTree'/>

@@ -29,7 +29,11 @@ pub fn menu_item_with_background(
     }
     div()
         .id(id)
-        .min_h(scale.row_height(28.0, 32.0))
+        .min_h(
+            scale
+                .px(scale.appearance.ramp(34.0, 38.0))
+                .max(scale.design_text(26.0) + scale.px(8.0)),
+        )
         .py(scale.px(4.0))
         .px(scale.px(8.0))
         .flex()

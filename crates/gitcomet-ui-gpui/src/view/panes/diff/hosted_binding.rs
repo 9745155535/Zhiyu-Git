@@ -456,6 +456,8 @@ impl DiffRenderer {
         views: Arc<[DiffHostedView]>,
     ) {
         self.store.set_policy(options.policy);
+        self.store
+            .owner_handles_changes(options.on_index_change.is_some());
         self.diff_show_line_numbers = options.policy.line_numbers;
         let reset = self
             .hosted_decor

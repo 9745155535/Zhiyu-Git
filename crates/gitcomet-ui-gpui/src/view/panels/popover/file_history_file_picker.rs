@@ -114,7 +114,7 @@ pub(super) fn panel(
         .flex()
         .flex_col()
         .w(scaled_px(420.0))
-        .child(popover_title(theme, "File History"))
+        .child(popover_title(theme, crate::i18n::tr("File History")))
         .child(super::popover_rule(theme));
 
     if let Some(search) = this.file_history_file_picker_search_input.clone() {

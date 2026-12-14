@@ -31,6 +31,16 @@ mod send_diagnostics;
 #[cfg(any(test, feature = "test-support"))]
 mod test_support;
 mod worker_channel;
+mod workspace;
+mod workspace_network;
+pub mod workspace_projects;
+
+pub use workspace::{
+    WorkspaceDiffChange, WorkspaceDiffPatch, WorkspaceFile, WorkspaceIndexOperation,
+    WorkspaceRepositoryChanges, WorkspaceRepositoryStatus, WorkspaceRevertAction,
+    WorkspaceRevertOutcome, WorkspaceRevertPath, WorkspaceRevertPreview,
+};
+pub use workspace_network::WorkspaceSyncPreview;
 
 use effects::{EffectExecutors, schedule_effect};
 use executor::StoreExecutorPool;
@@ -938,14 +948,10 @@ impl AppStore {
                 }
 
                 match &msg {
-                    Msg::RestoreSession { .. } => {
-                        repo_load_trace::trace!(
-                            "restore_session cancelling_all_repo_load_tokens count={}",
-                            repos.load_scope_count()
-                        );
-                        repo_monitors.stop_all();
-                        repos.cancel_all_loads();
-                    }
+                    // RestoreSession merges saved entries into live repositories.
+                    // Retain their in-flight opens and monitors along with the
+                    // identities preserved by the reducer. Explicit close and
+                    // activation effects own cancellation of discarded loads.
                     Msg::CloseRepo { repo_id } | Msg::MoveRepoOut { repo_id } => {
                         repo_monitors.stop(*repo_id);
                         if let Some(token) = repos.take_load_scope(repo_id) {

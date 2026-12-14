@@ -8,7 +8,7 @@ pub(super) fn panel(
 ) -> gpui::Div {
     let theme = AppTheme::current(cx);
 
-    ConfirmDialog::new("Remove remote", DIALOG_420_WIDTH)
+    ConfirmDialog::new(crate::i18n::tr("Remove remote"), DIALOG_420_WIDTH)
         .text(theme, format!("Remote: {name}"))
         .render(
             theme,
@@ -18,9 +18,12 @@ pub(super) fn panel(
                 theme,
                 cx,
             ),
-            components::Button::new("remove_remote_go", "Remove")
+            components::Button::new("remove_remote_go", crate::i18n::tr("Remove"))
                 .style(components::ButtonStyle::Danger)
                 .on_click(theme, cx, move |this, _e, _w, cx| {
+                    if !this.guard_workspace_branch_scope(cx) {
+                        return;
+                    }
                     this.store.dispatch(Msg::RemoveRemote {
                         repo_id,
                         name: name.clone(),

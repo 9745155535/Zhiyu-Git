@@ -956,6 +956,22 @@ pub(super) fn append_refresh_primary_effects(
         return;
     }
 
+    append_refresh_primary_metadata_effects(repo_state, effects);
+    if let Some(effect) = request_log_effect(repo_state, log_request) {
+        // Block pagination while a refresh log load is in flight, to avoid concurrent LogLoaded
+        // merges with different cursors.
+        repo_state.set_log_loading_more(false);
+        effects.push_effect(effect);
+    }
+}
+
+/// Refresh live checkout state without starting a history walk for a project
+/// that has only been read through the workspace status or diff view.
+pub(super) fn append_refresh_primary_metadata_effects(
+    repo_state: &mut RepoState,
+    effects: &mut impl EffectAccumulator,
+) {
+    let repo_id = repo_state.id;
     if repo_state.loads_in_flight.request(LoadKind::HeadBranch) {
         effects.push_effect(Effect::References(ReferenceEffect::LoadHeadBranch {
             repo_id,
@@ -971,12 +987,6 @@ pub(super) fn append_refresh_primary_effects(
     }
     append_requested_rebase_and_merge_refresh_effects(repo_state, effects);
     append_requested_status_refresh_effects(repo_state, effects);
-    if let Some(effect) = request_log_effect(repo_state, log_request) {
-        // Block pagination while a refresh log load is in flight, to avoid concurrent LogLoaded
-        // merges with different cursors.
-        repo_state.set_log_loading_more(false);
-        effects.push_effect(effect);
-    }
 }
 
 pub(super) fn refresh_full_effect_capacity() -> usize {
@@ -1196,6 +1206,7 @@ pub(super) fn push_command_log(
             _ => None,
         }),
         hook_operation_id: repo_state.feedback.command_log_operation_id,
+        reviewed_network: command.checked_network().is_some(),
     };
     repo_state.feedback_mut().push_command_result(entry);
 }
@@ -1228,6 +1239,7 @@ pub(super) fn push_action_log(
             _ => None,
         }),
         hook_operation_id: repo_state.feedback.command_log_operation_id,
+        reviewed_network: false,
     };
     repo_state.feedback_mut().push_command_result(entry);
 }
@@ -1391,7 +1403,7 @@ fn summarize_command(
             RepoCommandKind::MergeRef { .. } => "Merge",
             RepoCommandKind::SquashRef { .. } => "Squash",
             RepoCommandKind::PushWithTags { request } => request.mode.label(),
-            RepoCommandKind::Push => "Push",
+            RepoCommandKind::Push { .. } => "Push",
             RepoCommandKind::PushAfterCommit { .. } => "Push after commit",
             RepoCommandKind::ForcePush => "Force push",
             RepoCommandKind::ForcePushWithLease { .. } => "Force push with lease",
@@ -1561,7 +1573,7 @@ fn summarize_command(
             };
             format!("Squash {reference}: {base}")
         }
-        RepoCommandKind::Push => format!("Push: {}", push_outcome(output)),
+        RepoCommandKind::Push { .. } => format!("Push: {}", push_outcome(output)),
         RepoCommandKind::PushAfterCommit { set_upstream, .. } => {
             let flag = if *set_upstream { " -u" } else { "" };
             format!("Push after commit{flag}: {}", push_outcome(output))

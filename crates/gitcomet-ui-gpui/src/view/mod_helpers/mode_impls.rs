@@ -45,6 +45,7 @@ pub(crate) struct TerminalMenuContext {
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(crate) enum BranchPickerPurpose {
     Checkout,
+    WorkspaceCheckout(crate::view::workspace_branches::WorkspaceBranchScope),
     Delete,
     RebaseOnto,
 }
@@ -619,11 +620,24 @@ pub(crate) enum AnnexPrompt {
 /// remotes have one; its rows are rebuilt from the remotes on every render.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub(crate) enum RemotePopoverKind {
+    Manage {
+        scope: super::super::workspace_branches::WorkspaceBranchScope,
+    },
     AddPrompt,
-    EditUrlPrompt { name: String, kind: RemoteUrlKind },
-    RemoveConfirm { name: String },
-    Menu { name: String },
-    DeleteBranchConfirm { remote: String, branch: String },
+    EditUrlPrompt {
+        name: String,
+        kind: RemoteUrlKind,
+    },
+    RemoveConfirm {
+        name: String,
+    },
+    Menu {
+        name: String,
+    },
+    DeleteBranchConfirm {
+        remote: String,
+        branch: String,
+    },
     OpenInBrowserMenu,
 }
 
@@ -1028,6 +1042,11 @@ pub(crate) struct TerminalShutdownSummary {
 
 #[derive(Clone, Debug, Eq, Hash, PartialEq)]
 pub(in crate::view) enum TerminalShutdownAction {
+    RemoveWorkspaceProject {
+        workspace_id: gitcomet_state::session::WorkspaceId,
+        path: std::path::PathBuf,
+        repo_id: RepoId,
+    },
     CloseRepo {
         repo_id: RepoId,
     },
@@ -1076,6 +1095,12 @@ pub(in crate::view) struct TerminalShutdownPrompt {
 /// needs no prompt.
 #[derive(Clone, Debug, Eq, Hash, PartialEq)]
 pub(in crate::view) enum UnsavedFileEditsAction {
+    RemoveWorkspaceProject {
+        window_id: gpui::WindowId,
+        workspace_id: gitcomet_state::session::WorkspaceId,
+        path: std::path::PathBuf,
+        repo_id: RepoId,
+    },
     /// Carries the window that asked: the retry can run seconds later, after a
     /// slow write drains, by which time "the active window" may be another one.
     CloseWindow(gpui::WindowId),
@@ -1096,7 +1121,9 @@ impl UnsavedFileEditsAction {
     /// A move only concerns its own repository's buffers.
     pub(in crate::view) fn moving_repo(&self) -> Option<RepoId> {
         match self {
-            Self::MoveRepo { repo_id, .. } => Some(*repo_id),
+            Self::MoveRepo { repo_id, .. } | Self::RemoveWorkspaceProject { repo_id, .. } => {
+                Some(*repo_id)
+            }
             Self::CloseWindow(_) | Self::DeleteWorkspace { .. } | Self::QuitApp => None,
         }
     }
@@ -1337,7 +1364,7 @@ impl ThemeMode {
 
     pub(crate) fn label(&self) -> String {
         match self {
-            Self::Automatic => "Automatic".to_string(),
+            Self::Automatic => crate::i18n::tr("Automatic").to_owned(),
             Self::Named(key) => crate::theme::theme_label(key).unwrap_or_else(|| key.clone()),
         }
     }
@@ -1345,7 +1372,7 @@ impl ThemeMode {
     /// [`Self::label`] against an already-read theme list.
     pub(crate) fn catalog_label(&self, themes: &crate::theme::ThemeCatalog) -> String {
         match self {
-            Self::Automatic => "Automatic".to_string(),
+            Self::Automatic => crate::i18n::tr("Automatic").to_owned(),
             Self::Named(key) => themes
                 .get(key)
                 .map_or_else(|| key.clone(), |option| option.label.clone()),

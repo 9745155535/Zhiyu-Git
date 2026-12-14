@@ -628,7 +628,7 @@ impl DiffRenderer {
             div()
                 .text_size(theme.ui_text(12.0))
                 .text_color(theme.colors.foreground.secondary)
-                .child("No conflicts in this file")
+                .child(crate::i18n::tr("No conflicts in this file"))
                 .into_any_element()
         } else if unresolved > 0 {
             let noun = if unresolved == 1 {
@@ -702,17 +702,20 @@ impl DiffRenderer {
                             div()
                                 .text_size(theme.ui_text(12.0))
                                 .text_color(theme.colors.status.danger.foreground)
-                                .child("markers remain"),
+                                .child(crate::i18n::tr("markers remain")),
                         )
                     }),
             )
             .child(
-                components::Button::new("conflict_reset_markers", "Reset conflict markers")
-                    .style(components::ButtonStyle::Transparent)
-                    .disabled(!can_reset_from_markers)
-                    .on_click(theme, cx, |this, _e, _w, cx| {
-                        this.conflict_resolver_reset_output_from_markers(cx);
-                    }),
+                components::Button::new(
+                    "conflict_reset_markers",
+                    crate::i18n::tr("Reset conflict markers"),
+                )
+                .style(components::ButtonStyle::Transparent)
+                .disabled(!can_reset_from_markers)
+                .on_click(theme, cx, |this, _e, _w, cx| {
+                    this.conflict_resolver_reset_output_from_markers(cx);
+                }),
             )
     }
 
@@ -919,7 +922,7 @@ impl DiffRenderer {
                                     .overflow_hidden()
                                     .p(px(1.0))
                                     .child(
-                                        components::Button::new("conflict_preview_text", "Text")
+                                        components::Button::new("conflict_preview_text", crate::i18n::tr("Text"))
                                             .borderless()
                                             .style(components::ButtonStyle::Subtle)
                                             .selected(preview_mode == ConflictResolverPreviewMode::Text)
@@ -1245,7 +1248,7 @@ impl DiffRenderer {
                                                         .flex_shrink_0(),
                                                 )
                                             })
-                                            .child("Base (A, index :1)"),
+                                            .child(crate::i18n::tr("Base (A, index :1)")),
                                     )
                                     .child(conflict_hsplit_resize_handle(
                                         "conflict_hsplit_handle_first",
@@ -1271,7 +1274,7 @@ impl DiffRenderer {
                                                         .flex_shrink_0(),
                                                 )
                                             })
-                                            .child("Local (B, index :2)"),
+                                            .child(crate::i18n::tr("Local (B, index :2)")),
                                     )
                                     .child(conflict_hsplit_resize_handle(
                                         "conflict_hsplit_handle_second",
@@ -1298,7 +1301,7 @@ impl DiffRenderer {
                                                         .flex_shrink_0(),
                                                 )
                                             })
-                                            .child("Remote (C, index :3)"),
+                                            .child(crate::i18n::tr("Remote (C, index :3)")),
                                     )
                                 })
                                 .when(view_mode == ConflictResolverViewMode::TwoWayDiff, |d| {
@@ -1323,7 +1326,7 @@ impl DiffRenderer {
                                                         .flex_shrink_0(),
                                                 )
                                             })
-                                            .child("Local (index :2)"),
+                                            .child(crate::i18n::tr("Local (index :2)")),
                                     )
                                     .child(conflict_diff_split_resize_handle(
                                         "conflict_diff_split_header_handle",
@@ -1349,7 +1352,7 @@ impl DiffRenderer {
                                                         .flex_shrink_0(),
                                                 )
                                             })
-                                            .child("Remote (index :3)"),
+                                            .child(crate::i18n::tr("Remote (index :3)")),
                                     )
                                 });
 
@@ -1882,7 +1885,7 @@ impl DiffRenderer {
                                         .gap_1()
                                         .text_size(theme.ui_text(12.0))
                                         .text_color(theme.colors.foreground.secondary)
-                                        .child("Resolved output")
+                                        .child(crate::i18n::tr("Resolved output"))
                                         .when(output_modified, |d| {
                                             d.child(
                                                 div()
@@ -2451,7 +2454,7 @@ impl DiffRenderer {
                                 Loadable::NotLoaded | Loadable::Loading if has_source => div()
                                     .text_size(theme.ui_text(12.0))
                                     .text_color(theme.colors.foreground.secondary)
-                                    .child("Processing preview...")
+                                    .child(crate::i18n::tr("Processing preview..."))
                                     .into_any_element(),
                                 Loadable::Error(error) => div()
                                     .text_size(theme.ui_text(12.0))
@@ -2461,7 +2464,7 @@ impl DiffRenderer {
                                 Loadable::Ready(None) if has_source => div()
                                     .text_size(theme.ui_text(12.0))
                                     .text_color(theme.colors.foreground.secondary)
-                                    .child("Preview unavailable.")
+                                    .child(crate::i18n::tr("Preview unavailable."))
                                     .into_any_element(),
                                 _ => div()
                                     .text_size(theme.ui_text(12.0))

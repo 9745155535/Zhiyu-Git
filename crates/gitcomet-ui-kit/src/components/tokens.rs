@@ -1,12 +1,12 @@
 use crate::ui_scale::UiScale;
 
-pub const CONTROL_HEIGHT_PX: f32 = 22.0;
+pub const CONTROL_HEIGHT_PX: f32 = 34.0;
 /// Medium control height
-pub const CONTROL_HEIGHT_MD_PX: f32 = 28.0;
+pub const CONTROL_HEIGHT_MD_PX: f32 = 34.0;
 
 /// Default horizontal padding for text buttons.
-pub const CONTROL_PAD_X_PX: f32 = 10.0;
-pub const CONTROL_PAD_X_COMFORTABLE_PX: f32 = 12.0;
+pub const CONTROL_PAD_X_PX: f32 = 14.0;
+pub const CONTROL_PAD_X_COMFORTABLE_PX: f32 = 16.0;
 /// Default vertical padding for text buttons.
 pub const CONTROL_PAD_Y_PX: f32 = 3.0;
 
@@ -33,11 +33,17 @@ pub const REMOVE_BUTTON_SIZE_PX: f32 = 18.0;
 pub const REMOVE_BUTTON_ICON_SIZE_PX: f32 = 12.0;
 
 pub fn control_height(scale: impl Into<UiScale>) -> gpui::Pixels {
-    scale.into().row_height(CONTROL_HEIGHT_PX, 32.0)
+    let scale = scale.into();
+    scale
+        .px(scale.appearance.ramp(CONTROL_HEIGHT_PX, 38.0))
+        .max(scale.design_text(26.0) + scale.px(8.0))
 }
 
 pub fn control_height_md(scale: impl Into<UiScale>) -> gpui::Pixels {
-    scale.into().row_height(CONTROL_HEIGHT_MD_PX, 32.0)
+    let scale = scale.into();
+    scale
+        .px(scale.appearance.ramp(CONTROL_HEIGHT_MD_PX, 38.0))
+        .max(scale.design_text(26.0) + scale.px(8.0))
 }
 
 /// Height of a content header bar: the tallest control it holds plus equal
@@ -88,6 +94,26 @@ mod tests {
             density,
             ..Appearance::default()
         })
+    }
+
+    #[test]
+    fn approved_comfortable_controls_are_38px_and_follow_zoom_and_saved_fonts() {
+        let appearance = Appearance::from_preferences(Default::default());
+        let scale = UiScale::from_percent(100).with_appearance(appearance);
+        assert_eq!(control_height(scale), gpui::px(38.0));
+        assert_eq!(
+            control_height(UiScale::from_percent(125).with_appearance(appearance)),
+            gpui::px(47.5)
+        );
+        let larger = Appearance {
+            ui_font_size_px: 24,
+            ..appearance
+        };
+        assert_eq!(
+            control_height(UiScale::from_percent(100).with_appearance(larger)),
+            gpui::px(47.0)
+        );
+        assert_eq!(larger.ui_font_size_px, 24);
     }
 
     /// A header sized to its own controls leaves them flush against both edges.

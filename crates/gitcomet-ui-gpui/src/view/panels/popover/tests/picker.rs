@@ -908,8 +908,22 @@ fn repo_picker_finds_every_recent_repository_at_the_cap(cx: &mut gpui::TestAppCo
             );
             assert_eq!(host.repo_picker_selected_index, Some(0));
         });
-        // Rows are keyed by their place in the full list, so this is the
-        // oldest recent's row, now in view.
+        // A broad query can still span several virtual viewports. Reveal the
+        // matching last row through the same geometry the real list uses.
+        cx.update(|_, app| {
+            popover_host.update(app, |host, cx| {
+                let rows = repo_picker::cached(host, query);
+                host.scroll_picker_prompt_to_row(
+                    &rows.geometry(crate::ui_scale::UiScale::current(cx)),
+                    matches - 1,
+                    repo_picker::REPO_PICKER_LIST_MAX_HEIGHT_PX,
+                    cx,
+                );
+                cx.notify();
+            });
+        });
+        crate::test_support::refresh_and_draw(cx);
+        // Rows retain their index in the full model, so this is the oldest.
         assert!(
             cx.debug_bounds("picker_prompt_item_149").is_some(),
             "{query:?} has to bring the oldest recent repository into view"
@@ -1338,10 +1352,15 @@ fn repo_picker_row_menu_floats_above_the_picker_and_dismisses_on_its_own(
     );
 
     // A completed click outside the menu dismisses it — and only it.
-    let outside = gpui::point(
-        menu.origin.x - gpui::px(20.0),
-        menu.origin.y - gpui::px(20.0),
-    );
+    let scrim = cx.debug_bounds("picker_row_menu_scrim").unwrap();
+    let picker = cx.debug_bounds("app_popover").unwrap();
+    let outside = [
+        picker.origin + gpui::point(gpui::px(8.0), gpui::px(8.0)),
+        picker.bottom_right() - gpui::point(gpui::px(8.0), gpui::px(8.0)),
+    ]
+    .into_iter()
+    .find(|point| scrim.contains(point) && !menu.contains(point))
+    .expect("the scrim has a point outside the menu");
     cx.simulate_mouse_move(outside, None, gpui::Modifiers::default());
     cx.simulate_event(gpui::MouseDownEvent {
         position: outside,
@@ -2115,8 +2134,9 @@ fn repo_row_geometry_matches_the_height_rows_paint_at(cx: &mut gpui::TestAppCont
     });
 
     let geometry = cx.update(|_window, app| {
+        let scale = crate::ui_scale::UiScale::current(app);
         let rows = repo_picker::cached(popover_host.read(app), "");
-        components::PickerPromptGeometry::new(&rows.items, &rows.layout, 100u32)
+        components::PickerPromptGeometry::new(&rows.items, &rows.layout, scale)
     });
 
     let first = cx

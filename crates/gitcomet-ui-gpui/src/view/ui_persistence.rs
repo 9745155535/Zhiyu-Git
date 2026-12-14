@@ -3,6 +3,11 @@
 
 use super::*;
 
+fn persisted_window_dimension(value: Pixels) -> Option<u32> {
+    let value: f32 = value.round().into();
+    (value.is_finite() && value >= 1.0).then_some(value as u32)
+}
+
 impl GitCometView {
     pub(crate) fn current_workspace_layout(&self, cx: &gpui::App) -> session::WorkspaceLayout {
         let (change_tracking_height, untracked_height) =
@@ -55,7 +60,7 @@ impl GitCometView {
                     .await;
                 let _ = view.update(cx, |this, cx| {
                     if this.workspace_persist_seq == seq {
-                        crate::workspaces::persist_unsaved_placement(cx);
+                        crate::workspaces::persist_unsaved_environment(cx);
                     }
                 });
             },
@@ -133,10 +138,8 @@ impl GitCometView {
                             return None;
                         }
 
-                        let ww: f32 = this.last_window_size.width.round().into();
-                        let wh: f32 = this.last_window_size.height.round().into();
-                        let window_width = (ww.is_finite() && ww >= 1.0).then_some(ww as u32);
-                        let window_height = (wh.is_finite() && wh >= 1.0).then_some(wh as u32);
+                        let window_width = persisted_window_dimension(this.last_window_size.width);
+                        let window_height = persisted_window_dimension(this.last_window_size.height);
 
                         let (
                             history_show_graph,
@@ -191,10 +194,6 @@ impl GitCometView {
                             ui_scale_percent: None,
                             image_sampling_mode: None,
                             image_smooth_filter: None,
-                            // Owned by the settings window; None preserves it.
-                            windows_renderer: None,
-                            window_controls_mode: None,
-                            browser_open_target: None,
                             ui_density: Some(crate::appearance::current(cx).density.key().to_string()),
                             ui_font_size_px: Some(crate::appearance::current(cx).ui_font_size_px),
                             editor_font_size_px: Some(crate::appearance::current(cx).editor_font_size_px),
@@ -292,6 +291,9 @@ impl GitCometView {
                             recommend_repo_maintenance: None,
                             git_executable_path: None,
                             external_code_editor: None,
+                            // Settings owns the renderer, window controls,
+                            // browser target, language and keymap. None preserves them.
+                            ..session::UiSettings::default()
                         };
 
                         Some(settings)

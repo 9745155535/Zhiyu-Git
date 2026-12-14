@@ -55,12 +55,12 @@ pub(super) fn panel(
     };
 
     let mut dialog = if single {
-        ConfirmDialog::new("Commit applied change?", DIALOG_380_WIDTH).text(
+        ConfirmDialog::new(crate::i18n::tr("Commit applied change?"), DIALOG_380_WIDTH).text(
             theme,
             format!("Apply the change to this file from {revision} to the current branch?"),
         )
     } else {
-        ConfirmDialog::new("Commit applied changes?", DIALOG_380_WIDTH).text(
+        ConfirmDialog::new(crate::i18n::tr("Commit applied changes?"), DIALOG_380_WIDTH).text(
             theme,
             format!(
                 "Apply the changes to these {} files from {revision} to the current branch?",
@@ -96,7 +96,7 @@ pub(super) fn panel(
                 .items_center()
                 .gap_1()
                 .child(
-                    components::Button::new("apply_file_change_no", "No")
+                    components::Button::new("apply_file_change_no", crate::i18n::tr("No"))
                         .style(components::ButtonStyle::Outlined)
                         .disabled(actions_disabled)
                         .on_click(theme, cx, {
@@ -105,7 +105,7 @@ pub(super) fn panel(
                         }),
                 )
                 .child(
-                    components::Button::new("apply_file_change_yes", "Yes")
+                    components::Button::new("apply_file_change_yes", crate::i18n::tr("Yes"))
                         .style(components::ButtonStyle::Filled)
                         .disabled(actions_disabled)
                         .on_click(theme, cx, move |this, _e, window, cx| {

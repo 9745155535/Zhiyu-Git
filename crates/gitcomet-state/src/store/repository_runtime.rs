@@ -208,14 +208,6 @@ impl RepositoryRuntimes {
         self.entries.get_mut(repo_id)?.load_scope.take()
     }
 
-    pub(super) fn cancel_all_loads(&mut self) {
-        for runtime in self.entries.values_mut() {
-            if let Some(scope) = runtime.load_scope.take() {
-                scope.cancel();
-            }
-        }
-    }
-
     pub(super) fn cancel_loads(&mut self, repo_id: RepoId, load_epoch: RepoLoadEpoch) {
         let matched = self
             .load_scope(&repo_id)

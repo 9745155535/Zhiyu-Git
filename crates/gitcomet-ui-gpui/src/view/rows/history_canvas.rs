@@ -13,6 +13,8 @@ use rustc_hash::FxHasher;
 use smallvec::SmallVec;
 use std::cell::RefCell;
 
+mod ref_placement;
+
 const HISTORY_TAG_CHIP_HEIGHT_PX: f32 = 18.0;
 const HISTORY_TAG_CHIP_PADDING_X_PX: f32 = 6.0;
 /// Comfortable raises the history row; the ref chip and its padding follow so
@@ -1624,7 +1626,7 @@ fn layout_history_ref_chips(
 /// Paint the exact layout used to attach the connector and size hover regions;
 /// neither text shaping nor overflow decisions are repeated in this pass.
 fn paint_history_ref_chips(layout: &HistoryRefsPaintLayout, window: &mut Window, cx: &mut App) {
-    if layout.chips.is_empty() {
+    if layout.chips.is_empty() || layout.content_bounds.size.width <= px(0.0) {
         return;
     }
     let m = &layout.metrics;
@@ -1903,15 +1905,13 @@ pub(super) fn history_commit_row_canvas(
             } else {
                 0.0
             };
-            let initials_reveal = if author_run_interior
-                && branch_chips.is_empty()
-                && tag_names.is_empty()
-                && connect_from_top_col.is_none()
-            {
-                selection
-            } else {
-                1.0
-            };
+            let initials_reveal = super::history_node::author_initials_reveal(
+                show_author,
+                author_run_interior,
+                !branch_chips.is_empty() || !tag_names.is_empty(),
+                connect_from_top_col.is_some(),
+                selection,
+            );
             let graph_grid =
                 show_graph.then(|| super::history_graph_paint::GraphGrid::new(window, scale));
             let graph_node = graph_grid.map(|grid| {
@@ -2224,15 +2224,14 @@ pub(super) fn history_commit_row_canvas(
             );
             let chip_gap = scaled_px(HISTORY_TAG_CHIP_GAP_PX);
 
-            let branch_content_bounds = if branch_names == HistoryBranchNamesMode::Inline {
-                Bounds::new(
-                    summary_content_bounds.origin,
-                    size(
-                        history_inline_refs_max_width(summary_content_bounds.size.width, chip_gap),
-                        summary_content_bounds.size.height,
-                    ),
-                )
-            } else {
+            let refs_placement = ref_placement::place_refs(
+                branch_names,
+                show_graph.then_some(ref_placement::GraphRefCell {
+                    bounds: graph_bounds,
+                    node: graph_node,
+                    author_hover: author_hover_bounds,
+                }),
+                summary_content_bounds,
                 Bounds::new(
                     point(branch_bounds.left() + cell_pad_x, branch_bounds.top()),
                     size(
@@ -2246,8 +2245,11 @@ pub(super) fn history_commit_row_canvas(
                         .max(px(0.0)),
                         branch_bounds.size.height,
                     ),
-                )
-            };
+                ),
+                cell_pad_x,
+                chip_gap,
+            );
+            let branch_content_bounds = refs_placement.content;
 
             let branch_ref_count = branch_chips.len();
             // While the row is hovered, name the branch it belongs to in the ref
@@ -2369,15 +2371,11 @@ pub(super) fn history_commit_row_canvas(
 
             paint_history_ref_chips(&refs, window, cx);
 
-            let summary_text_bounds = if branch_names == HistoryBranchNamesMode::Inline {
-                history_message_after_inline_refs(
-                    summary_content_bounds,
-                    refs.bounds.size.width,
-                    chip_gap,
-                )
-            } else {
-                summary_content_bounds
-            };
+            let summary_text_bounds = refs_placement.message_bounds(
+                summary_content_bounds,
+                refs.bounds.size.width,
+                chip_gap,
+            );
             let refs_hover_bounds = if branch_names == HistoryBranchNamesMode::Inline {
                 refs.bounds
             } else {

@@ -257,6 +257,20 @@ impl Filesystem {
         self.revision
     }
 
+    pub fn journal_status(&self) -> (bool, bool) {
+        (!self.undo.is_empty(), !self.redo.is_empty())
+    }
+
+    pub fn undo_operation_id(&self) -> Option<OperationId> {
+        self.undo.back().and_then(|entry| entry.logical_id)
+    }
+
+    /// A failed multi-step job recovered its own files; it must not become a
+    /// user-visible Redo command that could reapply an aborted operation.
+    pub fn forget_redo_operation(&mut self, id: OperationId) {
+        self.redo.retain(|entry| entry.logical_id != Some(id));
+    }
+
     pub fn mutation_paths(&self, operation: &Operation) -> io::Result<Vec<PathBuf>> {
         let mut operation = operation.clone();
         normalize_operation_paths(&mut operation)?;
@@ -853,6 +867,18 @@ impl Filesystem {
                 self.redo.push(entry);
             } else {
                 self.undo.push_back(entry);
+            }
+        }
+        // A replacement also restores its parked original. Report the final
+        // file as present so editors reload it instead of treating it as deleted.
+        for change in &mut result.changes {
+            if change.new.is_none()
+                && change
+                    .old
+                    .as_ref()
+                    .is_some_and(|path| exists(path).unwrap_or(false))
+            {
+                change.new = change.old.clone();
             }
         }
         result.moved_versions = moved_versions(&result.changes, &request.cancellation);

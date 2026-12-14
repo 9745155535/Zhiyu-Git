@@ -1,6 +1,7 @@
 //! The Home page: what a window shows while it has no repository open.
 
 use super::*;
+use crate::i18n::tr;
 use crate::kit::interaction::{self as controls, ControlInteractionExt as _};
 use crate::kit::{Scrollbar, ScrollbarAxis};
 use crate::view::panels::popover::picker_nav::{
@@ -131,7 +132,7 @@ impl HomeView {
         let search_input = cx.new(|cx| {
             components::TextInput::new(
                 components::TextInputOptions {
-                    placeholder: "Search workspaces and repositories".into(),
+                    placeholder: crate::i18n::tr("Search workspaces and repositories").into(),
                     // Tab walks the results.
                     tab: components::TextInputTab::Report,
                     ..Default::default()
@@ -194,7 +195,7 @@ impl HomeView {
             .text_size(theme.ui_text(12.0))
             .font_weight(FontWeight::SEMIBOLD)
             .text_color(theme.colors.foreground.secondary)
-            .child(title)
+            .child(crate::i18n::tr(title))
     }
 
     fn list_frame(id: &'static str, theme: AppTheme) -> Stateful<gpui::Div> {
@@ -217,7 +218,7 @@ impl HomeView {
             .py(px(8.0))
             .text_size(theme.ui_text(13.0))
             .text_color(theme.colors.foreground.secondary)
-            .child(text)
+            .child(crate::i18n::tr(text))
     }
 
     /// Every row has this height: `uniform_list` measures only the first one.
@@ -711,7 +712,7 @@ impl Render for HomeView {
                 empty_text: if filtering {
                     "No matching workspaces."
                 } else {
-                    "No saved workspaces yet. Every window with repositories open is one."
+                    "No saved workspaces yet. Create one in workspace management, then add projects."
                 },
             },
             self.rows.workspaces.len(),
@@ -783,6 +784,12 @@ impl GitCometView {
         id: Option<WorkspaceId>,
         cx: &mut gpui::Context<Self>,
     ) {
+        if self.workspace_id != id {
+            if self.workspace_id.is_some() {
+                self.repositories.imported_project_names.clear();
+            }
+            self.reset_workspace_surfaces(cx);
+        }
         self.workspace_id = id;
         self.home.update(cx, |home, _| home.set_workspace_id(id));
     }
@@ -805,7 +812,7 @@ impl GitCometView {
 
         let open_button = components::interstitial_cta_button(
             "home_open_repo",
-            "Open Repository",
+            crate::i18n::tr("Open Repository"),
             "icons/folder.svg",
             true,
             theme,
@@ -824,7 +831,7 @@ impl GitCometView {
             let last_bounds_for_click = Rc::clone(&last_bounds);
             let button = components::interstitial_cta_button(
                 "home_clone_repo",
-                "Clone Repository",
+                crate::i18n::tr("Clone Repository"),
                 "icons/cloud.svg",
                 false,
                 theme,
@@ -852,7 +859,7 @@ impl GitCometView {
         let init_button = (!self.blocks_repository_management_actions()).then(|| {
             components::interstitial_cta_button(
                 "home_init_repo",
-                "Initialize Repository",
+                crate::i18n::tr("Initialize Repository"),
                 "icons/git_branch.svg",
                 false,
                 theme,
@@ -875,9 +882,9 @@ impl GitCometView {
                         .text_size(theme.ui_text(11.0))
                         .text_color(colors.muted)
                         .text_center()
-                        .child(
+                        .child(tr(
                             "Native folder picker unavailable. Enter a repository path manually.",
-                        ),
+                        )),
                 )
                 .child(self.open_repo_panel(cx))
         });

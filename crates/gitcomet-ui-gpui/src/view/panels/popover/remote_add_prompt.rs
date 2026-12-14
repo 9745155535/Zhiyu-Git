@@ -12,10 +12,11 @@ pub(super) fn panel(
     div()
         .flex()
         .flex_col()
-        .w(scaled_px(640.0))
-        .child(popover_title(theme, "Add remote"))
+        .w_full()
+        .max_w(scaled_px(640.0))
+        .child(popover_title(theme, crate::i18n::tr("Add remote")))
         .child(super::popover_rule(theme))
-        .child(input_label(theme, "Name"))
+        .child(input_label(theme, crate::i18n::tr("Name")))
         .child(
             div()
                 .px_2()
@@ -44,7 +45,7 @@ pub(super) fn panel(
                         }),
                 )
                 .child(
-                    components::Button::new("add_remote_go", "Add")
+                    components::Button::new("add_remote_go", crate::i18n::tr("Add"))
                         .focus_handle(this.remote_add_focus.submit.clone())
                         .disabled(!can_submit)
                         .separated_end_slot(super::hotkey_hint(

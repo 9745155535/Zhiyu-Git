@@ -449,6 +449,10 @@ impl AppTheme {
         gpui::rems(self.metrics.ui_text(pixels) / 16.0)
     }
 
+    pub fn design_text(self, pixels: f32) -> gpui::Rems {
+        gpui::rems(pixels * self.metrics.ui_font_size_px as f32 / 256.0)
+    }
+
     /// Canonical translucent background for hovered standard controls.
     pub fn hover_overlay(&self) -> Rgba {
         self.colors.interaction.hover_overlay

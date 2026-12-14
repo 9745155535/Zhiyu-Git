@@ -34,6 +34,10 @@ macro_rules! commands {
 
 commands! {
     Commit => "commit",
+    WorkspaceCommit => "workspace-commit",
+    WorkspaceLog => "workspace-log",
+    WorkspaceUpdate => "workspace-update",
+    WorkspacePush => "workspace-push",
     StageAll => "stage-all",
     UnstageAll => "unstage-all",
     CreateBranch => "create-branch",
@@ -159,6 +163,10 @@ impl Command {
             | Self::PushWithAllTags
             | Self::OpenRepository
             | Self::SwitchRepository
+            | Self::WorkspaceCommit
+            | Self::WorkspaceLog
+            | Self::WorkspaceUpdate
+            | Self::WorkspacePush
             | Self::CloneRepository
             | Self::InitializeRepository
             | Self::CloseRepoTab

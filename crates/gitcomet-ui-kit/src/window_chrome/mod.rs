@@ -25,7 +25,7 @@ pub use platform::*;
 pub use root_hook::WindowRootHook;
 
 pub const CLIENT_SIDE_DECORATION_INSET_PX: f32 = 10.0;
-pub const TITLE_BAR_HEIGHT_PX: f32 = 38.0;
+pub const TITLE_BAR_HEIGHT_PX: f32 = 48.0;
 
 /// AppKit's own traffic-light buttons. Their frames cannot be read before the
 /// window exists, so the geometry is pinned here and the bar is laid out around

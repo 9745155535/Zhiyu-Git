@@ -87,8 +87,10 @@ pub(super) fn model(this: &PopoverHost, repo_id: RepoId, name: &str) -> ContextM
     let open_in_browser_ix = items.len();
     let open_in_browser_tooltip = match (&web_url, remote_url) {
         (Some(url), _) => url.clone(),
-        (None, Some(_)) => "This remote's URL doesn't point to a web page".to_owned(),
-        (None, None) => "This remote has no URL".to_owned(),
+        (None, Some(_)) => {
+            crate::i18n::git_menus::text("This remote's URL doesn't point to a web page").to_owned()
+        }
+        (None, None) => crate::i18n::git_menus::text("This remote has no URL").to_owned(),
     };
     items.push(ContextMenuItem::Entry {
         label: "Open in web browser".into(),

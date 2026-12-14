@@ -200,6 +200,11 @@ impl DetailsPaneView {
                     .as_ref()
                     .map(|inline| &inline.target)
                     .or(repo.diff_state.diff_target.as_ref())
+                    .or_else(|| {
+                        (list == FileListId::CommitFiles)
+                            .then(|| self.commit_file_preview_target())
+                            .flatten()
+                    })
                     .cloned()
                     .map(ReviewRow::File)
             })?;
@@ -298,7 +303,9 @@ impl DetailsPaneView {
         if let Some(FileListRow::File { ordinal, .. }) = data.plan.row_at(RowIx(row))
             && let Some(target) = self.review_target(list, ordinal.0)
         {
-            if list == FileListId::WorktreeFiles {
+            if list == FileListId::CommitFiles {
+                self.preview_commit_file(repo_id, target, cx);
+            } else if list == FileListId::WorktreeFiles {
                 if let Some(path) = self
                     .selected_worktree_summary()
                     .map(|summary| summary.path.clone())
@@ -421,13 +428,21 @@ impl DetailsPaneView {
         }
         match (key.key.as_str(), data.plan.row_at(RowIx(row))) {
             ("enter", Some(FileListRow::File { .. })) => {
-                self.select_review_row(list, &data, row, cx);
-                review_navigation::defer(
-                    self.root_view.clone(),
-                    ReviewNavigation::Diff,
-                    window,
-                    cx,
-                );
+                if list == FileListId::CommitFiles {
+                    if let Some(FileListRow::File { ordinal, .. }) = data.plan.row_at(RowIx(row))
+                        && let Some(target) = self.review_target(list, ordinal.0)
+                    {
+                        self.open_commit_file_full_diff(repo_id, target, window, cx);
+                    }
+                } else {
+                    self.select_review_row(list, &data, row, cx);
+                    review_navigation::defer(
+                        self.root_view.clone(),
+                        ReviewNavigation::Diff,
+                        window,
+                        cx,
+                    );
+                }
             }
             (
                 "enter" | "left" | "right",
@@ -591,13 +606,21 @@ impl DetailsPaneView {
         match (cursor, row) {
             (Some(ReviewRow::Directory(path)), FileListRow::Directory { key, .. }) => path == key,
             (Some(ReviewRow::Group(ix)), FileListRow::Group { group, .. }) => ix == group,
-            (None | Some(ReviewRow::File(_)), FileListRow::File { ordinal, .. }) => {
+            (Some(ReviewRow::File(target)), FileListRow::File { ordinal, .. }) => {
+                self.review_target(list, ordinal.0).as_ref() == Some(target)
+            }
+            (None, FileListRow::File { ordinal, .. }) => {
                 let selected = self.active_repo().and_then(|repo| {
                     repo.diff_state
                         .inline_submodule_diff
                         .as_ref()
                         .map(|inline| &inline.target)
                         .or(repo.diff_state.diff_target.as_ref())
+                        .or_else(|| {
+                            (list == FileListId::CommitFiles)
+                                .then(|| self.commit_file_preview_target())
+                                .flatten()
+                        })
                 });
                 selected.is_some_and(|selected| {
                     self.review_target(list, ordinal.0).as_ref() == Some(selected)

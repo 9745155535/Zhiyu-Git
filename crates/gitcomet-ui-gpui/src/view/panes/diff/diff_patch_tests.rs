@@ -6,7 +6,7 @@ fn structural_context_menu_opens_without_installed_extensions(cx: &mut gpui::Tes
     let (root, cx) =
         cx.add_window_view(|window, cx| GitCometView::new(store, events, None, window, cx));
     cx.update(|window, app| {
-        assert!(root.read(app).extension_window.is_none());
+        assert!(crate::view::extension_host::registry(app).is_none());
         root.read(app)
             .diff_renderer
             .clone()

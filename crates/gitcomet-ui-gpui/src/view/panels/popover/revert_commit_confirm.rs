@@ -48,26 +48,32 @@ pub(super) fn panel(
         this.close_popover_and_restore_focus(window, cx);
     };
 
-    let mut dialog = ConfirmDialog::new("Commit revert?", DIALOG_380_WIDTH)
+    let mut dialog = ConfirmDialog::new(crate::i18n::tr("Commit revert?"), DIALOG_380_WIDTH)
         .text(theme, format!("Revert {short} on {destination}?"))
         .note(
             theme,
-            "Commit the revert immediately? No stages the reverted changes without committing.",
+            crate::i18n::tr(
+                "Commit the revert immediately? No stages the reverted changes without committing.",
+            ),
         );
     if mainline.pending {
-        dialog = dialog.note(theme, "Checking the commit's parents…");
+        dialog = dialog.note(theme, crate::i18n::tr("Checking the commit's parents…"));
     }
     if staged_changes {
         dialog = dialog.note(
             theme,
-            "Commit or unstage your staged changes first: a revert needs a clean index.",
+            crate::i18n::tr(
+                "Commit or unstage your staged changes first: a revert needs a clean index.",
+            ),
         );
     }
     if is_merge {
         dialog = dialog
             .note(
                 theme,
-                "Later merges of the same branch will not bring the reverted changes back.",
+                crate::i18n::tr(
+                    "Later merges of the same branch will not bring the reverted changes back.",
+                ),
             )
             .section(commit_mainline::mainline_section(
                 theme,
@@ -93,7 +99,7 @@ pub(super) fn panel(
             .items_center()
             .gap_1()
             .child(
-                components::Button::new("revert_commit_no", "No")
+                components::Button::new("revert_commit_no", crate::i18n::tr("No"))
                     .style(components::ButtonStyle::Outlined)
                     .disabled(actions_disabled)
                     .on_click(theme, cx, {
@@ -102,7 +108,7 @@ pub(super) fn panel(
                     }),
             )
             .child(
-                components::Button::new("revert_commit_yes", "Yes")
+                components::Button::new("revert_commit_yes", crate::i18n::tr("Yes"))
                     .style(components::ButtonStyle::Filled)
                     .disabled(actions_disabled)
                     .on_click(theme, cx, move |this, _e, window, cx| {

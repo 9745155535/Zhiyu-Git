@@ -13,7 +13,7 @@ pub(super) fn panel(
         .flex()
         .flex_col()
         .w(scaled_px(420.0))
-        .child(popover_title(theme, "Commit Changes"))
+        .child(popover_title(theme, crate::i18n::tr("Commit Changes")))
         .child(super::popover_rule(theme).debug_selector(|| "commit_prompt_rule".to_owned()))
         .child(
             div()
@@ -26,6 +26,8 @@ pub(super) fn panel(
         )
         .child(
             super::prompt_footer_row()
+                .px_2()
+                .pt_1()
                 .child(
                     cancel_button("commit_prompt_cancel", "commit_prompt_cancel_hint", theme)
                         .focus_handle(this.commit_prompt_focus.cancel.clone())
@@ -34,7 +36,7 @@ pub(super) fn panel(
                         }),
                 )
                 .child(
-                    components::Button::new("commit_prompt_submit", "Commit")
+                    components::Button::new("commit_prompt_submit", crate::i18n::tr("Commit"))
                         .focus_handle(this.commit_prompt_focus.submit.clone())
                         .separated_end_slot(super::hotkey_hint(
                             theme,

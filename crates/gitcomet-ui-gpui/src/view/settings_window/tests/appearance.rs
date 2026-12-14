@@ -601,7 +601,7 @@ fn appearance_sizes_apply_live_to_every_main_window_and_keep_ui_scale_independen
                 settings.font_size_inputs[FontRole::Ui.index()]
                     .read(cx)
                     .text(),
-                "14",
+                FontRole::Ui.default_size().to_string(),
                 "Reset must repair an invalid draft even at the default size"
             );
         })

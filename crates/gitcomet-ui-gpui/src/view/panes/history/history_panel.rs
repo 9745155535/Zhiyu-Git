@@ -7,13 +7,119 @@ use std::rc::Rc;
 use super::HistoryView;
 use crate::view::caches::{HistoryListPlan, HistoryListRow};
 use crate::view::components::{ControlInteractionExt, InteractionState, InteractionStyle};
+mod focus_chips;
 
 /// The log's column-header bar and the chips inside it ("All branches", the
 /// author filter). Bar and chips lift together, so the targets track the row.
 const HISTORY_HEADER_HEIGHT_PX: f32 = 24.0;
-const HISTORY_HEADER_COMFORTABLE_HEIGHT_PX: f32 = 32.0;
+const HISTORY_HEADER_COMFORTABLE_HEIGHT_PX: f32 = 58.0;
 const HISTORY_HEADER_CHIP_HEIGHT_PX: f32 = 18.0;
-const HISTORY_HEADER_CHIP_COMFORTABLE_HEIGHT_PX: f32 = 26.0;
+const HISTORY_HEADER_CHIP_COMFORTABLE_HEIGHT_PX: f32 = 38.0;
+const HISTORY_FILTER_HEIGHT_PX: f32 = 28.0;
+const HISTORY_FILTER_COMFORTABLE_HEIGHT_PX: f32 = 66.0;
+
+fn history_bar_height(scale: ui_scale::UiScale, compact: f32, comfortable: f32) -> Pixels {
+    scale.px(scale.appearance.ramp(compact, comfortable)
+        + (scale.appearance.ui_font_size_px as f32 - 16.0).max(0.0) * 1.5)
+}
+
+fn history_chip_height(scale: ui_scale::UiScale) -> Pixels {
+    history_bar_height(
+        scale,
+        HISTORY_HEADER_CHIP_HEIGHT_PX,
+        HISTORY_HEADER_CHIP_COMFORTABLE_HEIGHT_PX,
+    )
+    .max(components::control_height(scale))
+}
+
+fn history_filter_height(scale: ui_scale::UiScale) -> Pixels {
+    history_bar_height(
+        scale,
+        HISTORY_FILTER_HEIGHT_PX,
+        HISTORY_FILTER_COMFORTABLE_HEIGHT_PX,
+    )
+    .max(history_chip_height(scale) + scale.px(16.0))
+}
+
+fn history_headers_height(scale: ui_scale::UiScale) -> Pixels {
+    history_bar_height(
+        scale,
+        HISTORY_HEADER_HEIGHT_PX,
+        HISTORY_HEADER_COMFORTABLE_HEIGHT_PX,
+    ) + history_filter_height(scale)
+}
+
+struct HistoryFilterChip {
+    id: &'static str,
+    label: SharedString,
+    tooltip: SharedString,
+    kind: Option<PopoverKind>,
+    emphasized: bool,
+}
+
+impl HistoryView {
+    fn history_message_label(&self, cx: &gpui::App) -> Option<SharedString> {
+        if self
+            .active_repo()
+            .is_some_and(|repo| repo.history_state.indexed.error.is_some())
+        {
+            Some(crate::i18n::tr("Full history unavailable · retry").into())
+        } else if self.loading.status_visible(cx.background_executor().now()) {
+            Some(
+                self.active_repo()
+                    .filter(|repo| repo.history_state.indexed.loading)
+                    .and_then(|repo| repo.history_state.indexed.progress.as_ref())
+                    .map(|progress| {
+                        crate::i18n::format!(
+                            "Loading history · {} commits found",
+                            "正在加载历史 · 已找到 {} 条提交",
+                            progress.matched
+                        )
+                    })
+                    .unwrap_or_else(|| crate::i18n::tr("Loading history…").to_owned())
+                    .into(),
+            )
+        } else {
+            self.indexed.presentation.as_ref().map(|shown| {
+                crate::i18n::format!("{} commits", "{} 条提交", shown.graph.projection.len()).into()
+            })
+        }
+    }
+}
+
+#[cfg(test)]
+mod filter_geometry_tests {
+    use super::{history_chip_height, history_filter_height, history_headers_height};
+    use crate::{
+        appearance::{Appearance, UiDensity},
+        ui_scale::UiScale,
+    };
+
+    #[test]
+    fn saved_font_sizes_and_density_keep_filter_controls_inside_the_toolbar() {
+        for font in [14, 16, 24] {
+            for density in UiDensity::ALL {
+                for zoom in [100, 150] {
+                    let scale = UiScale::from_percent(zoom).with_appearance(Appearance {
+                        ui_font_size_px: font,
+                        density,
+                        ..Appearance::default()
+                    });
+                    let chip = history_chip_height(scale);
+                    let toolbar = history_filter_height(scale);
+                    assert!(chip >= crate::view::components::control_height(scale));
+                    assert!(toolbar >= chip + scale.px(16.0));
+                    assert!(history_headers_height(scale) > toolbar);
+                    if font == 16 && density == UiDensity::Comfortable {
+                        assert_eq!(chip, scale.px(38.0));
+                        assert_eq!(toolbar, scale.px(66.0));
+                        assert_eq!(history_headers_height(scale), scale.px(124.0));
+                    }
+                }
+            }
+        }
+    }
+}
 
 impl Render for HistoryView {
     fn render(&mut self, window: &mut Window, cx: &mut gpui::Context<Self>) -> impl IntoElement {
@@ -194,16 +300,6 @@ impl HistoryView {
                 .into_any_element()
         };
 
-        let find_bar = {
-            let ui_scale = ui_scale::UiScale::from_percent(self.ui_scale_percent)
-                .with_appearance(theme.metrics);
-            let header_height = ui_scale.row_height(
-                HISTORY_HEADER_HEIGHT_PX,
-                HISTORY_HEADER_COMFORTABLE_HEIGHT_PX,
-            );
-            self.render_history_find(header_height, scrollbar_gutter, cx)
-        };
-
         div()
             .relative()
             .flex()
@@ -288,18 +384,7 @@ impl HistoryView {
                     cx.notify();
                 }
             }))
-            .child(
-                div()
-                    .w_full()
-                    .bg(bg)
-                    .border_b_1()
-                    .border_color(theme.colors.stroke.subtle)
-                    .child(
-                        div()
-                            .pr(scrollbar_gutter)
-                            .child(self.history_column_headers(cx)),
-                    ),
-            )
+            .child(self.history_headers(scrollbar_gutter, window, cx))
             .child(
                 div()
                     .flex()
@@ -308,7 +393,6 @@ impl HistoryView {
                     .min_h(px(0.0))
                     .child(div().flex_1().min_h(px(0.0)).child(body)),
             )
-            .children(find_bar)
     }
 
     /// Enter on a worktree row opens that worktree, matching what clicking its
@@ -861,498 +945,274 @@ impl HistoryView {
         }
     }
 
-    fn history_column_headers(&mut self, cx: &mut gpui::Context<Self>) -> gpui::Div {
+    fn history_headers(
+        &mut self,
+        scrollbar_gutter: Pixels,
+        window: &Window,
+        cx: &mut gpui::Context<Self>,
+    ) -> gpui::Div {
         let theme = AppTheme::current(cx);
-        let scaled_px = ui_scale::scaler(self.ui_scale_percent);
-        let ui_scale =
-            ui_scale::UiScale::from_percent(self.ui_scale_percent).with_appearance(theme.metrics);
-        let icon_muted = with_alpha(
-            theme.colors.accent.foreground,
-            if theme.is_dark { 0.72 } else { 0.82 },
-        );
-        let (show_graph, show_author, show_date, show_sha) = self.history_visible_columns();
-        let inline_refs = self.history_branch_names == HistoryBranchNamesMode::Inline;
-        let col_branch = self.history_ref_column_width();
-        let compact_scope = inline_refs && show_graph;
-        let scope_label_visible = !compact_scope || self.history_col_graph >= scaled_px(60.0);
-        let col_author = self.history_col_author;
-        let col_date = self.history_col_date;
-        let col_sha = self.history_col_sha;
-        let handle_w = scaled_px(HISTORY_COL_HANDLE_PX);
-        let handle_half = scaled_px(HISTORY_COL_HANDLE_PX / 2.0);
-        let cell_pad = handle_half;
-        let history_mode_label: SharedString = self
-            .active_repo()
-            .map(|r| {
-                crate::view::history_mode::history_mode_label(r.history_state.history_scope)
-                    .to_string()
-            })
-            .unwrap_or_else(|| {
-                crate::view::history_mode::history_mode_label(
-                    gitcomet_core::domain::HistoryMode::default(),
-                )
-                .to_string()
-            })
-            .into();
-        // A focused walk shows one ref's commits and nothing else, which is
-        // drastic enough that the header has to say so rather than leave the
-        // mode name explaining a graph it no longer describes.
-        let history_focus_label: Option<String> = self
-            .active_repo()
-            .and_then(crate::view::history_focus::history_focus_label);
-        let scope_label: SharedString = match &history_focus_label {
-            Some(focused_on) => format!("Focus: {focused_on}").into(),
-            None => history_mode_label.clone(),
-        };
-        let scope_repo_id = self.active_repo_id();
-        let index_error = self
-            .active_repo()
-            .is_some_and(|repo| repo.history_state.indexed.error.is_some());
-        let message_label: Option<SharedString> = if index_error {
-            Some("Full history unavailable · retry".into())
-        } else if self.loading.status_visible(cx.background_executor().now()) {
-            Some(
-                self.active_repo()
-                    .filter(|repo| repo.history_state.indexed.loading)
-                    .and_then(|repo| repo.history_state.indexed.progress.as_ref())
-                    .map(|progress| format!("Loading history · {} commits found", progress.matched))
-                    .unwrap_or_else(|| "Loading history…".to_owned())
-                    .into(),
+        let scale = self.ui_scale();
+        div()
+            .w_full()
+            .min_h(
+                history_headers_height(scale) - history_filter_height(scale)
+                    + self.history_filter_toolbar_height(),
             )
-        } else {
-            self.indexed
-                .presentation
-                .as_ref()
-                .map(|shown| format!("{} commits", shown.graph.projection.len()).into())
-        };
+            .bg(theme.colors.surface.canvas)
+            .border_b_1()
+            .border_color(theme.colors.stroke.subtle)
+            .child(self.history_filter_toolbar(window, cx))
+            .child(
+                div()
+                    .pr(scrollbar_gutter)
+                    .child(self.history_column_headers(cx)),
+            )
+    }
 
-        let scope_invoker: SharedString = "history_mode_header".into();
-        let scope_anchor_bounds: Rc<RefCell<Option<Bounds<Pixels>>>> = Rc::new(RefCell::new(None));
-        let scope_anchor_bounds_for_prepaint = Rc::clone(&scope_anchor_bounds);
-        let scope_anchor_bounds_for_click = Rc::clone(&scope_anchor_bounds);
-        let scope_active = self
-            .active_context_menu_invoker
-            .as_ref()
-            .is_some_and(|id| id.as_ref() == scope_invoker.as_ref());
-        let author_label: SharedString = self
-            .active_repo()
-            .and_then(|r| r.history_state.history_author_filter.clone())
-            .unwrap_or_else(|| "Author".to_string())
-            .into();
-        let author_invoker: SharedString = "history_author_filter_header".into();
-        let author_anchor_bounds: Rc<RefCell<Option<Bounds<Pixels>>>> = Rc::new(RefCell::new(None));
-        let author_anchor_bounds_for_prepaint = Rc::clone(&author_anchor_bounds);
-        let author_anchor_bounds_for_click = Rc::clone(&author_anchor_bounds);
-        let author_filter_active = self
-            .active_repo()
-            .is_some_and(|r| r.history_state.history_author_filter.is_some());
-        let author_active = self
-            .active_context_menu_invoker
-            .as_ref()
-            .is_some_and(|id| id.as_ref() == author_invoker.as_ref());
-        let header_chip = InteractionStyle::header(theme).dim_when_disabled(true);
-        let scope_chip_state = InteractionState::default()
-            .open(scope_active)
-            .disabled(scope_repo_id.is_none());
-        let author_chip_state = InteractionState::default()
-            .open(author_active)
-            .disabled(scope_repo_id.is_none());
-        let author_tooltip: SharedString = self
-            .active_repo()
-            .and_then(|r| r.history_state.history_author_filter.clone())
-            .map(|name| format!("Author filter: {name}"))
-            .unwrap_or_else(|| "Filter history by author".to_string())
-            .into();
-
-        let ui_scale_percent = self.ui_scale_percent;
-        let active_col_resize = self.history_col_resize;
-        let resize_handle = |id: &'static str, handle: HistoryColResizeHandle| {
-            let dragging = active_col_resize.is_some_and(|state| state.handle == handle);
-            div()
-                .id(id)
-                .debug_selector(move || id.to_string())
-                .group(id)
-                .absolute()
-                .w(handle_w)
-                .top_0()
-                .bottom_0()
-                .cursor(CursorStyle::ResizeLeftRight)
-                .child(components::resize_grip(
-                    theme,
-                    ui_scale_percent,
-                    id,
-                    components::ResizeGripAxis::Vertical,
-                    dragging,
-                    Some(theme.colors.stroke.subtle),
-                ))
-                .on_resize_drag(handle)
-                .on_mouse_down(
-                    MouseButton::Left,
-                    cx.listener(move |this, e: &MouseDownEvent, _w, cx| {
-                        cx.stop_propagation();
-                        crate::press_gesture::claim_press(cx);
-                        crate::text_selection_owner::preserve(cx);
-                        let available_width = this.history_content_width;
-                        let drag_layout = super::HistoryColumnDragLayout {
-                            show_graph: this.history_show_graph,
-                            show_author: this.history_show_author,
-                            show_date: this.history_show_date,
-                            show_sha: this.history_show_sha,
-                            branch_w: this.history_ref_column_width(),
-                            graph_w: this.history_col_graph,
-                            author_w: this.history_col_author,
-                            date_w: this.history_col_date,
-                            sha_w: this.history_col_sha,
-                        };
-                        this.history_col_resize = Some(super::history_column_resize_state(
-                            handle,
-                            e.position.x,
-                            available_width,
-                            drag_layout,
-                            this.ui_scale(),
-                        ));
-                        cx.notify();
-                    }),
-                )
-                .on_drag_move(cx.listener(
-                    move |this, e: &gpui::DragMoveEvent<HistoryColResizeHandle>, _w, cx| {
-                        let Some(mut state) = this.history_col_resize else {
-                            return;
-                        };
-                        if state.handle != *e.drag(cx) {
-                            return;
-                        }
-
-                        let available_width = this.history_content_width;
-                        let next = super::history_column_drag_clamped_width_for_state(
-                            &mut state,
-                            e.event.position.x,
-                            available_width,
-                            this.ui_scale_percent,
-                        );
-                        let width = this.history_column_width_mut(state.handle);
-                        let changed = *width != next;
-                        if changed {
-                            *width = next;
-                            this.sync_history_column_design_widths_from_pixels();
-                        }
-                        this.history_col_resize = Some(state);
-                        if changed {
-                            cx.notify();
-                        }
-                    },
-                ))
-                .on_mouse_up(
-                    MouseButton::Left,
-                    cx.listener(|this, _e, _w, cx| {
-                        this.history_col_resize = None;
-                        cx.notify();
-                    }),
-                )
-                .on_mouse_up_out(
-                    MouseButton::Left,
-                    cx.listener(|this, _e, _w, cx| {
-                        this.history_col_resize = None;
-                        cx.notify();
-                    }),
-                )
-        };
-
-        let scope_control = div()
+    fn history_filter_toolbar(
+        &mut self,
+        window: &Window,
+        cx: &mut gpui::Context<Self>,
+    ) -> gpui::Stateful<gpui::Div> {
+        let scale = self.ui_scale();
+        let theme = AppTheme::current(cx);
+        let find_open = self.history_find_is_open();
+        let search = self
+            .render_history_find(cx)
+            .unwrap_or_else(|| self.history_search_entry(cx));
+        if self.history_filter_is_stacked() {
+            return self.history_stacked_search_toolbar(search, cx);
+        }
+        let chips = self.history_selected_focus_chips(window, find_open, cx);
+        div()
+            .id("history_filter_toolbar")
+            .debug_selector(|| "history_filter_toolbar".into())
+            .flex()
+            .items_center()
+            .gap(scale.px(10.0))
+            .px(scale.px(16.0))
             .min_w(px(0.0))
-            .max_w_full()
-            .when(compact_scope, |d| d.w_full())
-            .on_children_prepainted(move |children_bounds, _w, _cx| {
-                if let Some(bounds) = children_bounds.first() {
-                    *scope_anchor_bounds_for_prepaint.borrow_mut() = Some(*bounds);
-                }
+            .w_full()
+            .h(self.history_filter_toolbar_height())
+            .border_b_1()
+            .border_color(theme.colors.stroke.subtle)
+            .overflow_x_scroll()
+            .child(self.branch_filter_header(cx))
+            .when_some(chips, |toolbar, chips| toolbar.child(chips))
+            .child(self.history_mode_filter(cx))
+            .child(self.history_author_filter(cx))
+            .child(
+                div()
+                    .flex_1()
+                    .min_w(scale.px(if find_open { 300.0 } else { 190.0 }))
+                    .child(search),
+            )
+    }
+
+    fn branch_filter_header(&self, cx: &gpui::Context<Self>) -> AnyElement {
+        let theme = AppTheme::current(cx);
+        let scale = self.ui_scale();
+        let label = self
+            .active_repo()
+            .map(crate::view::history_branch_filter::range_label)
+            .unwrap_or_else(|| crate::i18n::tr("Current branch").to_owned());
+        components::Button::new("history_branch_filter_toggle", label.clone())
+            .style(components::ButtonStyle::Outlined)
+            .truncate_label()
+            .end_slot(svg_icon(
+                "icons/chevron_down.svg",
+                theme.colors.foreground.secondary,
+                scale.px(12.0),
+            ))
+            .disabled(self.active_repo_id().is_none())
+            .on_click_handler(
+                theme,
+                scale,
+                cx.listener(|this, _, window, cx| {
+                    if let Some(repo) = this.active_repo_id() {
+                        crate::view::history_branch_filter::open(
+                            this.root_view.clone(),
+                            repo,
+                            window,
+                            cx,
+                        );
+                    }
+                }),
+            )
+            .min_w(scale.px(100.0))
+            .max_w(scale.px(210.0))
+            .flex_none()
+            .h(history_chip_height(scale))
+            .debug_selector(|| "history_branch_filter_toggle".into())
+            .gitcomet_tooltip(
+                theme,
+                crate::i18n::format!("Branch filter: {label}", "分支筛选：{label}").into(),
+            )
+            .into_any_element()
+    }
+
+    fn history_mode_filter(&self, cx: &gpui::Context<Self>) -> AnyElement {
+        let label = self.history_mode_caption();
+        let tooltip = match self
+            .active_repo()
+            .and_then(crate::view::history_focus::history_focus_label)
+        {
+            Some(focused_on) => crate::i18n::format!(
+                "Focused on {focused_on} · History mode: {label}",
+                "筛选：{focused_on} · 历史模式：{label}"
+            ),
+            None => crate::i18n::format!("History mode: {label}", "历史模式：{label}"),
+        };
+        self.history_filter_chip(
+            HistoryFilterChip {
+                id: "history_mode_header",
+                label: label.into(),
+                tooltip: tooltip.into(),
+                kind: self
+                    .active_repo_id()
+                    .map(|repo_id| PopoverKind::HistoryBranchFilter { repo_id }),
+                emphasized: false,
+            },
+            cx,
+        )
+    }
+
+    fn history_author_filter(&self, cx: &gpui::Context<Self>) -> AnyElement {
+        let author = self
+            .active_repo()
+            .and_then(|repo| repo.history_state.history_author_filter.clone());
+        let tooltip = author
+            .as_ref()
+            .map(|author| crate::i18n::format!("Author filter: {author}", "作者筛选：{author}"))
+            .unwrap_or_else(|| crate::i18n::tr("Filter history by author").to_owned());
+        self.history_filter_chip(
+            HistoryFilterChip {
+                id: "history_author_filter_header",
+                label: author
+                    .clone()
+                    .unwrap_or_else(|| crate::i18n::tr("Author").to_owned())
+                    .into(),
+                tooltip: tooltip.into(),
+                kind: self
+                    .active_repo_id()
+                    .map(|repo_id| PopoverKind::HistoryAuthorFilter { repo_id }),
+                emphasized: author.is_some(),
+            },
+            cx,
+        )
+    }
+
+    fn history_filter_chip(&self, chip: HistoryFilterChip, cx: &gpui::Context<Self>) -> AnyElement {
+        let theme = AppTheme::current(cx);
+        let scale = self.ui_scale();
+        let anchor: Rc<RefCell<Option<Bounds<Pixels>>>> = Rc::new(RefCell::new(None));
+        let prepaint_anchor = Rc::clone(&anchor);
+        let invoker: SharedString = chip.id.into();
+        let active = self.active_context_menu_invoker.as_deref() == Some(chip.id);
+        let interaction = InteractionStyle::header(theme).dim_when_disabled(true);
+        let state = InteractionState::default()
+            .open(active)
+            .disabled(chip.kind.is_none());
+        div()
+            .flex_none()
+            .min_w(px(0.0))
+            .max_w(scale.px(190.0))
+            .on_children_prepainted(move |bounds, _, _| {
+                *prepaint_anchor.borrow_mut() = bounds.first().copied();
             })
             .child(
                 div()
-                    .id("history_mode_header")
-                    .debug_selector(|| "history_mode_header".to_string())
+                    .id(chip.id)
+                    .debug_selector(move || chip.id.into())
                     .flex()
                     .min_w(px(0.0))
                     .max_w_full()
-                    .when(compact_scope, |d| d.w_full())
                     .items_center()
-                    .when(scope_label_visible, |d| d.gap_1())
-                    .px_1()
-                    .h(ui_scale.row_height(
-                        HISTORY_HEADER_CHIP_HEIGHT_PX,
-                        HISTORY_HEADER_CHIP_COMFORTABLE_HEIGHT_PX,
+                    .gap(scale.px(8.0))
+                    .px(scale.px(12.0))
+                    .h(history_chip_height(scale))
+                    .rounded(scale.px(6.0))
+                    .border_1()
+                    .border_color(theme.colors.stroke.control)
+                    .text_size(theme.design_text(16.0))
+                    .line_height(scale.design_text(24.0))
+                    .text_color(interaction.color(
+                        if chip.emphasized {
+                            theme.colors.accent.foreground
+                        } else {
+                            theme.colors.foreground.primary
+                        },
+                        state,
                     ))
-                    .line_height(scaled_px(HISTORY_HEADER_CHIP_HEIGHT_PX))
-                    .rounded(px(theme.radii.row))
-                    .text_color(
-                        header_chip.color(theme.colors.foreground.secondary, scope_chip_state),
-                    )
                     .tab_index(0)
-                    .control_interaction(header_chip.clone(), scope_chip_state)
-                    .when(scope_label_visible, |d| {
-                        d.child(
-                            div()
-                                .min_w(px(0.0))
-                                .line_clamp(1)
-                                .whitespace_nowrap()
-                                .child(scope_label.clone()),
+                    .control_interaction(interaction, state)
+                    .child(div().min_w(px(0.0)).truncate().child(chip.label))
+                    .child(
+                        svg_icon(
+                            "icons/chevron_down.svg",
+                            theme.colors.foreground.secondary,
+                            scale.px(12.0),
                         )
-                    })
-                    .child(svg_icon(
-                        "icons/chevron_down.svg",
-                        header_chip.color(icon_muted, scope_chip_state),
-                        scaled_px(12.0),
-                    ))
-                    .when_some(scope_repo_id, |this, repo_id| {
-                        let scope_invoker = scope_invoker.clone();
-                        let scope_anchor_bounds_for_click =
-                            Rc::clone(&scope_anchor_bounds_for_click);
-                        this.on_activate(
+                        .flex_none(),
+                    )
+                    .when_some(chip.kind, |control, kind| {
+                        control.on_activate(
                             false,
                             controls::ControlActivation::Action,
-                            cx.listener(move |this, e: &ClickEvent, window, cx| {
-                                let request = (PopoverKind::HistoryBranchFilter { repo_id })
-                                    .invoked_by(scope_invoker.clone());
-                                if let Some(bounds) = *scope_anchor_bounds_for_click.borrow() {
+                            cx.listener(move |this, event: &ClickEvent, window, cx| {
+                                let request = kind.clone().invoked_by(invoker.clone());
+                                if let Some(bounds) = *anchor.borrow() {
                                     this.open_popover_for_bounds(request, bounds, window, cx);
                                 } else {
-                                    this.open_popover_at(request, e.position(), window, cx);
+                                    this.open_popover_at(request, event.position(), window, cx);
                                 }
                             }),
                         )
                     })
-                    .gitcomet_tooltip(
-                        theme,
-                        match &history_focus_label {
-                            Some(focused_on) => format!(
-                                "Focused on {focused_on} · History mode: {history_mode_label}"
-                            )
-                            .into(),
-                            None => format!("History mode: {history_mode_label}").into(),
-                        },
-                    ),
-            );
-        let (ref_control, graph_control, message_control) = if !inline_refs {
-            (Some(scope_control), None, None)
-        } else if show_graph {
-            (None, Some(scope_control), None)
-        } else {
-            (None, None, Some(scope_control))
-        };
-        let find_open = self.history_find_is_open();
-        let (find_tooltip, find_keys) =
-            components::quick_search_toggle_tooltip("Find commits", find_open);
-        let chip_height = ui_scale.row_height(
-            HISTORY_HEADER_CHIP_HEIGHT_PX,
-            HISTORY_HEADER_CHIP_COMFORTABLE_HEIGHT_PX,
-        );
-        let find_toggle = components::quick_search_toggle(
-            "history_find_toggle",
-            find_open,
-            scaled_px(13.0),
-            theme,
-        )
-        .borderless()
-        .style(components::ButtonStyle::Subtle)
-        .disabled(scope_repo_id.is_none())
-        .on_click_handler(
-            theme,
-            ui_scale,
-            cx.listener(|this, _: &ClickEvent, window, cx| this.toggle_history_find(window, cx)),
-        )
-        .w(chip_height)
-        .h(chip_height)
-        .gitcomet_tooltip_keyed(theme, find_tooltip, find_keys)
-        .debug_selector(|| "history_find_toggle".to_string());
-
-        let mut header = div()
-            .relative()
-            .flex()
-            .h(ui_scale.row_height(
-                HISTORY_HEADER_HEIGHT_PX,
-                HISTORY_HEADER_COMFORTABLE_HEIGHT_PX,
-            ))
-            .w_full()
-            .items_center()
-            .px_2()
-            .text_size(theme.ui_text(12.0))
-            .font_weight(FontWeight::SEMIBOLD)
-            .text_color(theme.colors.foreground.secondary)
-            .when_some(ref_control, |header, control| header.child(
-                div()
-                    .debug_selector(|| "history_ref_header_cell".to_string())
-                    .w(col_branch)
-                    .flex_none()
-                    .flex()
-                    .items_center()
-                    .min_w(px(0.0))
-                    .px(cell_pad)
-                    .overflow_hidden()
-                    .child(control),
-            ))
-            .when(show_graph, |header| {
-                // The graph column explains itself; a header label only adds noise.
-                header.child(
-                    div()
-                        .debug_selector(|| "history_graph_header_cell".to_string())
-                        .w(self.history_col_graph)
-                        .flex_none()
-                        .px(cell_pad)
-                        .overflow_hidden()
-                        .children(graph_control),
-                )
-            })
-            .child(
-                div()
-                    .flex_1()
-                    .min_w(px(0.0))
-                    .flex()
-                    .px(cell_pad)
-                    .whitespace_nowrap()
-                    .overflow_hidden()
-                    .debug_selector(|| "history_message_header_cell".to_string())
-                    .items_center()
-                    .when_some(message_control, |cell, control| cell.gap_2().child(control))
-                    .child(div().flex_none().child("MESSAGE"))
-                    .when_some(message_label, |cell, label| cell.child(
-                        div()
-                            .flex_1().min_w(px(0.0)).line_clamp(1).whitespace_nowrap()
-                            .font_weight(FontWeight::NORMAL)
-                            .id("history_index_status")
-                            .child(format!(" · {label}"))
-                            .when(index_error, |label| label.control_interaction(components::InteractionStyle::link(theme), components::InteractionState::default()).on_activate(false, components::ControlActivation::Action, cx.listener(move |this, _, _, _| {
-                                if let Some(repo_id) = scope_repo_id { this.store.dispatch(Msg::IndexedHistory(gitcomet_state::indexed_history::IndexedHistoryMsg::Retry { repo_id })); }
-                            }))),
-                    ))
-                    .child(div().flex_none().ml_auto().pl_1().child(find_toggle)),
+                    .gitcomet_tooltip(theme, chip.tooltip),
             )
-            .when(show_author, |header| {
-                header.child(
-                    div()
-                        .debug_selector(|| "history_author_header_cell".to_string())
-                        .w(col_author)
-                        .flex_none()
-                        .flex()
-                        .items_center()
-                        // Clear the column resize handle straddling the left
-                        // boundary so the label never sits under it.
-                        .pl(handle_half + cell_pad)
-                        .pr(cell_pad)
-                        .whitespace_nowrap()
-                        .overflow_hidden()
-                        .child(
-                            div()
-                                .on_children_prepainted(move |children_bounds, _w, _cx| {
-                                    if let Some(bounds) = children_bounds.first() {
-                                        *author_anchor_bounds_for_prepaint.borrow_mut() =
-                                            Some(*bounds);
-                                    }
-                                })
-                                .child(
-                                    div()
-                                        .id("history_author_filter_header")
-                                        .debug_selector(|| {
-                                            "history_author_filter_header".to_string()
-                                        })
-                                        .flex()
-                                        .items_center()
-                                        .gap_1()
-                                        .px_1()
-                                        .h(ui_scale.row_height(
-                                            HISTORY_HEADER_CHIP_HEIGHT_PX,
-                                            HISTORY_HEADER_CHIP_COMFORTABLE_HEIGHT_PX,
-                                        ))
-                                        .line_height(scaled_px(HISTORY_HEADER_CHIP_HEIGHT_PX))
-                                        .rounded(px(theme.radii.row))
-                                        .tab_index(0)
-                                        .control_interaction(
-                                            header_chip.clone(),
-                                            author_chip_state,
-                                        )
-                                        .child(
-                                            div()
-                                                .min_w(px(0.0))
-                                                .line_clamp(1)
-                                                .whitespace_nowrap()
-                                                .when(author_filter_active, |d| {
-                                                    d.text_color(header_chip.color(theme.colors.accent.foreground, author_chip_state))
-                                                })
-                                                .when(!author_filter_active, |d| {
-                                                    d.text_color(header_chip.color(
-                                                        theme.colors.foreground.secondary,
-                                                        author_chip_state,
-                                                    ))
-                                                })
-                                                .child(author_label.clone()),
-                                        )
-                                        .child(svg_icon(
-                                            "icons/chevron_down.svg",
-                                            header_chip.color(icon_muted, author_chip_state),
-                                            scaled_px(12.0),
-                                        ))
-                                        .when_some(scope_repo_id, |this, repo_id| {
-                                            let author_invoker = author_invoker.clone();
-                                            let author_anchor_bounds_for_click =
-                                                Rc::clone(&author_anchor_bounds_for_click);
-                                            this.on_activate(false, controls::ControlActivation::Action, cx.listener(
-                                                move |this, e: &ClickEvent, window, cx| {
-                                                    let request = (PopoverKind::HistoryAuthorFilter { repo_id })
-                                                        .invoked_by(author_invoker.clone());
-                                                    if let Some(bounds) =
-                                                        *author_anchor_bounds_for_click.borrow()
-                                                    {
-                                                        this.open_popover_for_bounds(
-                                                            request,
-                                                            bounds,
-                                                            window,
-                                                            cx,
-                                                        );
-                                                    } else {
-                                                        this.open_popover_at(
-                                                            request,
-                                                            e.position(),
-                                                            window,
-                                                            cx,
-                                                        );
-                                                    }
-                                                },
-                                            ))
-                                        })
-                                        .gitcomet_tooltip(theme, author_tooltip),
-                                ),
-                        ),
-                )
-            });
+            .into_any_element()
+    }
 
-        if show_date {
-            header = header.child(
-                div()
-                    .w(col_date)
-                    .flex_none()
-                    .flex()
-                    .items_center()
-                    .justify_end()
-                    .px(cell_pad)
-                    .whitespace_nowrap()
-                    .overflow_hidden()
-                    .child("DATE"),
-            );
-        }
+    fn history_search_entry(&self, cx: &gpui::Context<Self>) -> AnyElement {
+        let theme = AppTheme::current(cx);
+        let scale = self.ui_scale();
+        let (tooltip, keys) = components::quick_search_toggle_tooltip("Find commits", false);
+        components::Button::new("history_find_toggle", crate::i18n::tr("Find commits"))
+            .style(components::ButtonStyle::Outlined)
+            .start_slot(svg_icon(
+                components::QUICK_SEARCH_ICON,
+                theme.colors.foreground.secondary,
+                scale.px(16.0),
+            ))
+            .truncate_label()
+            .disabled(self.active_repo_id().is_none())
+            .on_click_handler(
+                theme,
+                scale,
+                cx.listener(|this, _: &ClickEvent, window, cx| {
+                    this.toggle_history_find(window, cx)
+                }),
+            )
+            .w_full()
+            .min_w(px(0.0))
+            .h(history_chip_height(scale))
+            .gitcomet_tooltip_keyed(theme, tooltip, keys)
+            .debug_selector(|| "history_find_toggle".into())
+            .into_any_element()
+    }
 
-        if show_sha {
-            header = header.child(
-                div()
-                    .w(col_sha)
-                    .flex_none()
-                    .flex()
-                    .items_center()
-                    .justify_end()
-                    .px(cell_pad)
-                    .whitespace_nowrap()
-                    .overflow_hidden()
-                    .child("SHA"),
-            );
-        }
+    fn history_column_headers(&mut self, cx: &mut gpui::Context<Self>) -> gpui::Div {
+        let scaled_px = ui_scale::scaler(self.ui_scale_percent);
+        let (show_graph, show_author, show_date, show_sha) = self.history_visible_columns();
+        let inline_refs = self.history_branch_names == HistoryBranchNamesMode::Inline;
+        let col_branch = self.history_ref_column_width();
+        let col_author = self.history_col_author;
+        let col_date = self.history_col_date;
+        let col_sha = self.history_col_sha;
+        let handle_half = scaled_px(HISTORY_COL_HANDLE_PX / 2.0);
+        let header = self.history_header_cells(cx);
 
         // Absolute insets resolve against the header's padding box, while the
         // cells start one `.px_2()` (0.5 rem = 8 design px) further in — the
@@ -1363,14 +1223,23 @@ impl HistoryView {
 
         let mut header_with_handles = header.when(!inline_refs, |header| {
             header.child(
-                resize_handle("history_col_resize_branch", HistoryColResizeHandle::Branch)
-                    .left((cell_edge_pad + col_branch - handle_half).max(px(0.0))),
+                self.history_column_resize_handle(
+                    "history_col_resize_branch",
+                    HistoryColResizeHandle::Branch,
+                    cx,
+                )
+                .left((cell_edge_pad + col_branch - handle_half).max(px(0.0))),
             )
         });
 
         if show_graph {
             header_with_handles = header_with_handles.child(
-                resize_handle("history_col_resize_graph", HistoryColResizeHandle::Graph).left(
+                self.history_column_resize_handle(
+                    "history_col_resize_graph",
+                    HistoryColResizeHandle::Graph,
+                    cx,
+                )
+                .left(
                     (cell_edge_pad + col_branch + self.history_col_graph - handle_half)
                         .max(px(0.0)),
                 ),
@@ -1382,26 +1251,249 @@ impl HistoryView {
                 + if show_date { col_date } else { px(0.0) }
                 + if show_sha { col_sha } else { px(0.0) };
             header_with_handles = header_with_handles.child(
-                resize_handle("history_col_resize_author", HistoryColResizeHandle::Author)
-                    .right((cell_edge_pad + right_fixed - handle_half).max(px(0.0))),
+                self.history_column_resize_handle(
+                    "history_col_resize_author",
+                    HistoryColResizeHandle::Author,
+                    cx,
+                )
+                .right((cell_edge_pad + right_fixed - handle_half).max(px(0.0))),
             );
         }
 
         if show_date {
             let right_fixed = col_date + if show_sha { col_sha } else { px(0.0) };
             header_with_handles = header_with_handles.child(
-                resize_handle("history_col_resize_date", HistoryColResizeHandle::Date)
-                    .right((cell_edge_pad + right_fixed - handle_half).max(px(0.0))),
+                self.history_column_resize_handle(
+                    "history_col_resize_date",
+                    HistoryColResizeHandle::Date,
+                    cx,
+                )
+                .right((cell_edge_pad + right_fixed - handle_half).max(px(0.0))),
             );
         }
 
         if show_sha {
             header_with_handles = header_with_handles.child(
-                resize_handle("history_col_resize_sha", HistoryColResizeHandle::Sha)
-                    .right((cell_edge_pad + col_sha - handle_half).max(px(0.0))),
+                self.history_column_resize_handle(
+                    "history_col_resize_sha",
+                    HistoryColResizeHandle::Sha,
+                    cx,
+                )
+                .right((cell_edge_pad + col_sha - handle_half).max(px(0.0))),
             );
         }
 
         header_with_handles
+    }
+
+    fn history_header_cells(&self, cx: &gpui::Context<Self>) -> gpui::Div {
+        let theme = AppTheme::current(cx);
+        let ui_scale = self.ui_scale();
+        let (show_graph, show_author, show_date, show_sha) = self.history_visible_columns();
+        let inline_refs = self.history_branch_names == HistoryBranchNamesMode::Inline;
+        let col_branch = self.history_ref_column_width();
+        let col_author = self.history_col_author;
+        let col_date = self.history_col_date;
+        let col_sha = self.history_col_sha;
+        let handle_half = ui_scale.px(HISTORY_COL_HANDLE_PX / 2.0);
+        let cell_pad = handle_half;
+        div()
+            .relative()
+            .flex()
+            .w_full()
+            .items_center()
+            .px_2()
+            .debug_selector(|| "history_column_headers".into())
+            .h(history_bar_height(
+                ui_scale,
+                HISTORY_HEADER_HEIGHT_PX,
+                HISTORY_HEADER_COMFORTABLE_HEIGHT_PX,
+            ))
+            .text_size(theme.design_text(18.0))
+            .font_weight(FontWeight::SEMIBOLD)
+            .text_color(theme.colors.foreground.secondary)
+            .when(!inline_refs, |header| {
+                header.child(
+                    div()
+                        .debug_selector(|| "history_ref_header_cell".into())
+                        .w(col_branch)
+                        .flex_none()
+                        .min_w(px(0.0))
+                        .px(cell_pad)
+                        .overflow_hidden()
+                        .child(crate::i18n::tr("Branches")),
+                )
+            })
+            .when(show_graph, |header| {
+                header.child(
+                    div()
+                        .debug_selector(|| "history_graph_header_cell".into())
+                        .w(self.history_col_graph)
+                        .flex_none()
+                        .px(cell_pad)
+                        .overflow_hidden()
+                        .child(crate::i18n::format!("Branch graph", "分支图")),
+                )
+            })
+            .child(self.history_message_header(cell_pad, cx))
+            .when(show_author, |header| {
+                header.child(
+                    div()
+                        .debug_selector(|| "history_author_header_cell".into())
+                        .w(col_author)
+                        .flex_none()
+                        .pl(handle_half + cell_pad)
+                        .pr(cell_pad)
+                        .whitespace_nowrap()
+                        .overflow_hidden()
+                        .child(crate::i18n::tr("Author")),
+                )
+            })
+            .when(show_date, |header| {
+                header.child(
+                    div()
+                        .w(col_date)
+                        .flex_none()
+                        .flex()
+                        .justify_end()
+                        .px(cell_pad)
+                        .whitespace_nowrap()
+                        .overflow_hidden()
+                        .child(crate::i18n::tr("DATE")),
+                )
+            })
+            .when(show_sha, |header| {
+                header.child(
+                    div()
+                        .w(col_sha)
+                        .flex_none()
+                        .flex()
+                        .justify_end()
+                        .px(cell_pad)
+                        .whitespace_nowrap()
+                        .overflow_hidden()
+                        .child("SHA"),
+                )
+            })
+    }
+
+    fn history_message_header(&self, padding: Pixels, cx: &gpui::Context<Self>) -> gpui::Div {
+        let theme = AppTheme::current(cx);
+        let repo_id = self.active_repo_id();
+        let failed = self
+            .active_repo()
+            .is_some_and(|repo| repo.history_state.indexed.error.is_some());
+        div().flex_1().min_w(px(0.0)).flex().px(padding).items_center().whitespace_nowrap().overflow_hidden()
+            .debug_selector(|| "history_message_header_cell".into())
+            .child(div().flex_none().child(crate::i18n::format!("Commit message", "提交说明")))
+            .when_some(self.history_message_label(cx), |cell, label| cell.child(div()
+                .flex_1().min_w(px(0.0)).truncate().font_weight(FontWeight::NORMAL)
+                .text_size(theme.design_text(14.0)).id("history_index_status").child(format!(" · {label}"))
+                .when(failed, |label| label.control_interaction(components::InteractionStyle::link(theme), components::InteractionState::default())
+                    .on_activate(false, components::ControlActivation::Action, cx.listener(move |this, _, _, _| {
+                        if let Some(repo_id) = repo_id { this.store.dispatch(Msg::IndexedHistory(gitcomet_state::indexed_history::IndexedHistoryMsg::Retry { repo_id })); }
+                    })))))
+    }
+
+    fn history_column_resize_handle(
+        &self,
+        id: &'static str,
+        handle: HistoryColResizeHandle,
+        cx: &gpui::Context<Self>,
+    ) -> gpui::Stateful<gpui::Div> {
+        let theme = AppTheme::current(cx);
+        let handle_w = self.ui_scale().px(HISTORY_COL_HANDLE_PX);
+        let ui_scale_percent = self.ui_scale_percent;
+        let active_col_resize = self.history_col_resize;
+
+        let dragging = active_col_resize.is_some_and(|state| state.handle == handle);
+        div()
+            .id(id)
+            .debug_selector(move || id.to_string())
+            .group(id)
+            .absolute()
+            .w(handle_w)
+            .top_0()
+            .bottom_0()
+            .cursor(CursorStyle::ResizeLeftRight)
+            .child(components::resize_grip(
+                theme,
+                ui_scale_percent,
+                id,
+                components::ResizeGripAxis::Vertical,
+                dragging,
+                Some(theme.colors.stroke.subtle),
+            ))
+            .on_resize_drag(handle)
+            .on_mouse_down(
+                MouseButton::Left,
+                cx.listener(move |this, e: &MouseDownEvent, _w, cx| {
+                    cx.stop_propagation();
+                    crate::press_gesture::claim_press(cx);
+                    crate::text_selection_owner::preserve(cx);
+                    let available_width = this.history_content_width;
+                    let drag_layout = super::HistoryColumnDragLayout {
+                        show_graph: this.history_show_graph,
+                        show_author: this.history_show_author,
+                        show_date: this.history_show_date,
+                        show_sha: this.history_show_sha,
+                        branch_w: this.history_ref_column_width(),
+                        graph_w: this.history_col_graph,
+                        author_w: this.history_col_author,
+                        date_w: this.history_col_date,
+                        sha_w: this.history_col_sha,
+                    };
+                    this.history_col_resize = Some(super::history_column_resize_state(
+                        handle,
+                        e.position.x,
+                        available_width,
+                        drag_layout,
+                        this.ui_scale(),
+                    ));
+                    cx.notify();
+                }),
+            )
+            .on_drag_move(cx.listener(
+                move |this, e: &gpui::DragMoveEvent<HistoryColResizeHandle>, _w, cx| {
+                    let Some(mut state) = this.history_col_resize else {
+                        return;
+                    };
+                    if state.handle != *e.drag(cx) {
+                        return;
+                    }
+
+                    let available_width = this.history_content_width;
+                    let next = super::history_column_drag_clamped_width_for_state(
+                        &mut state,
+                        e.event.position.x,
+                        available_width,
+                        this.ui_scale_percent,
+                    );
+                    let width = this.history_column_width_mut(state.handle);
+                    let changed = *width != next;
+                    if changed {
+                        *width = next;
+                        this.sync_history_column_design_widths_from_pixels();
+                    }
+                    this.history_col_resize = Some(state);
+                    if changed {
+                        cx.notify();
+                    }
+                },
+            ))
+            .on_mouse_up(
+                MouseButton::Left,
+                cx.listener(|this, _e, _w, cx| {
+                    this.history_col_resize = None;
+                    cx.notify();
+                }),
+            )
+            .on_mouse_up_out(
+                MouseButton::Left,
+                cx.listener(|this, _e, _w, cx| {
+                    this.history_col_resize = None;
+                    cx.notify();
+                }),
+            )
     }
 }

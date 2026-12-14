@@ -489,6 +489,7 @@ fn already_up_to_date_pull_still_refreshes_once_and_counts_settle_after_status()
         Msg::Internal(crate::msg::InternalMsg::RepoCommandFinished {
             repo_id: id,
             command: RepoCommandKind::Pull {
+                checked: None,
                 mode: PullMode::Default,
             },
             result: Ok(output),

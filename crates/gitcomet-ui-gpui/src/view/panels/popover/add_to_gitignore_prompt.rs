@@ -68,7 +68,7 @@ fn scope_picker(
             div()
                 .text_size(theme.ui_text(12.0))
                 .text_color(theme.colors.foreground.secondary)
-                .child("Ignore"),
+                .child(crate::i18n::tr("Ignore")),
         )
         .child(pill)
         .min_h(scaled_px(24.0))
@@ -108,7 +108,8 @@ pub(super) fn panel(
         n => format!("Ignore these {n} files:"),
     };
 
-    let mut dialog = ConfirmDialog::new("Add to .gitignore", DIALOG_440_WIDTH).text(theme, heading);
+    let mut dialog = ConfirmDialog::new(crate::i18n::tr("Add to .gitignore"), DIALOG_440_WIDTH)
+        .text(theme, heading);
 
     // Naming what is about to be ignored is the point of the dialog: the status
     // row that triggered it is behind the popover by the time it opens.
@@ -132,7 +133,7 @@ pub(super) fn panel(
     }
 
     dialog = dialog
-        .section(input_label(theme, "Pattern"))
+        .section(input_label(theme, crate::i18n::tr("Pattern")))
         .section(
             div().px_2().pb_1().w_full().min_w(px(0.0)).child(
                 components::ScrollContainer::vertical(
@@ -174,7 +175,7 @@ pub(super) fn panel(
             theme,
             cx,
         ),
-        components::Button::new("add_to_gitignore_go", "Add")
+        components::Button::new("add_to_gitignore_go", crate::i18n::tr("Add"))
             .style(components::ButtonStyle::Filled)
             .disabled(!can_submit)
             .on_click(theme, cx, move |this, _e, _w, cx| {

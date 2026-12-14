@@ -198,6 +198,7 @@ impl GitCometView {
         repo_id: RepoId,
         cx: &mut gpui::Context<Self>,
     ) -> bool {
+        self.repositories.pending_branch_picker = None;
         let was_document = self.documents_active;
         self.show_repository_canvas(cx);
         if self.state.active_repo == Some(repo_id) {
@@ -218,6 +219,7 @@ impl GitCometView {
         path: std::path::PathBuf,
         cx: &mut gpui::Context<Self>,
     ) {
+        self.repositories.pending_branch_picker = None;
         if self.repo_id_for_path(&path).is_some() {
             self.activate_repo_path(&path, cx);
             return;
@@ -307,6 +309,17 @@ impl GitCometView {
         target_workspace: Option<session::WorkspaceId>,
         cx: &mut gpui::Context<Self>,
     ) -> bool {
+        if self.workspace_commit_in_progress(Some(path), cx) {
+            self.push_toast(
+                components::ToastKind::Warning,
+                crate::i18n::tr(
+                    "Wait for this project's tasks to finish before moving or removing it.",
+                )
+                .to_owned(),
+                cx,
+            );
+            return false;
+        }
         if !self.store.snapshot().repos.iter().any(|repo| {
             repo.id == repo_id
                 && repo.spec.workdir == path
@@ -338,7 +351,7 @@ impl GitCometView {
         self.activate_repo_tab_in_direction(RepoTabDirection::Next, cx)
     }
 
-    fn repo_id_for_path(&self, path: &std::path::Path) -> Option<RepoId> {
+    pub(super) fn repo_id_for_path(&self, path: &std::path::Path) -> Option<RepoId> {
         self.state
             .repos
             .iter()
@@ -364,8 +377,106 @@ impl GitCometView {
         path: std::path::PathBuf,
         cx: &mut gpui::Context<Self>,
     ) {
-        crate::app::open_repository_from_view(cx, self.window_handle.window_id(), path);
         self.open_repo_panel = false;
+        self.open_folder_or_repository(path, false, cx);
+        cx.notify();
+    }
+
+    pub(super) fn open_repository_or_idea(
+        &mut self,
+        path: std::path::PathBuf,
+        cx: &mut gpui::Context<Self>,
+    ) {
+        // IDEA roots can be outside the chosen directory or reached through
+        // junctions. Read its explicit mappings on a worker, not the UI thread.
+        let import_path = path.clone();
+        let import =
+            cx.background_spawn(async move { gitcomet_core::idea_workspace::import(&import_path) });
+        cx.spawn(async move |view, cx| {
+            let imported = import.await;
+            let _ = view.update(cx, |this, cx| match imported {
+                Ok(None) => {
+                    crate::app::open_repository_from_view(cx, this.window_handle.window_id(), path)
+                }
+                Ok(Some(workspace)) => {
+                    if workspace.repositories.is_empty() {
+                        this.push_toast(
+                            components::ToastKind::Error,
+                            format!(
+                                "{}\n{}",
+                                crate::i18n::tr(
+                                    "The IDEA workspace has no usable Git repositories."
+                                ),
+                                workspace.warnings.join("\n")
+                            ),
+                            cx,
+                        );
+                        return;
+                    }
+                    let count = workspace.repositories.len();
+                    let directory = workspace.project_directory;
+                    let names = workspace.project_names;
+                    this.repositories
+                        .imported_project_names
+                        .extend(names.clone());
+                    let view = cx.weak_entity();
+                    for root in workspace.repositories {
+                        crate::app::open_repository_from_view(
+                            cx,
+                            this.window_handle.window_id(),
+                            root,
+                        );
+                    }
+                    cx.defer(move |app| {
+                        let _ = view.update(app, |root, cx| {
+                            root.remember_imported_project_names(names, cx);
+                            if let Some(id) = root.workspace_id {
+                                root.repositories
+                                    .manager
+                                    .initial_sources
+                                    .remember_directory_for(id, directory);
+                            } else {
+                                root.repositories
+                                    .manager
+                                    .initial_sources
+                                    .remember_directory(directory);
+                            }
+                        });
+                    });
+                    let warning = if workspace.warnings.is_empty() {
+                        String::new()
+                    } else {
+                        format!(
+                            "\n{}\n{}",
+                            crate::i18n::tr("Skipped mappings:"),
+                            workspace.warnings.join("\n")
+                        )
+                    };
+                    this.push_toast(
+                        if warning.is_empty() {
+                            components::ToastKind::Success
+                        } else {
+                            components::ToastKind::Warning
+                        },
+                        format!(
+                            "{}{warning}",
+                            crate::i18n::tr(
+                                "Read {count} Git repositories from the IDEA workspace."
+                            )
+                            .replace("{count}", &count.to_string())
+                        ),
+                        cx,
+                    );
+                }
+                Err(error) => this.push_toast(
+                    components::ToastKind::Error,
+                    crate::i18n::tr("Could not import IDEA workspace: {details}")
+                        .replace("{details}", &error.to_string()),
+                    cx,
+                ),
+            });
+        })
+        .detach();
         cx.notify();
     }
 
@@ -374,6 +485,15 @@ impl GitCometView {
         path: std::path::PathBuf,
         cx: &mut gpui::Context<Self>,
     ) {
+        if self.prepare_workspace_source(path.clone(), cx) {
+            return;
+        }
+        if let Some(id) = self.workspace_id
+            && !crate::workspaces::checkout_available_for(cx, id, &path)
+        {
+            self.push_toast(components::ToastKind::Error,crate::i18n::tr("This project copy belongs to another workspace. Add its source directory or create a new copy.").to_owned(),cx);
+            return;
+        }
         self.show_repository_canvas(cx);
         self.reserve_pending_repo_open(&path, true, cx);
         if self.store.snapshot().git_runtime.is_available() {
@@ -390,13 +510,24 @@ impl GitCometView {
         path: std::path::PathBuf,
         cx: &mut gpui::Context<Self>,
     ) {
+        self.open_folder_or_repository(path, true, cx);
+    }
+
+    pub(super) fn open_dropped_repository_only(
+        &mut self,
+        path: std::path::PathBuf,
+        cx: &mut gpui::Context<Self>,
+    ) {
+        if self.prepare_workspace_source(path.clone(), cx) {
+            return;
+        }
         self.reserve_pending_repo_open(&path, false, cx);
         self.store.dispatch(Msg::OpenRepoFromExternalDrop(path));
         cx.notify();
     }
 
-    /// Publish ownership before the store reduces the open. Normal opens also
-    /// reserve durable membership so a move can safely detach its source.
+    /// Publish routing ownership before validation. Durable membership follows
+    /// a successful open; moves transfer their catalog entry separately.
     fn reserve_pending_repo_open(
         &mut self,
         path: &std::path::Path,
@@ -420,9 +551,8 @@ impl GitCometView {
     /// returns to Home instead of closing.
     pub(crate) fn reset_to_home_after_workspace_delete(&mut self, cx: &mut gpui::Context<Self>) {
         crate::workspaces::discard_workspace_for_window(cx, self.window_handle.window_id());
-        // The window no longer claims the deleted id, in its syncs or the
-        // window registry. A stale snapshot that still lists repositories can
-        // briefly create an anonymous workspace; it goes once they close.
+        // Closing reduces asynchronously. Do not turn the old tabs back into
+        // a durable anonymous workspace before those close messages arrive.
         self.set_workspace_id(None, cx);
         self.pending_repo_open_reservations.clear();
         self.pending_repo_open_active = None;
@@ -433,6 +563,14 @@ impl GitCometView {
             .iter()
             .map(|repo| repo.id)
             .collect();
+        self.repositories
+            .discarded_repo_ids
+            .extend(repo_ids.iter().copied());
+        self.repositories
+            .discarded_repo_ids
+            .extend(self.state.repos.iter().map(|repo| repo.id));
+        self.persisted_workspace_repo_paths.clear();
+        self.persisted_workspace_active_repository = None;
         if !repo_ids.is_empty() {
             self.store.dispatch(Msg::CloseRepos {
                 repo_ids,
@@ -450,6 +588,8 @@ impl GitCometView {
         workspace: session::Workspace,
         cx: &mut gpui::Context<Self>,
     ) {
+        crate::workspaces::enable_workspace_catalog(cx, workspace.id);
+        let workspace = crate::workspaces::workspace(cx, workspace.id).unwrap_or(workspace);
         let layout = workspace.layout.clone();
         let scale = self.ui_scale();
         if let Some(width) = layout.sidebar_width {
@@ -475,6 +615,11 @@ impl GitCometView {
         self.persisted_workspace_active_repository
             .clone_from(&workspace.active_repository);
         let mut workspace = workspace;
+        workspace.repositories = crate::workspaces::workspace_restore_paths(
+            cx,
+            Some(workspace.id),
+            workspace.repositories,
+        );
         let (allowed, denials) = super::extension_host::filter_entries(
             std::mem::take(&mut workspace.repositories),
             gitcomet_extension_api::EntryOrigin::WorkspaceRestore,
@@ -509,6 +654,21 @@ impl GitCometView {
         }
         self.sync_workspace_and_registry(cx);
         self.workspace_changed(cx);
+        if crate::workspaces::workspace_for_window(cx, self.window_handle.window_id()).is_some_and(
+            |workspace| {
+                workspace.projects.is_some()
+                    && (workspace.repositories.is_empty()
+                        || crate::workspaces::workspace_needs_checkout_repair(cx, &workspace))
+            },
+        ) {
+            let view = cx.weak_entity();
+            let handle = self.window_handle;
+            cx.defer(move |cx| {
+                let _ = handle.update(cx, |_, window, cx| {
+                    let _ = view.update(cx, |view, cx| view.open_workspace_manager(window, cx));
+                });
+            });
+        }
     }
 
     fn queue_repo_open_until_git_recovers(&mut self, path: std::path::PathBuf) {
@@ -561,7 +721,7 @@ impl GitCometView {
             files: false,
             directories: true,
             multiple: false,
-            prompt: Some("Open Git Repository".into()),
+            prompt: Some(crate::i18n::tr("Open Git Repository").into()),
             directory: None,
         });
 

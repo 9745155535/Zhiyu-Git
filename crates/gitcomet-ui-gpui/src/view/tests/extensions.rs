@@ -166,10 +166,13 @@ fn without_extensions_the_host_adds_nothing(cx: &mut gpui::TestAppContext) {
                 "{mode:?}"
             );
             assert!(extension_host::registry(app).is_none());
-            // Only the focused difftool has a host: it builds its own pane.
+            // Built-in workspace and difftool panes have a host without extensions.
             assert_eq!(
                 view.extension_window.is_some(),
-                mode == GitCometViewMode::FocusedDiff,
+                matches!(
+                    mode,
+                    GitCometViewMode::Normal | GitCometViewMode::FocusedDiff
+                ),
                 "{mode:?}"
             );
             assert!(view.repository_views.is_none());

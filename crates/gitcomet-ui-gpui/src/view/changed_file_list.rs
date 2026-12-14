@@ -105,7 +105,10 @@ impl DetailsPaneView {
     ) -> Option<usize> {
         use crate::view::rows::FileListId;
         let (scroll, row_height) = match list {
-            FileListId::CommitFiles => (&self.commit_files_scroll, self.sidebar_row_height(cx)),
+            FileListId::CommitFiles => (
+                &self.commit_files_scroll,
+                Self::changed_file_row_height(list, AppTheme::current(cx), self.ui_scale_percent),
+            ),
             FileListId::RangeFiles => (&self.range_files_scroll, self.sidebar_row_height(cx)),
             FileListId::WorktreeFiles => (&self.worktree_files_scroll, self.sidebar_row_height(cx)),
             FileListId::Status(section) => {

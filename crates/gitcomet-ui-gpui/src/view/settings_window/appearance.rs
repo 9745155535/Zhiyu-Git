@@ -11,10 +11,25 @@ impl SettingsWindowView {
         theme: AppTheme,
         cx: &mut gpui::Context<Self>,
     ) -> Stateful<gpui::Div> {
-        let card = self.card("settings_window_appearance", "Appearance", theme);
-        let card = self.appearance_typography_rows(card, theme, cx);
-        let card = self.appearance_theme_rows(card, theme, cx);
-        self.appearance_interface_rows(card, theme, cx)
+        let typography = self.appearance_typography_rows(
+            self.category_panel("settings_window_appearance_typography_group", theme),
+            theme,
+            cx,
+        );
+        let themes = self.appearance_theme_rows(
+            self.category_panel("settings_window_appearance_theme_group", theme),
+            theme,
+            cx,
+        );
+        let interface = self.appearance_interface_rows(
+            self.category_panel("settings_window_appearance_interface_group", theme),
+            theme,
+            cx,
+        );
+        self.category_groups("settings_window_appearance", theme)
+            .child(typography)
+            .child(themes)
+            .child(interface)
     }
 
     fn appearance_theme_rows(
@@ -26,48 +41,51 @@ impl SettingsWindowView {
         let no_separator = gpui::rgba(0x00000000);
         // One read of the themes folder serves every lookup below.
         let themes = crate::theme::ThemeCatalog::load();
-        card.child(self.subsection_heading("settings_window_appearance_theme", "Theme", theme))
-            .child(self.app_theme_tile_grid(&themes, theme, cx))
-            .children(self.workspace_theme_override_row(&themes, theme, cx))
-            .child(
-                self.detail_container("settings_window_theme_links_container", theme)
-                    // Above the folder link, so a theme that is missing from the
-                    // tiles is explained right next to the way to go and fix it.
-                    .children(self.rejected_theme_rows(&themes.issues, theme))
-                    .child(
+        card.child(
+            self.subsection_heading("settings_window_appearance_theme", "Theme", theme)
+                .pt(px(0.0)),
+        )
+        .child(self.app_theme_tile_grid(&themes, theme, cx))
+        .children(self.workspace_theme_override_row(&themes, theme, cx))
+        .child(
+            self.detail_container("settings_window_theme_links_container", theme)
+                // Above the folder link, so a theme that is missing from the
+                // tiles is explained right next to the way to go and fix it.
+                .children(self.rejected_theme_rows(&themes.issues, theme))
+                .child(
+                    self.link_row(
+                        "settings_window_theme_custom_folder",
+                        "Open custom theme folder",
+                        self.custom_theme_folder_detail(),
+                        theme,
+                    )
+                    .on_activate(
+                        false,
+                        controls::ControlActivation::Action,
+                        cx.listener(|this, _e: &ClickEvent, _window, cx| {
+                            this.open_custom_theme_folder(cx);
+                        }),
+                    ),
+                )
+                .when_some(themes_guide_url(), |container, url| {
+                    container.child(
                         self.link_row(
-                            "settings_window_theme_custom_folder",
-                            "Open custom theme folder",
-                            self.custom_theme_folder_detail(),
+                            "settings_window_theme_guide",
+                            "Theme guide",
+                            url.clone().into(),
                             theme,
                         )
+                        .border_color(no_separator)
                         .on_activate(
                             false,
                             controls::ControlActivation::Action,
-                            cx.listener(|this, _e: &ClickEvent, _window, cx| {
-                                this.open_custom_theme_folder(cx);
-                            }),
+                            move |_, _, cx| {
+                                crate::view::platform_open::open_url_later(&url, cx);
+                            },
                         ),
                     )
-                    .when_some(themes_guide_url(), |container, url| {
-                        container.child(
-                            self.link_row(
-                                "settings_window_theme_guide",
-                                "Theme guide",
-                                url.clone().into(),
-                                theme,
-                            )
-                            .border_color(no_separator)
-                            .on_activate(
-                                false,
-                                controls::ControlActivation::Action,
-                                move |_, _, cx| {
-                                    crate::view::platform_open::open_url_later(&url, cx);
-                                },
-                            ),
-                        )
-                    }),
-            )
+                }),
+        )
     }
 
     fn appearance_interface_rows(
@@ -96,7 +114,7 @@ impl SettingsWindowView {
             .summary_row(
                 "settings_window_window_controls",
                 "Window controls",
-                self.window_controls_mode.label().into(),
+                crate::i18n::tr(self.window_controls_mode.label()).into(),
                 self.expanded_section == Some(SettingsSection::WindowControls),
                 theme,
             )
@@ -118,9 +136,11 @@ impl SettingsWindowView {
             .border_color(gpui::rgba(0x00000000))
             .gitcomet_tooltip(
                 theme,
-                "Hovered repository tabs show a close button.\nMiddle-click a tab or use its \
-                 context menu to close it either way."
-                    .into(),
+                crate::i18n::tr(
+                    "Hovered repository tabs show a close button.\nMiddle-click a tab or use its \
+                 context menu to close it either way.",
+                )
+                .into(),
             )
             .on_activate(
                 false,
@@ -130,18 +150,17 @@ impl SettingsWindowView {
                 }),
             );
 
-        card = card.child(self.subsection_heading(
-            "settings_window_appearance_interface",
-            "Interface",
-            theme,
-        ));
+        card = card.child(
+            self.subsection_heading("settings_window_appearance_interface", "Interface", theme)
+                .pt(px(0.0)),
+        );
         card = card.child(ui_scale_row);
         if self.expanded_section == Some(SettingsSection::UiScale) {
             let mut detail = self.detail_container("settings_window_ui_scale_container", theme);
             for percent in ui_scale::UI_SCALE_PRESETS.iter().copied() {
                 let detail_text = match percent {
-                    80 | 90 => Some("Fit more on screen".into()),
-                    110 | 125 | 150 => Some("Larger controls and text".into()),
+                    80 | 90 => Some(crate::i18n::tr("Fit more on screen").into()),
+                    110 | 125 | 150 => Some(crate::i18n::tr("Larger controls and text").into()),
                     _ => None,
                 };
                 detail = detail.child(
@@ -166,12 +185,13 @@ impl SettingsWindowView {
                     div()
                         .px_2()
                         .pb_1()
-                        .text_size(theme.ui_text(12.0))
+                        .text_size(self.settings_text(theme, 14.0))
+                        .line_height(self.settings_text(theme, 22.0))
                         .text_color(theme.colors.foreground.secondary)
-                        .child(
+                        .child(crate::i18n::tr(
                             "New windows open at this scale. Zoom one window with Ctrl/Cmd +, -, \
                              and 0, or the zoom button in its status bar.",
-                        ),
+                        )),
                 ),
             );
         }
@@ -214,7 +234,7 @@ impl SettingsWindowView {
             .summary_row(
                 "settings_window_ui_font",
                 "UI Font",
-                crate::font_preferences::display_label(&self.ui_font_family).into(),
+                super::localization::font_label(&self.ui_font_family),
                 self.expanded_section == Some(SettingsSection::UiFont),
                 theme,
             )
@@ -230,7 +250,7 @@ impl SettingsWindowView {
             .summary_row(
                 "settings_window_editor_font",
                 "Editor Font",
-                crate::font_preferences::display_label(&self.editor_font_family).into(),
+                super::localization::font_label(&self.editor_font_family),
                 self.expanded_section == Some(SettingsSection::EditorFont),
                 theme,
             )
@@ -279,7 +299,8 @@ impl SettingsWindowView {
                     div()
                         .px_2()
                         .pb_1()
-                        .text_size(theme.ui_text(12.0))
+                        .text_size(self.settings_text(theme, 14.0))
+                        .line_height(self.settings_text(theme, 22.0))
                         .text_color(theme.colors.foreground.secondary)
                         .child(self.font_options_hint(self.ui_font_family.as_str())),
                 )
@@ -327,7 +348,8 @@ impl SettingsWindowView {
                     div()
                         .px_2()
                         .pb_1()
-                        .text_size(theme.ui_text(12.0))
+                        .text_size(self.settings_text(theme, 14.0))
+                        .line_height(self.settings_text(theme, 22.0))
                         .text_color(theme.colors.foreground.secondary)
                         .child(self.font_options_hint(self.editor_font_family.as_str())),
                 )

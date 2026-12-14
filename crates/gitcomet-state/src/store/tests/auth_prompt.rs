@@ -55,7 +55,15 @@ fn review_busy_annex_auth_retry_keeps_credentials_until_push_runs() {
     let repo_id = RepoId(1);
     let (mut repos, mut state) = setup_open_repo(repo_id, "/tmp/repo");
     let id_alloc = AtomicU64::new(1);
-    reduce(&mut repos, &id_alloc, &mut state, Msg::Push { repo_id });
+    reduce(
+        &mut repos,
+        &id_alloc,
+        &mut state,
+        Msg::Push {
+            checked: None,
+            repo_id,
+        },
+    );
     state.auth_prompt = Some(AuthPromptState {
         generation: 1,
         challenge: None,
@@ -86,7 +94,7 @@ fn review_busy_annex_auth_retry_keeps_credentials_until_push_runs() {
         &mut state,
         Msg::Internal(crate::msg::InternalMsg::RepoCommandFinished {
             repo_id,
-            command: RepoCommandKind::Push,
+            command: RepoCommandKind::Push { checked: None },
             result: Ok(gitcomet_core::services::CommandOutput::default()),
         }),
     );
@@ -185,7 +193,15 @@ fn safe_push_auth_retry_preserves_credentials_when_annex_takeover_is_queued() {
     state.repos[0].large_file_support = Loadable::Ready(Arc::new(support));
     state.repos[0].head_branch = Loadable::Ready("adjusted/main(unlocked)".into());
     let id_alloc = AtomicU64::new(1);
-    reduce(&mut repos, &id_alloc, &mut state, Msg::Push { repo_id });
+    reduce(
+        &mut repos,
+        &id_alloc,
+        &mut state,
+        Msg::Push {
+            checked: None,
+            repo_id,
+        },
+    );
     state.auth_prompt = Some(AuthPromptState {
         generation: 1,
         challenge: None,
@@ -253,7 +269,7 @@ fn repo_command_finished_auth_error_sets_username_password_prompt() {
         &mut state,
         Msg::Internal(crate::msg::InternalMsg::RepoCommandFinished {
             repo_id,
-            command: RepoCommandKind::Push,
+            command: RepoCommandKind::Push { checked: None },
             result: Err(auth_error(
                 "git push failed: fatal: could not read Username for 'https://example.com': terminal prompts disabled",
             )),
@@ -273,7 +289,7 @@ fn repo_command_finished_auth_error_sets_username_password_prompt() {
         prompt.operation,
         AuthRetryOperation::RepoCommand {
             repo_id,
-            command: RepoCommandKind::Push,
+            command: RepoCommandKind::Push { checked: None },
         }
     );
 }
@@ -292,6 +308,7 @@ fn repo_command_finished_auth_error_sets_passphrase_prompt() {
         Msg::Internal(crate::msg::InternalMsg::RepoCommandFinished {
             repo_id,
             command: RepoCommandKind::Pull {
+                checked: None,
                 mode: PullMode::Default,
             },
             result: Err(auth_error(
@@ -314,6 +331,7 @@ fn repo_command_finished_auth_error_sets_passphrase_prompt() {
         AuthRetryOperation::RepoCommand {
             repo_id,
             command: RepoCommandKind::Pull {
+                checked: None,
                 mode: PullMode::Default,
             },
         }
@@ -334,6 +352,7 @@ fn repo_command_finished_host_key_error_sets_host_verification_prompt() {
         Msg::Internal(crate::msg::InternalMsg::RepoCommandFinished {
             repo_id,
             command: RepoCommandKind::Pull {
+                checked: None,
                 mode: PullMode::Default,
             },
             result: Err(auth_error(
@@ -356,6 +375,7 @@ fn repo_command_finished_host_key_error_sets_host_verification_prompt() {
         AuthRetryOperation::RepoCommand {
             repo_id,
             command: RepoCommandKind::Pull {
+                checked: None,
                 mode: PullMode::Default,
             },
         }
@@ -374,7 +394,7 @@ fn repo_command_finished_non_auth_error_does_not_set_prompt() {
         &mut state,
         Msg::Internal(crate::msg::InternalMsg::RepoCommandFinished {
             repo_id,
-            command: RepoCommandKind::Push,
+            command: RepoCommandKind::Push { checked: None },
             result: Err(auth_error(
                 "git push failed: remote rejected because branch is protected",
             )),
@@ -1045,7 +1065,7 @@ fn submit_auth_prompt_validation_failure_keeps_inline_feedback() {
         output: Some("auth required".to_string()),
         operation: AuthRetryOperation::RepoCommand {
             repo_id,
-            command: RepoCommandKind::Push,
+            command: RepoCommandKind::Push { checked: None },
         },
     });
 
@@ -1138,7 +1158,7 @@ fn cancel_auth_prompt_clears_prompt_and_staged_auth() {
         output: Some("auth required".to_string()),
         operation: AuthRetryOperation::RepoCommand {
             repo_id,
-            command: RepoCommandKind::Push,
+            command: RepoCommandKind::Push { checked: None },
         },
     });
 

@@ -763,13 +763,14 @@ impl GitCometView {
             .collect()
     }
 
-    fn terminal_shutdown_summary_for_action(
+    pub(in crate::view) fn terminal_shutdown_summary_for_action(
         &self,
         action: &TerminalShutdownAction,
     ) -> TerminalShutdownSummary {
         match action {
             TerminalShutdownAction::CloseRepo { repo_id }
             | TerminalShutdownAction::MoveRepo { repo_id, .. }
+            | TerminalShutdownAction::RemoveWorkspaceProject { repo_id, .. }
             | TerminalShutdownAction::CloseTerminalForRepo { repo_id } => {
                 let mut summary = self
                     .terminal_sessions
@@ -901,8 +902,28 @@ impl GitCometView {
         window: &mut Window,
         cx: &mut gpui::Context<Self>,
     ) {
+        if let TerminalShutdownAction::RemoveWorkspaceProject { path, .. } = &action
+            && self.workspace_commit_in_progress(Some(path), cx)
+        {
+            self.push_toast(
+                components::ToastKind::Warning,
+                crate::i18n::tr(
+                    "Wait for this project's tasks to finish before moving or removing it.",
+                )
+                .to_owned(),
+                cx,
+            );
+            return;
+        }
         terminate_terminals_for_action(self, &action);
         match action {
+            TerminalShutdownAction::RemoveWorkspaceProject {
+                workspace_id,
+                path,
+                repo_id,
+            } => {
+                self.finish_remove_workspace_project(workspace_id, &path, Some(repo_id), cx);
+            }
             TerminalShutdownAction::CloseRepo { repo_id } => {
                 self.store.dispatch(Msg::CloseRepo { repo_id });
                 cx.notify();
@@ -1322,7 +1343,7 @@ impl GitCometView {
                             div()
                                 .text_size(theme.ui_text(11.0))
                                 .text_color(theme.colors.foreground.primary)
-                                .child("Keyboard captured"),
+                                .child(crate::i18n::tr("Keyboard captured")),
                         )
                         .gitcomet_tooltip(
                             theme,
@@ -1670,6 +1691,7 @@ fn terminate_terminals_for_action(view: &mut GitCometView, action: &TerminalShut
     match action {
         TerminalShutdownAction::CloseRepo { repo_id }
         | TerminalShutdownAction::MoveRepo { repo_id, .. }
+        | TerminalShutdownAction::RemoveWorkspaceProject { repo_id, .. }
         | TerminalShutdownAction::CloseTerminalForRepo { repo_id } => {
             if let Some(session) = view.terminal_sessions.get(repo_id) {
                 for instance in &session.instances {

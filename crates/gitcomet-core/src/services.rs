@@ -9,6 +9,22 @@ use std::sync::atomic::{AtomicBool, Ordering};
 
 pub type Result<T> = std::result::Result<T, Error>;
 
+/// A whole-file commit selected from a workspace scan. The expected checkout
+/// prevents a delayed submit from committing to a branch that changed meanwhile.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct SelectedCommit {
+    pub paths: Vec<PathBuf>,
+    pub expected_head: Option<CommitId>,
+    pub expected_branch: Option<String>,
+}
+
+/// Commit a reviewed index without incorporating later working-tree edits.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct StagedCommit {
+    pub checkout: SelectedCommit,
+    pub index_fingerprint: String,
+}
+
 pub struct RepositoryOperationLease {
     _guard: Box<dyn Send>,
 }
@@ -655,6 +671,27 @@ pub enum SafePushAfterCommitDecision {
 /// result; a caller without a cancellable task can pass a fresh token. Keep the
 /// same token when delegating so cancellation reaches the underlying work.
 pub trait GitRepository: Send + Sync {
+    fn prepare_workspace_revert(
+        &self,
+        _selection: &StagedCommit,
+        _mode: crate::workspace_revert::WorkspaceRevertMode,
+        _cancellation: &CancellationToken,
+    ) -> Result<Arc<crate::workspace_revert::PreparedWorkspaceRevert>> {
+        Err(Error::new(ErrorKind::Unsupported(
+            "workspace file reversion is not implemented for this backend",
+        )))
+    }
+
+    fn begin_workspace_revert(
+        &self,
+        _prepared: Arc<crate::workspace_revert::PreparedWorkspaceRevert>,
+        _cancellation: &CancellationToken,
+    ) -> Result<Box<dyn crate::workspace_revert::WorkspaceRevertTransaction>> {
+        Err(Error::new(ErrorKind::Unsupported(
+            "workspace file reversion is not implemented for this backend",
+        )))
+    }
+
     fn acquire_operation_lease(&self) -> Result<RepositoryOperationLease> {
         Ok(RepositoryOperationLease::default())
     }
@@ -1174,6 +1211,12 @@ pub trait GitRepository: Send + Sync {
     fn head_path_is_gitlink(&self, _path: &Path) -> Result<bool> {
         Ok(false)
     }
+    /// Current branch and configured upstream without requiring divergence.
+    /// Backends can override this to avoid traversing commit history.
+    fn configured_head_tracking(&self, cancellation: &CancellationToken) -> Result<HeadTracking> {
+        self.head_tracking(cancellation)
+    }
+
     fn head_tracking(&self, cancellation: &CancellationToken) -> Result<HeadTracking> {
         cancellation.check_cancelled()?;
         Err(Error::new(ErrorKind::Unsupported(
@@ -1503,6 +1546,37 @@ pub trait GitRepository: Send + Sync {
         refuse_skipped_hooks(hooks)?;
         self.commit_with_identity(message, identity)
     }
+
+    /// Commit only the selected files' working-tree contents, keeping every
+    /// unselected index entry. A failed commit must leave the real index intact.
+    fn commit_selected_with_hooks(
+        &self,
+        _message: &str,
+        _selection: &SelectedCommit,
+        _identity: Option<&crate::commit_identity::CommitIdentity>,
+        _hooks: GitHooks,
+    ) -> Result<CommitOperationOutcome> {
+        Err(Error::new(ErrorKind::Unsupported(
+            "selected-file commits are not implemented for this backend",
+        )))
+    }
+
+    /// Read-only content identity of the current index; `None` means unsupported.
+    fn staged_commit_fingerprint(&self) -> Result<Option<String>> {
+        Ok(None)
+    }
+
+    fn commit_staged_with_hooks(
+        &self,
+        _message: &str,
+        _selection: &StagedCommit,
+        _identity: Option<&crate::commit_identity::CommitIdentity>,
+        _hooks: GitHooks,
+    ) -> Result<CommitOperationOutcome> {
+        Err(Error::new(ErrorKind::Unsupported(
+            "reviewed staged commits are not implemented for this backend",
+        )))
+    }
     /// [`Self::commit_amend_with_identity`] with a hook choice. A backend that
     /// cannot skip hooks refuses instead of running them.
     fn commit_amend_with_hooks(
@@ -1682,6 +1756,16 @@ pub trait GitRepository: Send + Sync {
         )))
     }
 
+    /// Read configured addresses only; never contacts a remote or changes configuration.
+    fn remote_configuration(
+        &self,
+        _cancellation: &CancellationToken,
+    ) -> Result<Vec<crate::remote_url::RemoteConfiguration>> {
+        Err(Error::new(ErrorKind::Unsupported(
+            "remote configuration inspection is not implemented for this backend",
+        )))
+    }
+
     fn add_remote_with_output(
         &self,
         _name: &str,
@@ -1765,9 +1849,12 @@ pub trait GitRepository: Send + Sync {
             "reference fingerprints are not implemented for this backend",
         )))
     }
-    /// Hash of the configuration that decides what a fetch from this worktree
-    /// does: remotes, fetch defaults and URL rewrites as this worktree resolves
-    /// them. Worktrees of one repository with equal values fetch the same refs.
+    /// Local configuration relevant to a reviewed pull or push destination.
+    fn network_config_signature(&self) -> Result<u64> {
+        self.fetch_config_signature()
+    }
+
+    /// Hash of remotes, fetch defaults and resolved URL rewrites for this worktree.
     fn fetch_config_signature(&self) -> Result<u64> {
         Err(Error::new(ErrorKind::Unsupported(
             "fetch configuration signatures are not implemented for this backend",
@@ -1775,6 +1862,29 @@ pub trait GitRepository: Send + Sync {
     }
     fn pull(&self, mode: PullMode, scope: PullFetchScope) -> Result<CommandOutput>;
     fn push_with_output(&self) -> Result<CommandOutput>;
+
+    /// Resolve one default push destination from local configuration only.
+    /// Ambiguous or multi-ref defaults must be selected explicitly by the caller.
+    fn configured_push_destination(
+        &self,
+        _cancellation: &CancellationToken,
+    ) -> Result<Option<Upstream>> {
+        Err(Error::new(ErrorKind::Unsupported(
+            "The default push target requires an explicit remote and branch.",
+        )))
+    }
+
+    /// Integrate the reviewed source, without replacing the branch's tracking configuration.
+    fn pull_from_with_output(
+        &self,
+        _source: &Upstream,
+        _mode: PullMode,
+        _scope: PullFetchScope,
+    ) -> Result<CommandOutput> {
+        Err(Error::new(ErrorKind::Unsupported(
+            "Pulling from an explicit source is not implemented for this backend.",
+        )))
+    }
 
     fn push_with_tags(&self, _request: &crate::tag_push::TagPushRequest) -> Result<CommandOutput> {
         Err(Error::new(ErrorKind::Unsupported(
@@ -2096,6 +2206,44 @@ pub trait GitRepository: Send + Sync {
         )))
     }
 
+    /// Make a new local repository with its own refs, index and operation state.
+    /// Preserve the source's remotes and branch tracking, never an internal seed URL.
+    fn clone_workspace_repository(
+        &self,
+        _path: &Path,
+        _checkout: &WorktreeCheckout,
+        _cancellation: &CancellationToken,
+    ) -> Result<CommandOutput> {
+        Err(Error::new(ErrorKind::Unsupported(
+            "independent workspace repositories are not implemented for this backend",
+        )))
+    }
+
+    /// Clone the source HEAD as a clean independent checkout, including unborn
+    /// and detached HEADs. Do not import the source index, files or stash.
+    fn clone_workspace_repository_head(
+        &self,
+        _path: &Path,
+        _cancellation: &CancellationToken,
+    ) -> Result<CommandOutput> {
+        Err(Error::new(ErrorKind::Unsupported(
+            "clean workspace repositories are not implemented for this backend",
+        )))
+    }
+
+    /// Copy the current checkout, including its index, untracked files and stash,
+    /// into a new independent repository. The source must remain untouched.
+    /// Ignored build/cache files are retained only in the source.
+    fn copy_workspace_repository(
+        &self,
+        _path: &Path,
+        _cancellation: &CancellationToken,
+    ) -> Result<CommandOutput> {
+        Err(Error::new(ErrorKind::Unsupported(
+            "copying workspace local state is not implemented for this backend",
+        )))
+    }
+
     fn add_worktree_with_output(
         &self,
         _path: &Path,
@@ -2411,6 +2559,7 @@ fn prefix_covers(sorted: &[Arc<str>], name: &[u8]) -> bool {
 #[derive(Clone, Debug, Default, Eq, PartialEq, Hash)]
 pub struct HistoryWalk {
     mode: HistoryMode,
+    focus_all_branches: bool,
     hidden_remotes: Arc<[Arc<str>]>,
     hidden_refs: HistoryRefFilter,
 }
@@ -2430,6 +2579,7 @@ impl HistoryWalk {
         hidden.dedup();
         Self {
             mode,
+            focus_all_branches: false,
             hidden_remotes: hidden.into(),
             hidden_refs: HistoryRefFilter::default(),
         }
@@ -2439,14 +2589,34 @@ impl HistoryWalk {
     /// without ref filtering walk them anyway: hiding is a view preference,
     /// and showing extra history is the safe failure.
     pub fn with_hidden_refs(mut self, filter: HistoryRefFilter) -> Self {
-        if self.mode.is_all_branches() {
+        if self.mode.is_all_branches() || self.focus_all_branches {
             self.hidden_refs = filter;
         }
         self
     }
 
+    /// An aggregate branch range composes with first-parent and merge modes,
+    /// while retaining the same exclusions as the ordinary all-branches view.
+    pub fn for_focus<I, S>(mode: HistoryMode, hidden_remotes: I, focus: &HistoryFocusSet) -> Self
+    where
+        I: IntoIterator<Item = S>,
+        S: Into<Arc<str>>,
+    {
+        if !focus.is_all_branches() {
+            return Self::new(mode, hidden_remotes);
+        }
+        let mut walk = Self::new(HistoryMode::AllBranches, hidden_remotes);
+        walk.mode = mode;
+        walk.focus_all_branches = true;
+        walk
+    }
+
     pub fn mode(&self) -> HistoryMode {
         self.mode
+    }
+
+    pub fn focuses_all_branches(&self) -> bool {
+        self.focus_all_branches
     }
 
     /// Sorted remote names.

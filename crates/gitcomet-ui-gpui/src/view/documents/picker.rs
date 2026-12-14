@@ -2,6 +2,7 @@
 //! and the system Open dialog, floating above the button that opened it.
 
 use super::*;
+use crate::i18n::tr;
 use crate::kit::focus_order::{TabScope, TabScopeExt as _};
 use std::rc::Rc;
 
@@ -101,7 +102,7 @@ impl DocumentPicker {
         let search = cx.new(|cx| {
             TextInput::new_inert(
                 TextInputOptions {
-                    placeholder: "Search recent files or type a path…".into(),
+                    placeholder: tr("Search recent files or type a path…").into(),
                     leading_icon: Some("icons/zoom.svg"),
                     chromeless: true,
                     // Tab walks the file list.
@@ -328,7 +329,7 @@ impl DocumentPicker {
             .border_t_1()
             .border_color(theme.colors.stroke.subtle)
             .child(
-                components::Button::new("documents_open_file", "Open File…")
+                components::Button::new("documents_open_file", crate::i18n::tr("Open File…"))
                     .start_slot(svg_icon(
                         "icons/folder.svg",
                         theme.colors.foreground.secondary,
@@ -341,7 +342,7 @@ impl DocumentPicker {
             )
             .when(has_unsaved, |footer| {
                 footer.child(
-                    components::Button::new("documents_save_all", "Save All")
+                    components::Button::new("documents_save_all", crate::i18n::tr("Save All"))
                         .style(components::ButtonStyle::Subtle)
                         .borderless()
                         .on_click(theme, cx, |this, _, _, cx| {

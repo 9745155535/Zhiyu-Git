@@ -25,48 +25,54 @@ pub(super) fn panel(
     let theme = AppTheme::current(cx);
     let prompt_id = prompt.prompt_id;
 
-    ConfirmDialog::new("These items contain unsaved edits", DIALOG_440_WIDTH)
-        .text(
+    ConfirmDialog::new(
+        crate::i18n::tr("These items contain unsaved edits"),
+        DIALOG_440_WIDTH,
+    )
+    .text(
+        theme,
+        crate::i18n::tr("Save the edits before continuing, or discard the unsaved buffers."),
+    )
+    .file_list(theme, &prompt.files)
+    .render(
+        theme,
+        cancel_button(
+            "filesystem_unsaved_edits_cancel",
+            "filesystem_unsaved_edits_cancel_hint",
             theme,
-            "Save the edits before continuing, or discard the unsaved buffers.",
         )
-        .file_list(theme, &prompt.files)
-        .render(
+        .on_click(
             theme,
-            cancel_button(
-                "filesystem_unsaved_edits_cancel",
-                "filesystem_unsaved_edits_cancel_hint",
-                theme,
-            )
-            .on_click(
-                theme,
-                cx,
-                resolve(prompt_id, FilesystemUnsavedEditsChoice::Cancel),
-            ),
-            div()
-                .flex()
-                .items_center()
-                .gap_1()
-                .child(
-                    components::Button::new("filesystem_unsaved_edits_discard", "Discard")
-                        .style(components::ButtonStyle::Danger)
-                        .on_click(
-                            theme,
-                            cx,
-                            resolve(prompt_id, FilesystemUnsavedEditsChoice::Discard),
-                        )
-                        .debug_selector(|| "filesystem_unsaved_edits_discard".to_string()),
-                )
-                .child(
-                    components::Button::new("filesystem_unsaved_edits_save", "Save")
-                        .style(components::ButtonStyle::Filled)
-                        .on_click(
-                            theme,
-                            cx,
-                            resolve(prompt_id, FilesystemUnsavedEditsChoice::Save),
-                        )
-                        .debug_selector(|| "filesystem_unsaved_edits_save".to_string()),
-                ),
             cx,
-        )
+            resolve(prompt_id, FilesystemUnsavedEditsChoice::Cancel),
+        ),
+        div()
+            .flex()
+            .items_center()
+            .gap_1()
+            .child(
+                components::Button::new(
+                    "filesystem_unsaved_edits_discard",
+                    crate::i18n::tr("Discard"),
+                )
+                .style(components::ButtonStyle::Danger)
+                .on_click(
+                    theme,
+                    cx,
+                    resolve(prompt_id, FilesystemUnsavedEditsChoice::Discard),
+                )
+                .debug_selector(|| "filesystem_unsaved_edits_discard".to_string()),
+            )
+            .child(
+                components::Button::new("filesystem_unsaved_edits_save", crate::i18n::tr("Save"))
+                    .style(components::ButtonStyle::Filled)
+                    .on_click(
+                        theme,
+                        cx,
+                        resolve(prompt_id, FilesystemUnsavedEditsChoice::Save),
+                    )
+                    .debug_selector(|| "filesystem_unsaved_edits_save".to_string()),
+            ),
+        cx,
+    )
 }

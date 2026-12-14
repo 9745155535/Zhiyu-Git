@@ -22,7 +22,7 @@ pub(super) fn panel(
         paths.iter().map(|path| path.as_path()),
     );
 
-    let mut dialog = ConfirmDialog::new("Discard changes", DIALOG_420_WIDTH)
+    let mut dialog = ConfirmDialog::new(crate::i18n::tr("Discard changes"), DIALOG_420_WIDTH)
         .text(
             theme,
             format!("This will discard working tree changes for {count} {files} in this folder."),
@@ -39,7 +39,7 @@ pub(super) fn panel(
             theme,
             cx,
         ),
-        components::Button::new("discard_folder_changes_go", "Discard")
+        components::Button::new("discard_folder_changes_go", crate::i18n::tr("Discard"))
             .style(components::ButtonStyle::Danger)
             .disabled(count == 0)
             .on_click(theme, cx, move |this, _e, _w, cx| {

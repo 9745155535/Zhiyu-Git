@@ -857,29 +857,6 @@ fn branch_worktree_badge_path_prefers_listed_worktree_and_falls_back_to_active()
 }
 
 #[test]
-fn local_branch_double_click_checks_out_when_no_worktree_is_open() {
-    assert_eq!(
-        local_branch_double_click_action("feature/workspace", None),
-        LocalBranchDoubleClickAction::CheckoutBranch {
-            name: "feature/workspace".to_string(),
-        }
-    );
-}
-
-#[test]
-fn local_branch_double_click_opens_worktree_when_branch_has_active_worktree() {
-    assert_eq!(
-        local_branch_double_click_action(
-            "feature/workspace",
-            Some(std::path::Path::new("/tmp/repo-feature"))
-        ),
-        LocalBranchDoubleClickAction::OpenWorktree {
-            path: std::path::PathBuf::from("/tmp/repo-feature"),
-        }
-    );
-}
-
-#[test]
 fn branch_row_selection_requires_matching_clicked_branch_identity() {
     let target = commit_id("shared-tip");
     let selected_branch = SelectedBranch {
@@ -950,7 +927,7 @@ fn branch_row_selection_requires_resolved_selected_branch_tip() {
 }
 
 #[test]
-fn branch_click_history_reveal_target_switches_head_local_branch_to_full_reachable() {
+fn branch_click_history_reveal_target_keeps_filters_for_head_local_branch() {
     let target = commit_id("main-tip");
     let mut repo = RepoState::new_opening(
         RepoId(1),
@@ -972,13 +949,13 @@ fn branch_click_history_reveal_target_switches_head_local_branch_to_full_reachab
         branch_click_history_reveal_target(&repo, &BranchMenuTarget::local("main"), true,),
         Some(BranchHistoryRevealTarget {
             commit_id: target,
-            fallback_scope: Some(LogScope::FullReachable),
+            fallback_scope: None,
         })
     );
 }
 
 #[test]
-fn branch_click_history_reveal_target_switches_non_head_local_branch_to_all_branches() {
+fn branch_click_history_reveal_target_keeps_filters_for_non_head_local_branch() {
     let target = commit_id("feature-tip");
     let mut repo = RepoState::new_opening(
         RepoId(1),
@@ -1000,13 +977,13 @@ fn branch_click_history_reveal_target_switches_non_head_local_branch_to_all_bran
         branch_click_history_reveal_target(&repo, &BranchMenuTarget::local("feature"), false,),
         Some(BranchHistoryRevealTarget {
             commit_id: target,
-            fallback_scope: Some(LogScope::AllBranches),
+            fallback_scope: None,
         })
     );
 }
 
 #[test]
-fn branch_click_history_reveal_target_switches_remote_branch_to_all_branches() {
+fn branch_click_history_reveal_target_keeps_filters_for_remote_branch() {
     let target = commit_id("origin-feature-tip");
     let mut repo = RepoState::new_opening(
         RepoId(1),
@@ -1029,7 +1006,7 @@ fn branch_click_history_reveal_target_switches_remote_branch_to_all_branches() {
         ),
         Some(BranchHistoryRevealTarget {
             commit_id: target,
-            fallback_scope: Some(LogScope::AllBranches),
+            fallback_scope: None,
         })
     );
 }
@@ -1064,7 +1041,7 @@ fn branch_click_history_reveal_target_preserves_a_slash_remote_identity() {
         ),
         Some(BranchHistoryRevealTarget {
             commit_id: selected_target,
-            fallback_scope: Some(LogScope::AllBranches),
+            fallback_scope: None,
         })
     );
 }

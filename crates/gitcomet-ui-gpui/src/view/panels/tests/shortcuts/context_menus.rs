@@ -414,7 +414,7 @@ fn history_context_menu_shortcuts_match_expected_actions(cx: &mut gpui::TestAppC
     let history_filter_model = cx.update(|_window, app| {
         context_menu_model_for(&view, app, PopoverKind::HistoryBranchFilter { repo_id })
     });
-    assert_declared_shortcuts(&history_filter_model, &["F", "P", "N", "M", "A"]);
+    assert_declared_shortcuts(&history_filter_model, &["F", "P", "N", "M"]);
     assert_shortcut_action!(
         history_filter_model,
         "F",
@@ -445,14 +445,6 @@ fn history_context_menu_shortcuts_match_expected_actions(cx: &mut gpui::TestAppC
         ContextMenuAction::HistoryFilter(HistoryFilterMsg::SetScope {
             repo_id: rid,
             scope: gitcomet_core::domain::HistoryMode::MergesOnly
-        }) if *rid == repo_id
-    );
-    assert_shortcut_action!(
-        history_filter_model,
-        "A",
-        ContextMenuAction::HistoryFilter(HistoryFilterMsg::SetScope {
-            repo_id: rid,
-            scope: gitcomet_core::domain::LogScope::AllBranches
         }) if *rid == repo_id
     );
 
@@ -648,7 +640,7 @@ fn history_author_filter_query_uses_the_bundled_cjk_font(cx: &mut gpui::TestAppC
             .unwrap()
             .clone();
         let font_size = crate::ui_scale::design_px_from_window(
-            crate::appearance::current(app).ui_text(13.0),
+            crate::appearance::current(app).ui_font_size_px as f32,
             window,
         );
         let run = gpui::TextRun {

@@ -392,10 +392,22 @@ impl MainPaneView {
         fallback_scope: Option<LogScope>,
         cx: &mut gpui::Context<Self>,
     ) {
-        self.history_view.update(cx, |view, cx| {
-            view.set_selected_branch(repo_id, target, cx);
+        self.diff_renderer.update(cx, |pane, cx| {
+            pane.clear_diff_selection_or_exit(repo_id, cx)
         });
-        self.reveal_history_commit(repo_id, commit_id, fallback_scope, cx);
+        if self.view_mode == GitCometViewMode::FocusedMergetool {
+            return;
+        }
+        self.store.dispatch(Msg::RevealCommit {
+            repo_id,
+            reference: commit_id.clone(),
+        });
+        self.history_view.update(cx, |view, cx| {
+            let name = target.display_name().into();
+            view.set_selected_branch(repo_id, target, cx);
+            view.request_reveal_branch(repo_id, commit_id, name, fallback_scope, cx);
+        });
+        cx.notify();
     }
 
     pub(in crate::view) fn set_history_highlight_commit_chain(

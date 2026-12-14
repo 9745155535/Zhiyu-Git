@@ -90,6 +90,9 @@ impl PopoverHost {
         window: &mut Window,
         cx: &mut gpui::Context<Self>,
     ) {
+        if !self.guard_workspace_branch_scope(cx) {
+            return;
+        }
         match &self.popover {
             Some(PopoverKind::CreateBranchFromRefPrompt { .. }) => {
                 self.create_branch_source_target = name;
@@ -181,6 +184,9 @@ impl PopoverHost {
                 );
             }
             _ => {
+                if !self.guard_workspace_branch_action(cx) {
+                    return;
+                }
                 self.store.dispatch(Msg::CheckoutBranch { repo_id, name });
                 self.close_popover(cx);
             }
@@ -234,6 +240,9 @@ impl PopoverHost {
         window: &mut Window,
         cx: &mut gpui::Context<Self>,
     ) {
+        if !self.guard_workspace_branch_scope(cx) {
+            return;
+        }
         if !self.can_submit_create_branch(cx) {
             return;
         }
@@ -255,6 +264,9 @@ impl PopoverHost {
         };
 
         if checkout {
+            if !self.guard_workspace_branch_action(cx) {
+                return;
+            }
             self.store.dispatch(Msg::CreateBranchAndCheckout {
                 repo_id,
                 name,
@@ -289,6 +301,9 @@ impl PopoverHost {
         window: &mut Window,
         cx: &mut gpui::Context<Self>,
     ) {
+        if !self.guard_workspace_branch_scope(cx) {
+            return;
+        }
         let Some(PopoverKind::RenameBranchPrompt { repo_id, name, .. }) = self.popover.clone()
         else {
             return;
@@ -377,6 +392,9 @@ impl PopoverHost {
         &mut self,
         cx: &mut gpui::Context<Self>,
     ) {
+        if !self.guard_workspace_branch_action(cx) {
+            return;
+        }
         let Some(PopoverKind::CheckoutRemoteBranchPrompt {
             repo_id,
             remote,
@@ -435,6 +453,9 @@ impl PopoverHost {
         mode: CheckoutRemoteBranchMode,
         cx: &mut gpui::Context<Self>,
     ) {
+        if !self.guard_workspace_branch_action(cx) {
+            return;
+        }
         self.store.dispatch(Msg::CheckoutRemoteBranch {
             repo_id,
             remote,

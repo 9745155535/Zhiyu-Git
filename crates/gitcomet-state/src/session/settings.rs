@@ -16,6 +16,8 @@ pub struct UiSettings {
     pub window_controls_mode: Option<String>,
     pub windows_renderer: Option<String>,
     pub browser_open_target: Option<String>,
+    pub ui_language: Option<String>,
+    pub ui_keymap: Option<String>,
     pub ui_density: Option<String>,
     pub ui_font_size_px: Option<u32>,
     pub editor_font_size_px: Option<u32>,
@@ -182,6 +184,8 @@ pub fn persist_ui_settings_to_path(settings: UiSettings, path: &Path) -> io::Res
         apply_setting!(settings, file, window_controls_mode);
         apply_setting!(settings, file, windows_renderer);
         apply_setting!(settings, file, browser_open_target);
+        apply_setting!(settings, file, ui_language);
+        apply_setting!(settings, file, ui_keymap);
         apply_setting!(settings, file, ui_density);
         apply_setting!(settings, file, ui_font_size_px);
         apply_setting!(settings, file, editor_font_size_px);

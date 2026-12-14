@@ -25,7 +25,7 @@ perf-alloc = ["ui-gpui", "gitcomet-ui-gpui/perf-alloc"]
 [dependencies]
 gitcomet-app = { workspace = true }
 rustfs-mimalloc = { workspace = true }
-# `perf-app-launch` only.
+# Product identity and `perf-app-launch`.
 gitcomet-core = { workspace = true }
 gitcomet-git-gix = { workspace = true, optional = true }
 gitcomet-perf = { workspace = true, optional = true }

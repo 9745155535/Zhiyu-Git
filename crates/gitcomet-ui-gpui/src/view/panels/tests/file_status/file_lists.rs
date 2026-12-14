@@ -372,6 +372,11 @@ fn commit_file_filters_fit_the_frame_after_a_resize(cx: &mut gpui::TestAppContex
     draw_and_drain_test_window(cx);
 
     draw_with_details_width(cx, &view, 300.0);
+    let filter = cx
+        .debug_bounds("commit_file_filter_toggle")
+        .expect("filter toggle");
+    cx.simulate_click(filter.center(), gpui::Modifiers::default());
+    draw_and_drain_test_window(cx);
     let tabs = cx
         .debug_bounds("commit_file_filter_tabs")
         .expect("filter tabs");
@@ -445,6 +450,15 @@ fn commit_details_file_controls_render_filter_and_open_the_sort_menu(
     draw_and_drain_test_window(cx);
 
     assert!(cx.debug_bounds("commit_file_sort_button").is_some());
+    assert!(
+        cx.debug_bounds("commit_file_filter_tabs").is_none(),
+        "All starts with a compact heading"
+    );
+    let filter = cx
+        .debug_bounds("commit_file_filter_toggle")
+        .expect("filter toggle");
+    cx.simulate_click(filter.center(), gpui::Modifiers::default());
+    draw_and_drain_test_window(cx);
     assert!(cx.debug_bounds("commit_file_filter_tabs").is_some());
     for selector in [
         "commit_file_filter_tab_0",

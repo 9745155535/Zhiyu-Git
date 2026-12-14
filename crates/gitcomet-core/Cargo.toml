@@ -30,6 +30,7 @@ memchr = { workspace = true }
 percent-encoding = { workspace = true }
 process-wrap = { workspace = true }
 regex = { workspace = true }
+roxmltree = { workspace = true }
 rustc-hash = { workspace = true }
 serde = { workspace = true }
 smallvec = { workspace = true }

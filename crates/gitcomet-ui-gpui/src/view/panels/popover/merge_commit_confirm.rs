@@ -59,16 +59,22 @@ pub(super) fn panel(
         this.close_popover(cx);
     };
 
-    let mut dialog = ConfirmDialog::new("Merge commit?", DIALOG_380_WIDTH)
-        .text(theme, format!("Merge {short} into {destination}?"))
+    let mut dialog = ConfirmDialog::new(crate::i18n::tr("Merge commit?"), DIALOG_380_WIDTH)
+        .text(
+            theme,
+            crate::i18n::format!(
+                "Merge {short} into {destination}?",
+                "将 {short} 合并到 {destination}？"
+            ),
+        )
         .note(
             theme,
-            "Git resolves the merge with a merge commit when history diverges.",
+            crate::i18n::tr("Git resolves the merge with a merge commit when history diverges."),
         );
     if fast_forward == MergeFastForward::Never {
         dialog = dialog.note(
             theme,
-            "Without fast-forward, it creates a merge commit even when history has not diverged.",
+            crate::i18n::tr("Without fast-forward, it creates a merge commit even when history has not diverged."),
         );
     }
     if !summary.is_empty() {
@@ -79,7 +85,7 @@ pub(super) fn panel(
         theme,
         dialog_cancel_button("merge_commit_cancel", "merge_commit_cancel_hint", theme, cx),
         div().flex().items_center().gap_1().child(
-            components::Button::new("merge_commit_confirm", "Merge")
+            components::Button::new("merge_commit_confirm", crate::i18n::tr("Merge"))
                 .disabled(!merge_ready)
                 .style(components::ButtonStyle::Filled)
                 .on_click(theme, cx, move |this, _e, _w, cx| dispatch(this, cx)),

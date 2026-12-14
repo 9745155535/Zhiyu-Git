@@ -13,10 +13,12 @@ const BOTTOM_PANEL_TAB_BAR_HEIGHT_PX: f32 = 30.0;
 const BOTTOM_PANEL_TAB_BAR_COMFORTABLE_HEIGHT_PX: f32 = 40.0;
 
 fn bottom_panel_tab_bar_height(ui_scale: crate::ui_scale::UiScale) -> gpui::Pixels {
-    ui_scale.row_height(
-        BOTTOM_PANEL_TAB_BAR_HEIGHT_PX,
-        BOTTOM_PANEL_TAB_BAR_COMFORTABLE_HEIGHT_PX,
-    )
+    ui_scale
+        .row_height(
+            BOTTOM_PANEL_TAB_BAR_HEIGHT_PX,
+            BOTTOM_PANEL_TAB_BAR_COMFORTABLE_HEIGHT_PX,
+        )
+        .max(components::control_height(ui_scale) + ui_scale.px(8.0))
 }
 
 impl GitCometView {

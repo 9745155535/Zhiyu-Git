@@ -5,6 +5,36 @@ use gitcomet_core::domain::LogScope;
 
 pub(super) fn reduce(state: &mut AppState, message: HistoryFilterMsg) -> Vec<Effect> {
     match message {
+        HistoryFilterMsg::SetView {
+            repo_id,
+            lifetime,
+            owner,
+            view,
+        } => {
+            if !state.repos.iter().any(|repo| {
+                repo.id == repo_id
+                    && repo.lifetime() == lifetime
+                    && repo.history_state.workspace_history_owner == owner
+            }) {
+                return vec![];
+            }
+            set_view(state, repo_id, None, view)
+        }
+        HistoryFilterMsg::RestoreWorkspaceView {
+            repo_id,
+            lifetime,
+            owner,
+            view,
+        } => {
+            if !state
+                .repos
+                .iter()
+                .any(|repo| repo.id == repo_id && repo.lifetime() == lifetime)
+            {
+                return vec![];
+            }
+            set_view(state, repo_id, Some(owner), view)
+        }
         HistoryFilterMsg::SetScope { repo_id, scope } => set_history_scope(state, repo_id, scope),
         HistoryFilterMsg::SetAuthorFilter { repo_id, author } => {
             set_history_author_filter(state, repo_id, author)
@@ -38,7 +68,11 @@ fn restart_history_load(
     // Any count on screen belongs to the walk being replaced.
     repo_state.set_log_scan_progress(None);
 
-    let mut effects = vec![persist(repo_state.spec.workdir.clone())];
+    let mut effects = if repo_state.history_state.workspace_history_owner.is_none() {
+        vec![persist(repo_state.spec.workdir.clone())]
+    } else {
+        Vec::new()
+    };
     let request = super::util::first_page_log_request(repo_state);
     effects.extend(super::util::request_log_effect(repo_state, request));
     effects
@@ -55,6 +89,12 @@ pub(super) fn set_history_scope(
     let shared_key = state.repos[repo_ix]
         .shared_preferences
         .as_ref()
+        .filter(|_| {
+            state.repos[repo_ix]
+                .history_state
+                .workspace_history_owner
+                .is_none()
+        })
         .map(|snapshot| snapshot.key.clone());
     if state.repos[repo_ix].history_state.history_scope == scope {
         // Another tab's choice may still be queued. Every explicit shared
@@ -70,9 +110,16 @@ pub(super) fn set_history_scope(
             .into_iter()
             .collect();
     }
+    let retained_all = state.repos[repo_ix].history_state.history_scope == LogScope::AllBranches
+        && scope != LogScope::AllBranches
+        && state.repos[repo_ix].history_state.history_focus.is_empty();
+    if retained_all {
+        state.repos[repo_ix]
+            .set_history_focus(gitcomet_core::domain::HistoryFocusSet::all_branches());
+    }
     state.repos[repo_ix].set_log_scope(scope);
 
-    restart_history_load(state, repo_ix, |workdir| match shared_key {
+    let mut effects = restart_history_load(state, repo_ix, |workdir| match shared_key {
         Some(key) => Effect::Persistence(PersistenceEffect::UpdateRepositoryPreferences {
             repo_id,
             key,
@@ -84,7 +131,91 @@ pub(super) fn set_history_scope(
             mode: scope,
             action: "updating history mode",
         }),
-    })
+    });
+    if retained_all
+        && state.repos[repo_ix]
+            .history_state
+            .workspace_history_owner
+            .is_none()
+    {
+        effects.push(Effect::Persistence(
+            PersistenceEffect::PersistRepoHistoryFocus {
+                repo_id: Some(repo_id),
+                workdir: state.repos[repo_ix].spec.workdir.clone(),
+                focus: state.repos[repo_ix].history_state.history_focus.clone(),
+                action: "updating history focus",
+            },
+        ));
+    }
+    effects
+}
+
+fn set_view(
+    state: &mut AppState,
+    repo_id: crate::model::RepoId,
+    owner: Option<(u128, u128)>,
+    view: crate::session::WorkspaceHistoryView,
+) -> Vec<Effect> {
+    let Some(ix) = state.repos.iter().position(|repo| repo.id == repo_id) else {
+        return vec![];
+    };
+    let repo = &mut state.repos[ix];
+    if let Some(owner) = owner {
+        if repo.history_state.workspace_history_owner == Some(owner) {
+            return vec![];
+        }
+        repo.history_state.workspace_history_owner = Some(owner);
+        repo.branch_sidebar_rev += 1;
+    }
+    let changed = repo.history_state.history_scope != view.mode()
+        || repo.history_state.history_focus != view.focus()
+        || repo.history_state.history_author_filter != view.author();
+    if !changed {
+        return vec![];
+    }
+    repo.history_state.history_scope = view.mode();
+    repo.history_state.history_focus = view.focus();
+    repo.history_state.history_author_filter = view.author();
+    let workdir = repo.spec.workdir.clone();
+    let local = repo.history_state.workspace_history_owner.is_some();
+    let shared_key = repo
+        .shared_preferences
+        .as_ref()
+        .map(|snapshot| snapshot.key.clone());
+    let mut effects = super::util::restart_history_walk(state, ix);
+    if local {
+        return effects;
+    }
+    effects.push(Effect::Persistence(match shared_key {
+        Some(key) => PersistenceEffect::UpdateRepositoryPreferences {
+            repo_id,
+            key,
+            update: crate::model::RepositoryPreferenceUpdate::HistoryMode(view.mode()),
+        },
+        None => PersistenceEffect::PersistRepoHistoryMode {
+            repo_id: Some(repo_id),
+            workdir: workdir.clone(),
+            mode: view.mode(),
+            action: "updating history mode",
+        },
+    }));
+    effects.push(Effect::Persistence(
+        PersistenceEffect::PersistRepoHistoryFocus {
+            repo_id: Some(repo_id),
+            workdir: workdir.clone(),
+            focus: view.focus(),
+            action: "updating history focus",
+        },
+    ));
+    effects.push(Effect::Persistence(
+        PersistenceEffect::PersistRepoHistoryAuthorFilter {
+            repo_id: Some(repo_id),
+            workdir,
+            author: view.author(),
+            action: "updating history author filter",
+        },
+    ));
+    effects
 }
 
 pub(super) fn set_history_author_filter(
@@ -216,6 +347,12 @@ pub(super) fn clear_missing_history_focus(
         return Vec::new();
     };
     let focus = repo.history_state.history_focus.clone();
+    // A saved workspace selection remains a selection when refs disappear.
+    // The backend returns no tips for missing refs; broadening to HEAD would
+    // silently show history the user did not ask for.
+    if repo.history_state.workspace_history_owner.is_some() {
+        return Vec::new();
+    }
     if focus.is_empty() {
         return Vec::new();
     }

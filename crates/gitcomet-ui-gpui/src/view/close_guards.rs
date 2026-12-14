@@ -14,6 +14,14 @@ const UNSAVED_FILE_EDITS_FLUSH_POLL: std::time::Duration = std::time::Duration::
 /// Re-run whatever the unsaved-edits prompt interrupted.
 fn retry_close_action(action: UnsavedFileEditsAction, cx: &mut gpui::App) {
     match action {
+        UnsavedFileEditsAction::RemoveWorkspaceProject {
+            window_id,
+            workspace_id,
+            path,
+            ..
+        } => {
+            crate::app::request_remove_workspace_project_by_id(cx, window_id, workspace_id, path);
+        }
         UnsavedFileEditsAction::CloseWindow(window_id) => {
             crate::app::close_window_by_id_or_warn(cx, window_id)
         }
@@ -476,7 +484,8 @@ impl GitCometView {
     ) -> Vec<SharedString> {
         use gitcomet_extension_api::CloseScope;
         let (scope, repos): (CloseScope, Vec<&RepoState>) = match action {
-            TerminalShutdownAction::CloseRepo { repo_id } => (
+            TerminalShutdownAction::CloseRepo { repo_id }
+            | TerminalShutdownAction::RemoveWorkspaceProject { repo_id, .. } => (
                 CloseScope::Repository,
                 self.state
                     .repos
@@ -517,6 +526,16 @@ impl GitCometView {
                 })
             })
             .collect();
+        let workspace_commit = if scope == CloseScope::Repository {
+            repos
+                .iter()
+                .any(|repo| self.workspace_commit_in_progress(Some(&repo.spec.workdir), cx))
+        } else {
+            self.workspace_commit_in_progress(None, cx)
+        };
+        if workspace_commit {
+            reasons.push(crate::i18n::tr("Workspace operations are still running.").into());
+        }
         if matches!(scope, CloseScope::Application | CloseScope::Window)
             && self.state.clone.as_ref().is_some_and(|operation| {
                 matches!(

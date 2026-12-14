@@ -7,6 +7,10 @@ pub(super) fn panel(
 ) -> gpui::Div {
     let theme = AppTheme::current(cx);
     let (title, confirm_label) = match prompt.action {
+        TerminalShutdownAction::RemoveWorkspaceProject { .. } => (
+            crate::i18n::tr("Remove project from workspace?").to_owned(),
+            crate::i18n::tr("Remove project"),
+        ),
         TerminalShutdownAction::QuitApp => (
             format!("Quit {}?", crate::view::product_name()),
             "Quit anyway",

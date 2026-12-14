@@ -1,4 +1,5 @@
 use super::*;
+use crate::i18n::tr;
 use gitcomet_core::services::ConflictSide;
 
 /// Same units as the binary diff placeholder and the large-file card.
@@ -189,7 +190,7 @@ impl DiffRenderer {
                         .bg(theme.colors.stroke.default),
                 )
                 .child(
-                    components::Button::new("binary_launch_mergetool", "External Mergetool")
+                    components::Button::new("binary_launch_mergetool", tr("External Mergetool"))
                         .style(components::ButtonStyle::Outlined)
                         .on_click(theme, cx, move |this, _e, _w, _cx| {
                             this.store.dispatch(Msg::LaunchMergetool {
@@ -283,7 +284,7 @@ impl DiffRenderer {
                                     Loadable::NotLoaded | Loadable::Loading if has_source => div()
                                         .text_size(theme.ui_text(12.0))
                                         .text_color(theme.colors.foreground.secondary)
-                                        .child("Processing image...")
+                                        .child(tr("Processing image..."))
                                         .into_any_element(),
                                     Loadable::Error(error) => div()
                                         .text_size(theme.ui_text(12.0))
@@ -293,12 +294,12 @@ impl DiffRenderer {
                                     Loadable::Ready(None) if has_source => div()
                                         .text_size(theme.ui_text(12.0))
                                         .text_color(theme.colors.foreground.secondary)
-                                        .child("Preview unavailable.")
+                                        .child(tr("Preview unavailable."))
                                         .into_any_element(),
                                     _ => div()
                                         .text_size(theme.ui_text(12.0))
                                         .text_color(theme.colors.foreground.secondary)
-                                        .child("No image")
+                                        .child(tr("No image"))
                                         .into_any_element(),
                                 }
                             }),
@@ -313,7 +314,7 @@ impl DiffRenderer {
                         .text_size(theme.ui_text(14.0))
                         .font_weight(FontWeight::SEMIBOLD)
                         .text_color(theme.colors.foreground.primary)
-                        .child("Image preview"),
+                        .child(tr("Image preview")),
                 )
                 .child(
                     div()
@@ -391,10 +392,10 @@ impl DiffRenderer {
                             .text_size(theme.ui_text(18.0))
                             .font_weight(FontWeight::BOLD)
                             .text_color(theme.colors.status.warning.foreground)
-                            .child("Binary file conflict"),
+                            .child(tr("Binary file conflict")),
                     )
                     .child(div().text_size(theme.ui_text(14.0)).text_color(theme.colors.foreground.secondary).child(
-                        "This file contains binary or non-UTF8 data and cannot be merged as text.",
+                        tr("This file contains binary or non-UTF8 data and cannot be merged as text."),
                     ))
                     .when_some(image_preview, |d, preview| d.child(preview))
                     // Side info

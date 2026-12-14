@@ -1,5 +1,6 @@
 use super::bar_items::{self, BarItemOwner, BarItems, ExtensionBarItem, RelocatedBarItems};
 use super::*;
+use crate::i18n::tr;
 use crate::kit::interaction::{self as controls, ControlInteractionExt as _};
 use crate::view::gitcomet_view_requests::{RootRequest, RootRequests as _};
 use crate::view::repository_views::{MORE_VIEWS_INVOKER, RoutedArea, ViewTabs};
@@ -10,15 +11,42 @@ use std::hash::{Hash, Hasher};
 use std::rc::Rc;
 use std::sync::Arc;
 
-const ACTION_BAR_HEIGHT_PX: f32 = components::CONTROL_HEIGHT_PX + 12.0;
+mod branches;
+
+fn project_badge_label(
+    path: &std::path::Path,
+    window: &Window,
+    cx: &App,
+    max_chars: usize,
+) -> SharedString {
+    let name =
+        crate::workspaces::project_name_for_window(cx, window.window_handle().window_id(), path)
+            .unwrap_or_else(|| crate::view::path_display::repo_path_name(path));
+    truncate_badge_label_to(&name, max_chars)
+}
+
+fn project_badge_icon(native_workspace: bool) -> &'static str {
+    if native_workspace {
+        "icons/folder.svg"
+    } else {
+        "icons/git_worktree.svg"
+    }
+}
+
+fn project_badge_tooltip(native_workspace: bool, workdir: &std::path::Path) -> SharedString {
+    let workdir = crate::view::path_display::home_relative_display(workdir);
+    let action = if native_workspace {
+        tr("Workspace management")
+    } else {
+        tr("Switch worktree")
+    };
+    format!("{action}\n{workdir}").into()
+}
 
 // The main window supports widths down to 820 design pixels. At that size the
 // branch/upstream run and the fixed actions on the right cannot all retain full
-// text. Pull/Push retain their labels because they describe the remote
-// operation beside the upstream badge, except in compact mode at Comfortable or
-// Spacious density, where every control is wider and only icons still fit.
-// Only compact mode hides the remaining action labels; condensed mode keeps
-// them while using tighter spacing.
+// text. Compact mode keeps the operation icons and tracking counts reachable;
+// condensed mode restores labels while using tighter spacing.
 // Tooltips keep omitted labels available in compact mode.
 const COMPACT_ACTION_BAR_MAX_WIDTH_PX: f32 = 1120.0;
 const CONDENSED_ACTION_BAR_MAX_WIDTH_PX: f32 = 1400.0;
@@ -78,18 +106,46 @@ pub(in super::super) fn action_bar_density(
     }
 }
 
-/// The narrowest tier at a density above Compact: Pull and Push drop their
-/// labels (their tooltips name them) and badges truncate sooner.
-fn tight_action_bar(density: ActionBarDensity, ui_density: crate::appearance::UiDensity) -> bool {
-    density == ActionBarDensity::Compact && ui_density != crate::appearance::UiDensity::Compact
+/// At the narrowest tier, reserve space for each real action before its label.
+/// Tooltips keep the operation names available at every user density.
+fn tight_action_bar(density: ActionBarDensity, _ui_density: crate::appearance::UiDensity) -> bool {
+    density == ActionBarDensity::Compact
 }
 
 fn tight_badge_label_max_chars(ui_density: crate::appearance::UiDensity) -> usize {
     match ui_density {
         crate::appearance::UiDensity::Compact => COMPACT_BADGE_LABEL_MAX_CHARS,
         crate::appearance::UiDensity::Comfortable => 7,
-        crate::appearance::UiDensity::Spacious => 5,
+        crate::appearance::UiDensity::Spacious => 3,
     }
+}
+
+fn primary_action_label(tight: bool, label: &'static str) -> &'static str {
+    if tight { "" } else { tr(label) }
+}
+
+fn badge_label_limit(density: ActionBarDensity, metrics: crate::appearance::Appearance) -> usize {
+    match density {
+        ActionBarDensity::Compact if tight_action_bar(density, metrics.density) => {
+            tight_badge_label_max_chars(metrics.density)
+        }
+        ActionBarDensity::Compact => COMPACT_BADGE_LABEL_MAX_CHARS,
+        ActionBarDensity::Condensed => CONDENSED_BADGE_LABEL_MAX_CHARS,
+        ActionBarDensity::Wide => BADGE_LABEL_MAX_CHARS,
+    }
+}
+
+fn badge_min_width(tight: bool, metrics: crate::appearance::Appearance) -> f32 {
+    // Picker badges yield before actions while retaining their icon/ellipsis.
+    if tight {
+        50.0 + (metrics.ui_font_size_px as f32 - 16.0).max(0.0)
+    } else {
+        metrics.row_height(22.0, 32.0) + 28.0
+    }
+}
+
+fn merge_abort_label(dense: bool) -> &'static str {
+    if dense { "Abort" } else { "Abort merge" }
 }
 
 /// Branch and Stash name themselves unless the bar is compact, or
@@ -111,7 +167,7 @@ pub(in super::super) fn action_bar_height<C>(cx: &mut C) -> Pixels
 where
     C: std::borrow::BorrowMut<gpui::App>,
 {
-    crate::ui_scale::UiScale::current(cx).row_height(ACTION_BAR_HEIGHT_PX, 44.0)
+    crate::ui_scale::UiScale::current(cx).px(66.0)
 }
 
 /// Longest badge label offered to layout. Badges can shrink further when the
@@ -259,6 +315,7 @@ pub(in super::super) struct ActionBarView {
     state: Arc<AppState>,
     active_repo_index: ActiveRepoIndex,
     _ui_model_subscription: gpui::Subscription,
+    _workspace_subscription: gpui::Subscription,
     root_view: WeakEntity<GitCometView>,
     notify_fingerprint: u64,
     active_context_menu_invoker: Option<SharedString>,
@@ -335,6 +392,8 @@ impl ActionBarView {
             state,
             active_repo_index: ui_model.read(cx).active_repo_index.clone(),
             _ui_model_subscription: subscription,
+            _workspace_subscription: cx
+                .observe_global::<crate::workspaces::WorkspaceManager>(|_, cx| cx.notify()),
             root_view,
             notify_fingerprint,
             active_context_menu_invoker: None,
@@ -458,7 +517,7 @@ impl ActionBarView {
             .h_full();
         let history = (
             None,
-            SharedString::from("History"),
+            SharedString::from(tr("History")),
             Some(SharedString::from("icons/history.svg")),
         );
         let entries = std::iter::once(history).chain(
@@ -560,6 +619,24 @@ impl ActionBarView {
         self.state.active_repo
     }
 
+    fn project_sync_action(
+        &self,
+        mode: crate::view::workspace_sync::SyncMode,
+        anchor: Option<Point<Pixels>>,
+        window: &mut Window,
+        cx: &mut gpui::Context<Self>,
+    ) {
+        let Some(repo) = self.active_repo() else {
+            return;
+        };
+        let request =
+            crate::view::workspace_sync::ProjectSyncRequest::new(repo, mode, anchor, window, cx);
+        let root = self.root_view.clone();
+        window.defer(cx, move |window, cx| {
+            let _ = root.request(RootRequest::SyncProject(request), Some(window), cx);
+        });
+    }
+
     fn active_repo(&self) -> Option<&RepoState> {
         self.active_repo_index.get(&self.state)
     }
@@ -575,6 +652,28 @@ impl ActionBarView {
         let _ = self
             .root_view
             .request(RootRequest::OpenPopoverAt(kind, anchor), Some(window), cx);
+    }
+
+    fn open_project_picker(
+        &mut self,
+        repo_id: RepoId,
+        bounds: Bounds<Pixels>,
+        window: &mut Window,
+        cx: &mut gpui::Context<Self>,
+    ) {
+        if crate::workspaces::native_workspaces_enabled(cx) {
+            let _ = self
+                .root_view
+                .request(RootRequest::OpenWorkspaceManager, Some(window), cx);
+        } else {
+            self.open_popover_for_bounds(
+                PopoverKind::worktree(repo_id, WorktreePopoverKind::BadgePicker)
+                    .invoked_by("worktree_badge".into()),
+                bounds,
+                window,
+                cx,
+            );
+        }
     }
 
     fn open_popover_for_bounds(
@@ -613,21 +712,14 @@ impl BarItemOwner for ActionBarView {
         // Comfortable and Spacious widen every control, so the narrowest
         // tier, which just fits at Compact, has to shed more.
         let tight = tight_action_bar(density, theme.metrics.density);
-        let badge_label_max_chars = match density {
-            ActionBarDensity::Compact if tight => {
-                tight_badge_label_max_chars(theme.metrics.density)
-            }
-            ActionBarDensity::Compact => COMPACT_BADGE_LABEL_MAX_CHARS,
-            ActionBarDensity::Condensed => CONDENSED_BADGE_LABEL_MAX_CHARS,
-            ActionBarDensity::Wide => BADGE_LABEL_MAX_CHARS,
-        };
+        let badge_chars = badge_label_limit(density, theme.metrics);
         let beside_view_tabs = self.view_tabs.is_some()
             && items
                 .location(BuiltinBarItem::RepositoryViews)
                 .is_action_bar();
         let action_label = |label: &'static str| {
             if action_bar {
-                secondary_action_label(density, beside_view_tabs, label)
+                secondary_action_label(density, beside_view_tabs, tr(label))
             } else {
                 ""
             }
@@ -648,14 +740,9 @@ impl BarItemOwner for ActionBarView {
         };
         let action_group_gap = gap(4.0, 8.0, 6.0);
         let tracking_action_gap = gap(2.0, 4.0, 6.0);
-        // Text in the three picker badges gives way before actions do. Keep
-        // enough room for the icon and an ellipsis even at the narrowest size.
-        let badge_min_width = scaled_px(theme.metrics.row_height(22.0, 32.0) + 28.0);
-        let merge_abort_label = if dense_spacing {
-            "Abort"
-        } else {
-            "Abort merge"
-        };
+        let badge_pad = scaled_px(components::ICON_PAD_X_PX);
+        let badge_min_width = scaled_px(badge_min_width(tight, theme.metrics));
+        let merge_abort_label = merge_abort_label(dense_spacing);
         let icon_primary = theme.colors.accent.foreground;
         let icon_muted = with_alpha(
             theme.colors.accent.foreground,
@@ -841,39 +928,37 @@ impl BarItemOwner for ActionBarView {
             .child(nav_back)
             .child(nav_forward);
 
-        // Workspace (worktree) and branch badges show the current state at a
-        // glance, with each opening a filterable picker.
+        // Native workspaces manage projects, rather than exposing linked Git
+        // directories as if they were the workspace's project list.
+        let native_workspace = crate::workspaces::native_workspaces_enabled(cx);
         let worktree_badge = self.active_repo().map(|repo| {
             let repo_id = repo.id;
-            let label = truncate_badge_label_to(
-                &crate::view::path_display::repo_path_name(&repo.spec.workdir),
-                badge_label_max_chars,
-            );
-            let workdir = crate::view::path_display::home_relative_display(&repo.spec.workdir);
+            let label = project_badge_label(&repo.spec.workdir, window, cx, badge_chars);
+            let tooltip = project_badge_tooltip(native_workspace, &repo.spec.workdir);
             let invoker: SharedString = "worktree_badge".into();
             let is_active = active_invoker
                 .as_ref()
                 .is_some_and(|id| id.as_ref() == invoker.as_ref());
             components::Button::new("worktree_badge", label.clone())
                 .truncate_label()
-                .start_slot(icon("icons/git_worktree.svg", icon_primary))
+                .start_slot(icon(project_badge_icon(native_workspace), icon_primary))
                 .style(components::ButtonStyle::Subtle)
                 .open(is_active)
                 .selected_bg(menu_selected_bg)
                 .on_click_with_bounds(theme, cx, move |this, _e, bounds, window, cx| {
-                    this.open_popover_for_bounds(
-                        (PopoverKind::worktree(repo_id, WorktreePopoverKind::BadgePicker))
-                            .invoked_by(invoker.clone()),
-                        bounds,
-                        window,
-                        cx,
-                    );
+                    this.open_project_picker(repo_id, bounds, window, cx);
                 })
                 .min_w(badge_min_width)
+                .when(tight, |button| button.px(badge_pad))
                 .debug_selector(|| "worktree_badge".to_string())
-                .gitcomet_tooltip(theme, format!("Switch worktree\n{workdir}").into())
+                .gitcomet_tooltip(theme, tooltip)
         });
 
+        let native_branch_controls = self
+            .active_repo()
+            .filter(|repo| !repo.is_bare())
+            .and_then(|repo| branches::native_project(repo, window, cx))
+            .is_some();
         let branch_badge = self.active_repo().and_then(|repo| {
             let Loadable::Ready(head) = &repo.head_branch else {
                 return None;
@@ -885,104 +970,99 @@ impl BarItemOwner for ActionBarView {
             // commits made here propagate to the base via git-annex.
             let adjusted = gitcomet_core::annex::adjusted_branch(head);
             let label: SharedString = if detached {
-                "detached".into()
+                tr("Detached HEAD").into()
             } else if let Some((base, mode)) = adjusted {
-                truncate_badge_label_to(&format!("{base} · adjusted ({mode})"), badge_label_max_chars)
+                truncate_badge_label_to(&format!("{base} · adjusted ({mode})"), badge_chars)
             } else {
-                truncate_badge_label_to(head, badge_label_max_chars)
+                truncate_badge_label_to(head, badge_chars)
             };
             let invoker: SharedString = "branch_badge".into();
             let is_active = active_invoker
                 .as_ref()
                 .is_some_and(|id| id.as_ref() == invoker.as_ref());
-            let tooltip: SharedString = if repo.is_bare() {
-                format!("HEAD: {head}\n{}", gitcomet_core::domain::WORKING_TREE_REQUIRED_MESSAGE).into()
-            } else if detached {
-                "Detached HEAD — click to check out a branch".into()
-            } else if let Some((base, _)) = adjusted {
-                format!("On git-annex adjusted branch {head}; commits propagate to {base} through git-annex sync, pull and push").into()
+            let tooltip = branches::branch_tooltip(repo);
+            let button = components::Button::new("branch_badge", label)
+                .truncate_label()
+                .start_slot(icon("icons/git_branch.svg", icon_primary));
+            let button = if native_branch_controls {
+                button.end_slot(icon("icons/chevron_down.svg", icon_primary))
             } else {
-                format!("On branch {head} — click to switch").into()
+                button
             };
             Some(
-                components::Button::new("branch_badge", label)
-                    .truncate_label()
-                    .start_slot(icon("icons/git_branch.svg", icon_primary))
+                button
                     .style(components::ButtonStyle::Subtle)
                     .open(is_active)
                     .selected_bg(menu_selected_bg)
                     .disabled(repo.is_bare())
                     .on_click_with_bounds(theme, cx, move |this, _e, bounds, window, cx| {
-                        this.open_popover_for_bounds(
-                            (PopoverKind::BranchPicker {
-                                purpose: BranchPickerPurpose::Checkout,
-                            })
-                            .invoked_by(invoker.clone()),
-                            bounds,
-                            window,
-                            cx,
-                        );
+                        this.open_current_branch_picker(bounds, invoker.clone(), window, cx);
                     })
                     .min_w(badge_min_width)
+                    .when(tight, |button| button.px(badge_pad))
                     .debug_selector(|| "branch_badge".to_string())
                     .gitcomet_tooltip(theme, tooltip),
             )
         });
 
-        let upstream_badge = self.active_repo().and_then(|repo| {
-            let (branch, upstream) = upstream_badge_state(&repo.head_branch, &repo.branches)?;
-            let has_upstream = upstream.is_some();
-            let repo_id = repo.id;
-            let local_branch = branch.to_string();
-            let label = upstream
-                .as_deref()
-                .map(|upstream| truncate_badge_label_to(upstream, badge_label_max_chars))
-                .unwrap_or_else(|| "No upstream".into());
-            let badge_color = if has_upstream {
-                icon_primary
-            } else {
-                theme.colors.foreground.secondary
-            };
-            let tooltip: SharedString = upstream.as_deref().map_or_else(
-                || "No upstream branch configured\nClick to select one".into(),
-                |upstream| {
-                    format!("Tracking upstream {upstream}\nClick to change or unlink").into()
-                },
-            );
-            let invoker: SharedString = "upstream_badge".into();
-            let is_active = active_invoker
-                .as_ref()
-                .is_some_and(|id| id.as_ref() == invoker.as_ref());
-            Some(
-                components::Button::new("upstream_badge", label)
-                    .truncate_label()
-                    .start_slot(icon("icons/cloud.svg", badge_color))
-                    .style(components::ButtonStyle::Subtle)
-                    .text_color(if has_upstream {
-                        theme.colors.foreground.primary
-                    } else {
-                        theme.colors.foreground.secondary
-                    })
-                    .open(is_active)
-                    .selected_bg(menu_selected_bg)
-                    .on_click_with_bounds(theme, cx, move |this, _e, bounds, window, cx| {
-                        this.open_popover_for_bounds(
-                            (PopoverKind::UpstreamPicker {
-                                repo_id,
-                                branch: local_branch.clone(),
-                            })
-                            .invoked_by(invoker.clone()),
-                            bounds,
-                            window,
-                            cx,
-                        );
-                    })
-                    .min_w(badge_min_width)
-                    .debug_selector(|| "upstream_badge".to_string())
-                    .gitcomet_tooltip(theme, tooltip),
-            )
-        });
-        let upstream_arrow = upstream_badge.is_some().then(|| {
+        let upstream_badge = self
+            .active_repo()
+            .filter(|_| !native_branch_controls)
+            .and_then(|repo| {
+                let (branch, upstream) = upstream_badge_state(&repo.head_branch, &repo.branches)?;
+                let has_upstream = upstream.is_some();
+                let repo_id = repo.id;
+                let local_branch = branch.to_string();
+                let label = upstream
+                    .as_deref()
+                    .map(|upstream| truncate_badge_label_to(upstream, badge_chars))
+                    .unwrap_or_else(|| "No upstream".into());
+                let badge_color = if has_upstream {
+                    icon_primary
+                } else {
+                    theme.colors.foreground.secondary
+                };
+                let tooltip: SharedString = upstream.as_deref().map_or_else(
+                    || "No upstream branch configured\nClick to select one".into(),
+                    |upstream| {
+                        format!("Tracking upstream {upstream}\nClick to change or unlink").into()
+                    },
+                );
+                let invoker: SharedString = "upstream_badge".into();
+                let is_active = active_invoker
+                    .as_ref()
+                    .is_some_and(|id| id.as_ref() == invoker.as_ref());
+                Some(
+                    components::Button::new("upstream_badge", label)
+                        .truncate_label()
+                        .start_slot(icon("icons/cloud.svg", badge_color))
+                        .style(components::ButtonStyle::Subtle)
+                        .text_color(if has_upstream {
+                            theme.colors.foreground.primary
+                        } else {
+                            theme.colors.foreground.secondary
+                        })
+                        .open(is_active)
+                        .selected_bg(menu_selected_bg)
+                        .on_click_with_bounds(theme, cx, move |this, _e, bounds, window, cx| {
+                            this.open_popover_for_bounds(
+                                (PopoverKind::UpstreamPicker {
+                                    repo_id,
+                                    branch: local_branch.clone(),
+                                })
+                                .invoked_by(invoker.clone()),
+                                bounds,
+                                window,
+                                cx,
+                            );
+                        })
+                        .min_w(badge_min_width)
+                        .when(tight, |button| button.px(badge_pad))
+                        .debug_selector(|| "upstream_badge".to_string())
+                        .gitcomet_tooltip(theme, tooltip),
+                )
+            });
+        let upstream_arrow = (upstream_badge.is_some() && !tight).then(|| {
             div()
                 .debug_selector(|| "upstream_arrow".to_string())
                 .flex()
@@ -1000,14 +1080,15 @@ impl BarItemOwner for ActionBarView {
         } else {
             icon_muted
         };
-        let mut pull_main = components::Button::new("pull_main", if tight { "" } else { "Pull" })
-            .busy(pull_loading)
-            .start_slot(if pull_loading {
-                spinner(("pull_spinner", active_repo_key), pull_color)
-            } else {
-                icon("icons/arrow_down.svg", pull_color).into()
-            })
-            .style(components::ButtonStyle::Subtle);
+        let mut pull_main =
+            components::Button::new("pull_main", primary_action_label(tight, "Pull"))
+                .busy(pull_loading)
+                .start_slot(if pull_loading {
+                    spinner(("pull_spinner", active_repo_key), pull_color)
+                } else {
+                    icon("icons/arrow_down.svg", pull_color).into()
+                })
+                .style(components::ButtonStyle::Subtle);
         if pull_count > 0 {
             pull_main = pull_main.end_slot(count_badge(pull_count, pull_color));
         }
@@ -1017,9 +1098,14 @@ impl BarItemOwner for ActionBarView {
             .as_ref()
             .is_some_and(|id| id.as_ref() == pull_picker_invoker.as_ref());
         let pull_tracking_branch_name = tracking_branch_name.clone();
-        let pull_unavailable = self
-            .active_repo()
-            .and_then(|repo| pull_unavailable_reason(repo, &self.state.large_file_settings));
+        let pull_unavailable = self.active_repo().and_then(|repo| {
+            crate::view::workspace_sync::project_pull_unavailable_reason(
+                repo,
+                &self.state.large_file_settings,
+                window.window_handle().window_id(),
+                cx,
+            )
+        });
         let pull_available = self.active_repo().is_some() && pull_unavailable.is_none();
         let pull_menu_icon_color = if pull_picker_active {
             theme.colors.accent.foreground
@@ -1042,18 +1128,13 @@ impl BarItemOwner for ActionBarView {
                     pull_menu,
                     theme,
                     cx,
-                    |this, _e, _w, _cx| {
-                        let Some(repo) = this.active_repo() else {
-                            return;
-                        };
-                        let repo_id = repo.id;
-                        if pull_unavailable_reason(repo, &this.state.large_file_settings).is_none()
-                        {
-                            this.store.dispatch(Msg::Pull {
-                                repo_id,
-                                mode: PullMode::Default,
-                            });
-                        }
+                    |this, _e, window, cx| {
+                        this.project_sync_action(
+                            crate::view::workspace_sync::SyncMode::Update,
+                            None,
+                            window,
+                            cx,
+                        )
                     },
                     move |this, _e, bounds, window, cx| {
                         this.open_popover_for_bounds(
@@ -1080,14 +1161,15 @@ impl BarItemOwner for ActionBarView {
         } else {
             icon_muted
         };
-        let mut push_main = components::Button::new("push_main", if tight { "" } else { "Push" })
-            .busy(push_loading)
-            .start_slot(if push_loading {
-                spinner(("push_spinner", active_repo_key), push_color)
-            } else {
-                icon("icons/arrow_up.svg", push_color).into()
-            })
-            .style(components::ButtonStyle::Subtle);
+        let mut push_main =
+            components::Button::new("push_main", primary_action_label(tight, "Push"))
+                .busy(push_loading)
+                .start_slot(if push_loading {
+                    spinner(("push_spinner", active_repo_key), push_color)
+                } else {
+                    icon("icons/arrow_up.svg", push_color).into()
+                })
+                .style(components::ButtonStyle::Subtle);
         if push_count > 0 {
             push_main = push_main.end_slot(count_badge(push_count, push_color));
         }
@@ -1123,24 +1205,12 @@ impl BarItemOwner for ActionBarView {
                     theme,
                     cx,
                     |this, e, window, cx| {
-                        let Some(repo) = this.active_repo() else {
-                            return;
-                        };
-                        let repo_id = repo.id;
-                        match push_request(repo, &this.state.large_file_settings) {
-                            PushRequest::Push => this.store.dispatch(Msg::Push { repo_id }),
-                            PushRequest::SetUpstream { remote } => this.open_popover_at(
-                                PopoverKind::PushSetUpstreamPrompt {
-                                    repo_id,
-                                    remote,
-                                    configure_only_for: None,
-                                },
-                                e.position(),
-                                window,
-                                cx,
-                            ),
-                            PushRequest::NoRemotes | PushRequest::NotReady => {}
-                        }
+                        this.project_sync_action(
+                            crate::view::workspace_sync::SyncMode::Push,
+                            Some(e.position()),
+                            window,
+                            cx,
+                        )
                     },
                     move |this, _e, bounds, window, cx| {
                         this.open_popover_for_bounds(
@@ -1264,7 +1334,7 @@ impl BarItemOwner for ActionBarView {
             let is_active = active_invoker.as_deref() == Some(invoker.as_ref());
             items.push(
                 BuiltinBarItem::RepositoryMode,
-                components::Button::new("repository_mode_badge", "Git Bare")
+                components::Button::new("repository_mode_badge", crate::i18n::tr("Git Bare"))
                     .style(components::ButtonStyle::Subtle)
                     .open(is_active)
                     .selected_bg(menu_selected_bg)
@@ -1332,7 +1402,7 @@ impl BarItemOwner for ActionBarView {
                                     .text_size(theme.ui_text(12.0))
                                     .text_color(theme.colors.status.warning.foreground)
                                     .font_weight(FontWeight::BOLD)
-                                    .child("MERGING"),
+                                    .child(crate::i18n::tr("MERGING")),
                             )
                             .child(
                                 components::Button::new("abort_merge", merge_abort_label)
@@ -1373,7 +1443,7 @@ impl BarItemOwner for ActionBarView {
                                     .child(banner.label),
                             )
                             .child(
-                                components::Button::new(banner.abort_id, "Abort")
+                                components::Button::new(banner.abort_id, crate::i18n::tr("Abort"))
                                     .style(components::ButtonStyle::Danger)
                                     .disabled(is_bare || sequencer_step_busy)
                                     .on_click(theme, cx, |this, e: &ClickEvent, window, cx| {
@@ -1399,31 +1469,31 @@ impl BarItemOwner for ActionBarView {
                                     }),
                             )
                             .child(
-                                components::Button::new(banner.continue_id, "Continue")
-                                    .style(components::ButtonStyle::Outlined)
-                                    .disabled(
-                                        is_bare
-                                            || rebase_has_unstaged_conflicts
-                                            || sequencer_step_busy,
-                                    )
-                                    .on_click(theme, cx, |this, _e, _w, _cx| {
-                                        if let Some(repo_id) = this.active_repo_id() {
-                                            this.store.dispatch(Msg::RebaseContinue { repo_id });
-                                        }
-                                    })
-                                    .gitcomet_tooltip(
-                                        theme,
-                                        if is_bare {
-                                            gitcomet_core::domain::WORKING_TREE_REQUIRED_MESSAGE
-                                                .into()
-                                        } else if sequencer_step_busy {
-                                            SEQUENCER_BUSY_TOOLTIP.into()
-                                        } else if rebase_has_unstaged_conflicts {
-                                            "Resolve all conflicts before continuing".into()
-                                        } else {
-                                            banner.continue_tooltip.into()
-                                        },
-                                    ),
+                                components::Button::new(
+                                    banner.continue_id,
+                                    crate::i18n::tr("Continue"),
+                                )
+                                .style(components::ButtonStyle::Outlined)
+                                .disabled(
+                                    is_bare || rebase_has_unstaged_conflicts || sequencer_step_busy,
+                                )
+                                .on_click(theme, cx, |this, _e, _w, _cx| {
+                                    if let Some(repo_id) = this.active_repo_id() {
+                                        this.store.dispatch(Msg::RebaseContinue { repo_id });
+                                    }
+                                })
+                                .gitcomet_tooltip(
+                                    theme,
+                                    if is_bare {
+                                        gitcomet_core::domain::WORKING_TREE_REQUIRED_MESSAGE.into()
+                                    } else if sequencer_step_busy {
+                                        SEQUENCER_BUSY_TOOLTIP.into()
+                                    } else if rebase_has_unstaged_conflicts {
+                                        "Resolve all conflicts before continuing".into()
+                                    } else {
+                                        banner.continue_tooltip.into()
+                                    },
+                                ),
                             ),
                     )
                 });
@@ -1513,8 +1583,10 @@ impl Render for ActionBarView {
             .flex()
             .items_center()
             .justify_between()
-            .px(scale.px(if dense { 4.0 } else { 8.0 }))
-            .bg(theme.colors.surface.chrome)
+            .px(scale.px(20.0))
+            .bg(theme.colors.surface.canvas)
+            .border_b_1()
+            .border_color(theme.colors.stroke.subtle)
             .child(
                 div()
                     .debug_selector(|| "left_action_group".to_string())

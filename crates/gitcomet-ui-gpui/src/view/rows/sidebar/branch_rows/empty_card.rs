@@ -66,7 +66,7 @@ impl SidebarPaneView {
                     .whitespace_nowrap()
                     .font_weight(FontWeight::MEDIUM)
                     .text_color(theme.colors.foreground.primary)
-                    .child(title),
+                    .child(crate::i18n::tr(title)),
             );
         // The outline's bottom edge sits inside the last slot.
         let has_action = section.has_action();
@@ -76,9 +76,14 @@ impl SidebarPaneView {
             } else {
                 row_height - px(1.0)
             })
-            .child(div().line_clamp(1).whitespace_nowrap().child(detail));
+            .child(
+                div()
+                    .line_clamp(1)
+                    .whitespace_nowrap()
+                    .child(crate::i18n::tr(detail)),
+            );
         let action_line = line().h(row_height - px(1.0)).child(
-            components::Button::new(format!("empty_card_action_{}", ix), action)
+            components::Button::new(format!("empty_card_action_{}", ix), crate::i18n::tr(action))
                 .start_slot(ctx.svg_icon("icons/plus.svg", theme.colors.foreground.primary, 12.0))
                 .on_click(theme, cx, move |this, e, window, cx| {
                     let command = match section {

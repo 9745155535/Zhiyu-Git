@@ -909,13 +909,13 @@ fn built_in_themes_load_from_embedded_json() {
         with_alpha(gpui::rgba(0x4f8ef7ff), 0.74)
     );
     assert_eq!(light.colors.surface.canvas, gpui::rgba(0xffffffff));
-    assert_eq!(light.colors.surface.panel, gpui::rgba(0xf2f4f7ff));
-    assert_eq!(light.colors.surface.raised, gpui::rgba(0xf8fafcff));
-    assert_eq!(light.colors.surface.chrome, gpui::rgba(0xdfe3eaff));
-    assert_eq!(light.colors.stroke.default, gpui::rgba(0xaeb7c4ff));
+    assert_eq!(light.colors.surface.panel, gpui::rgba(0xf9faffff));
+    assert_eq!(light.colors.surface.raised, gpui::rgba(0xfdfdfeff));
+    assert_eq!(light.colors.surface.chrome, gpui::rgba(0xf5f7fbff));
+    assert_eq!(light.colors.stroke.default, gpui::rgba(0xd0d9e9ff));
     assert_eq!(light.colors.foreground.primary, gpui::rgba(0x111827ff));
     assert_eq!(light.colors.foreground.secondary, gpui::rgba(0x465166ff));
-    assert_eq!(light.colors.accent.foreground, gpui::rgba(0x365bb7ff));
+    assert_eq!(light.colors.accent.foreground, gpui::rgba(0x2e5bffff));
     assert_eq!(
         light.colors.scrollbar.thumb_hover,
         with_alpha(gpui::rgba(0x465166ff), 0.52)
@@ -1065,7 +1065,7 @@ fn built_in_amber_dark_theme_loads_from_embedded_json() {
     assert_eq!(theme.syntax.keyword, gpui::rgba(0xe3a64bff));
     assert_eq!(theme.syntax.function, gpui::rgba(0x6cb8e8ff));
     assert_eq!(theme.radii.panel, 8.0);
-    assert_eq!(theme.radii.row, 4.0);
+    assert_eq!(theme.radii.row, 6.0);
     assert_eq!(
         theme_label(AMBER_DARK_THEME_KEY),
         Some("Amber Dark".to_string())
@@ -1153,8 +1153,8 @@ fn bundled_dark_themes_share_the_darker_canvas_and_compact_radii() {
             "{key}"
         );
         assert_eq!(theme.radii.panel, 8.0, "{key}");
-        assert_eq!(theme.radii.row, 4.0, "{key}");
-        assert_eq!(theme.radii.control, 4.0, "{key}");
+        assert_eq!(theme.radii.row, 6.0, "{key}");
+        assert_eq!(theme.radii.control, 6.0, "{key}");
         assert_eq!(theme.radii.popover, 8.0, "{key}");
         assert_eq!(theme.radii.window, 8.0, "{key}");
     }

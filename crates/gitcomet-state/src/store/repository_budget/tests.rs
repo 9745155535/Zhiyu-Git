@@ -163,7 +163,7 @@ fn pending_operation_prompts_pin_only_their_repository_until_dismissed() {
     for operation in [
         AuthRetryOperation::RepoCommand {
             repo_id: id,
-            command: crate::msg::RepoCommandKind::Push,
+            command: crate::msg::RepoCommandKind::Push { checked: None },
         },
         AuthRetryOperation::SafePushAfterCommit {
             repo_id: id,

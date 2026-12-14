@@ -235,12 +235,23 @@ pub(in crate::view) fn save_error_report(
         || path.display().to_string(),
         |name| name.to_string_lossy().into_owned(),
     );
-    let mut report = ErrorReport::message(
-        Some(repo_id),
+    let message = if crate::i18n::is_chinese() {
+        let reason = match error {
+            SaveEncodeError::Unwritable(encoding) => {
+                format!("无法按 {encoding} 无损保存原始字节。")
+            }
+            SaveEncodeError::Unmappable(value) => format!(
+                "第 {} 行、第 {} 列的字符 {:?} 无法用 {} 编码。",
+                value.line, value.column, value.ch, value.encoding
+            ),
+        };
+        format!("无法保存 {name}\n\n{reason}请在编码菜单的“按指定编码保存”中选择其他编码。")
+    } else {
         format!(
             "Couldn't save {name}\n\n{error} Choose another encoding under “Save with encoding” in the encoding menu."
-        ),
-    );
+        )
+    };
+    let mut report = ErrorReport::message(Some(repo_id), message);
     if editor {
         report = report.with_action(ErrorAction::SaveEditorAs {
             repo_id,
@@ -1941,12 +1952,12 @@ impl DiffRenderer {
             return div().flex().flex_col().p_4().gap_2()
                 .child(components::empty_state(theme, "Edit", message))
                 .when(self.file_editor_dirty(), |d| d.child(div().flex().gap_2()
-                    .child(components::Button::new("editor_keep_buffer", "Return to buffer").on_click(theme, cx, |this, _, _, cx| { if let Some(document) = this.editor_documents.active() { document.dismiss_error(cx); } cx.notify(); }))
-                    .child(components::Button::new("editor_reload_disk", "Reload disk contents…").on_click(theme, cx, |_, _, window, cx| {
+                    .child(components::Button::new("editor_keep_buffer", crate::i18n::tr("Return to buffer")).on_click(theme, cx, |this, _, _, cx| { if let Some(document) = this.editor_documents.active() { document.dismiss_error(cx); } cx.notify(); }))
+                    .child(components::Button::new("editor_reload_disk", crate::i18n::tr("Reload disk contents…")).on_click(theme, cx, |_, _, window, cx| {
                         let answer = window.prompt(gpui::PromptLevel::Warning, "Discard this buffer and reload?", None, &[gpui::PromptButton::cancel("Cancel"), gpui::PromptButton::new("Reload")], cx);
                         cx.spawn_in(window, async move |view, cx| { if answer.await.ok() == Some(1) { let _ = view.update_in(cx, |this, _, cx| this.discard_file_editor_buffer(cx)); } }).detach();
                     }))
-                    .child(components::Button::new("editor_replace_disk", "Replace disk contents…").on_click(theme, cx, |_, _, window, cx| {
+                    .child(components::Button::new("editor_replace_disk", crate::i18n::tr("Replace disk contents…")).on_click(theme, cx, |_, _, window, cx| {
                         let answer = window.prompt(gpui::PromptLevel::Warning, "Replace the current disk contents?", Some("This replaces the version saved by another editor."), &[gpui::PromptButton::cancel("Cancel"), gpui::PromptButton::new("Replace")], cx);
                         cx.spawn_in(window, async move |view, cx| { if answer.await.ok() == Some(1) { let _ = view.update_in(cx, |this, _, cx| {
                             this.stash_current_file_editor_buffer(cx);

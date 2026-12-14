@@ -1,14 +1,34 @@
 use super::super::path_display;
 use super::super::*;
+use crate::i18n::tr;
 use crate::view::gitcomet_view_requests::{RootRequest, RootRequests as _};
 use crate::view::pending_commit::PendingCommit;
 use gitcomet_core::history_find::HistoryFindQuery;
 use rustc_hash::FxHasher;
 use std::hash::{Hash, Hasher};
 
+mod commit_preview;
 mod file_lists;
+pub(in crate::view) use commit_preview::CommitPreviewRequest;
 mod review;
 mod review_search;
+
+fn commit_details_text_input(
+    scroll: ScrollHandle,
+    window: &mut Window,
+    cx: &mut gpui::Context<components::TextInput>,
+) -> components::TextInput {
+    let mut input = components::TextInput::new(
+        components::TextInputOptions::selectable_multiline(),
+        window,
+        cx,
+    );
+    // Window long messages through the same scroll handle used by the view.
+    input.set_vertical_scroll_handle(Some(scroll));
+    input.set_display_text(cx);
+    input.set_vertical_padding(Some(0.0), cx);
+    input
+}
 
 /// A commit message being edited in the commit details. Kept only while that
 /// commit stays the one shown.
@@ -118,12 +138,16 @@ pub(in super::super) struct DetailsPaneView {
         review::ReviewRow,
         usize,
     )>,
+    commit_preview: commit_preview::CommitPreviewState,
+    _commit_preview_catalog_subscription: gpui::Subscription,
     pub(in crate::view) review_search_input: Entity<components::TextInput>,
     /// The file filter bar's own layout: its width tier and overflow menu.
     pub(in crate::view) review_search_bar: std::rc::Rc<components::QuickSearchState>,
     review_search_list: Option<(RepoId, crate::view::rows::FileListId)>,
     _review_search_subscription: gpui::Subscription,
     pub(in crate::view) review_details_dismissed: bool,
+    pub(in crate::view) commit_metadata_expanded: Option<(RepoId, CommitId)>,
+    pub(in crate::view) commit_file_filter_open: bool,
 
     pub(in super::super) untracked_scroll: UniformListScrollHandle,
     pub(in super::super) unstaged_scroll: UniformListScrollHandle,
@@ -389,11 +413,13 @@ impl DetailsPaneView {
         }
         if next_fingerprint == self.notify_fingerprint {
             self.state = next;
+            self.reconcile_commit_preview(cx);
             return;
         }
 
         self.notify_fingerprint = next_fingerprint;
         self.apply_state_snapshot(next, cx);
+        self.reconcile_commit_preview(cx);
         cx.notify();
     }
 
@@ -430,7 +456,7 @@ impl DetailsPaneView {
         let commit_message_input = cx.new(|cx| {
             let mut input = components::TextInput::new(
                 components::TextInputOptions {
-                    placeholder: "What changed and why".into(),
+                    placeholder: crate::i18n::tr("What changed and why").into(),
                     multiline: true,
                     soft_wrap: true,
                     // The commit box draws the card around the input.
@@ -449,23 +475,13 @@ impl DetailsPaneView {
             input
         });
 
-        let commit_details_message_input = cx.new(|cx| {
-            let mut input = components::TextInput::new(
-                components::TextInputOptions::selectable_multiline(),
-                window,
-                cx,
-            );
-            // The message scrolls inside a capped container. Without its
-            // handle the input treats all of its height as visible and shapes
-            // every line of a long message when a commit is selected.
-            input.set_vertical_scroll_handle(Some(commit_scroll.clone()));
-            input
-        });
+        let commit_details_message_input =
+            cx.new(|cx| commit_details_text_input(commit_scroll.clone(), window, cx));
         let commit_reword_scroll = ScrollHandle::new();
         let commit_reword_input = cx.new(|cx| {
             let mut input = components::TextInput::new(
                 components::TextInputOptions {
-                    placeholder: "Enter commit message".into(),
+                    placeholder: tr("Enter commit message").into(),
                     multiline: true,
                     soft_wrap: true,
                     ..Default::default()
@@ -516,7 +532,7 @@ impl DetailsPaneView {
         let review_search_input = cx.new(|cx| {
             components::TextInput::new(
                 components::TextInputOptions {
-                    placeholder: "Filter files".into(),
+                    placeholder: tr("Filter files").into(),
                     chromeless: true,
                     ..Default::default()
                 },
@@ -525,39 +541,10 @@ impl DetailsPaneView {
             )
         });
         let review_search_subscription =
-            cx.observe_in(&review_search_input, window, |this, input, window, cx| {
-                let (escape, enter, down) = input.update(cx, |input, _| {
-                    (
-                        input.take_escape_pressed(),
-                        input.take_enter_pressed(),
-                        input.take_arrow_down_pressed(),
-                    )
-                });
-                let Some((repo, list)) = this.review_search_list else {
-                    return;
-                };
-                if escape {
-                    this.review_search_escape(list, window, cx);
-                    return;
-                }
-                if enter {
-                    this.review_search_step(list, true, window, cx);
-                    return;
-                }
-                if down {
-                    // Keep the filter active while reviewing its results.
-                    this.focus_review_files(Some(list), window, cx);
-                    return;
-                }
-                let query: SharedString = input.read(cx).text().trim().to_owned().into();
-                let controller = this.file_controller(repo, list);
-                if controller.borrow().query == query {
-                    return;
-                }
-                controller.borrow_mut().query = query;
-                this.review_cursor = None;
-                this.notify_commit_file_projection_dependents(cx);
-                cx.notify();
+            Self::observe_review_search(&review_search_input, window, cx);
+        let commit_preview_catalog_subscription = cx
+            .observe_global::<crate::workspaces::WorkspaceManager>(|this, cx| {
+                this.reconcile_commit_preview(cx);
             });
         let mut pane = Self {
             store,
@@ -597,11 +584,17 @@ impl DetailsPaneView {
             review_file_focus_handles: std::array::from_fn(|_| cx.focus_handle().tab_stop(true)),
             details_focus: cx.focus_handle(),
             review_cursor: None,
+            commit_preview: commit_preview::CommitPreviewState::new(
+                window.window_handle().window_id(),
+            ),
+            _commit_preview_catalog_subscription: commit_preview_catalog_subscription,
             review_search_input,
             review_search_bar: components::QuickSearchState::new(),
             review_search_list: None,
             _review_search_subscription: review_search_subscription,
             review_details_dismissed: false,
+            commit_metadata_expanded: None,
+            commit_file_filter_open: false,
             untracked_scroll: UniformListScrollHandle::default(),
             unstaged_scroll: UniformListScrollHandle::default(),
             staged_scroll: UniformListScrollHandle::default(),
@@ -661,6 +654,46 @@ impl DetailsPaneView {
 
     pub(in super::super) fn current_status_sections_bounds(&self) -> Option<Bounds<Pixels>> {
         *self.status_sections_bounds_ref.borrow()
+    }
+
+    fn observe_review_search(
+        input: &Entity<components::TextInput>,
+        window: &mut Window,
+        cx: &mut gpui::Context<Self>,
+    ) -> gpui::Subscription {
+        cx.observe_in(input, window, |this, input, window, cx| {
+            let (escape, enter, down) = input.update(cx, |input, _| {
+                (
+                    input.take_escape_pressed(),
+                    input.take_enter_pressed(),
+                    input.take_arrow_down_pressed(),
+                )
+            });
+            let Some((repo, list)) = this.review_search_list else {
+                return;
+            };
+            if escape {
+                this.review_search_escape(list, window, cx);
+                return;
+            }
+            if enter {
+                this.review_search_step(list, true, window, cx);
+                return;
+            }
+            if down {
+                this.focus_review_files(Some(list), window, cx);
+                return;
+            }
+            let query: SharedString = input.read(cx).text().trim().to_owned().into();
+            let controller = this.file_controller(repo, list);
+            if controller.borrow().query == query {
+                return;
+            }
+            controller.borrow_mut().query = query;
+            this.review_cursor = None;
+            this.notify_commit_file_projection_dependents(cx);
+            cx.notify();
+        })
     }
 
     pub(in super::super) fn current_change_tracking_stack_bounds(&self) -> Option<Bounds<Pixels>> {
@@ -777,6 +810,20 @@ impl DetailsPaneView {
             self.show_timezone,
         );
         buf
+    }
+
+    fn reset_commit_file_view(&mut self) {
+        self.commit_file_filter_open = false;
+        self.commit_file_filter = crate::view::rows::CommitFileFilter::All;
+        // A per-list layout flip lasts as long as the thing it was made for;
+        // a different commit re-reads the global default.
+        self.file_list_layout_override
+            .retain(|(_, list), _| *list != crate::view::rows::FileListId::CommitFiles);
+        self.file_controllers
+            .borrow_mut()
+            .retain(|(_, list), _| *list != crate::view::rows::FileListId::CommitFiles);
+        self.file_list_selection
+            .retain(|(_, list), _| *list != crate::view::rows::FileListId::CommitFiles);
     }
 
     fn change_tracking_height_design(&self) -> Option<f32> {
@@ -1253,16 +1300,7 @@ impl DetailsPaneView {
             self.reset_review_search(cx);
         }
         if switched_repo || switched_commit {
-            self.commit_file_filter = crate::view::rows::CommitFileFilter::All;
-            // A per-list layout flip lasts as long as the thing it was made for;
-            // a different commit re-reads the global default.
-            self.file_list_layout_override
-                .retain(|(_, list), _| *list != crate::view::rows::FileListId::CommitFiles);
-            self.file_controllers
-                .borrow_mut()
-                .retain(|(_, list), _| *list != crate::view::rows::FileListId::CommitFiles);
-            self.file_list_selection
-                .retain(|(_, list), _| *list != crate::view::rows::FileListId::CommitFiles);
+            self.reset_commit_file_view();
         }
         if switched_repo || prev_worktree_selection != next_worktree_selection {
             self.forget_file_list_view_state(crate::view::rows::FileListId::WorktreeFiles);

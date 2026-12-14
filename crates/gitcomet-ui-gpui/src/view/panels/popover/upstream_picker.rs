@@ -1,6 +1,7 @@
 //! Picker opened by the action bar's upstream badge.
 
 use super::*;
+use crate::i18n::tr;
 use gitcomet_core::domain::Upstream;
 use std::rc::Rc;
 
@@ -230,6 +231,9 @@ fn activate_branch(
     target: UpstreamTarget,
     cx: &mut gpui::Context<PopoverHost>,
 ) {
+    if !this.guard_workspace_branch_scope(cx) {
+        return;
+    }
     let Some(repo) = repo_for(this, repo_id) else {
         this.close_popover(cx);
         return;
@@ -284,6 +288,9 @@ fn create_new(
     window: &mut Window,
     cx: &mut gpui::Context<PopoverHost>,
 ) {
+    if !this.guard_workspace_branch_scope(cx) {
+        return;
+    }
     let Some(remote) = repo_for(this, repo_id).and_then(|repo| {
         can_create_new(repo, branch)
             .then(|| push_set_upstream_prompt::selected_remote(repo, "origin").unwrap_or_default())
@@ -308,6 +315,9 @@ pub(super) fn unlink(
     branch: &str,
     cx: &mut gpui::Context<PopoverHost>,
 ) {
+    if !this.guard_workspace_branch_scope(cx) {
+        return;
+    }
     let can_unlink_branch = repo_for(this, repo_id).is_some_and(|repo| can_unlink(repo, branch));
     if can_unlink_branch {
         this.store.dispatch(Msg::UnsetUpstreamBranch {
@@ -316,6 +326,14 @@ pub(super) fn unlink(
         });
     }
     this.close_popover(cx);
+}
+
+fn upstream_title(has_upstream: bool) -> &'static str {
+    tr(if has_upstream {
+        "Change Upstream"
+    } else {
+        "Set Upstream"
+    })
 }
 
 pub(super) fn panel(
@@ -338,14 +356,7 @@ pub(super) fn panel(
         .flex_col()
         .min_w(width.min_px(ui_scale))
         .max_w(width.max_px(ui_scale))
-        .child(popover_title(
-            theme,
-            if can_unlink_branch {
-                "Change Upstream"
-            } else {
-                "Set Upstream"
-            },
-        ))
+        .child(popover_title(theme, upstream_title(can_unlink_branch)))
         .child(super::popover_rule(theme))
         .child(
             div()
@@ -353,7 +364,10 @@ pub(super) fn panel(
                 .pt_1()
                 .text_size(theme.ui_text(12.0))
                 .text_color(theme.colors.foreground.secondary)
-                .child(format!("Local branch: {branch}")),
+                .child(crate::i18n::format!(
+                    "Local branch: {branch}",
+                    "本地分支：{branch}"
+                )),
         );
 
     let Some(search) = this.remote_picker_search_input.clone() else {
@@ -362,7 +376,7 @@ pub(super) fn panel(
             content.child(components::context_menu_label(
                 theme,
                 ui_scale,
-                "Search input not initialized",
+                tr("Search input not initialized"),
                 Some(this.tooltip_host.clone()),
                 cx,
             )),
@@ -425,7 +439,7 @@ pub(super) fn panel(
         let unlink_branch = branch.clone();
         let unlink_entry = components::ContextMenuEntry::new(
             "upstream_unlink",
-            components::ContextMenuText::new("Unlink upstream branch").max_lines(1),
+            components::ContextMenuText::new(tr("Unlink upstream branch")).max_lines(1),
         )
         .icon(components::ContextMenuIconSlot::Icon(
             "icons/unlink.svg".into(),
@@ -442,7 +456,7 @@ pub(super) fn panel(
         let create_branch = branch.clone();
         let create_entry = components::ContextMenuEntry::new(
             "upstream_create_new",
-            components::ContextMenuText::new("Create new").max_lines(1),
+            components::ContextMenuText::new(tr("Set a new tracking target…")).max_lines(1),
         )
         .icon(components::ContextMenuIconSlot::Icon(
             "icons/plus.svg".into(),
@@ -467,7 +481,7 @@ pub(super) fn panel(
         components::PickerPrompt::new(search, this.picker_prompt_scroll.clone())
             .prebuilt_items(Rc::clone(&built.items), Rc::clone(&built.layout))
             .tooltip_host(this.tooltip_host.clone())
-            .empty_text(empty_text)
+            .empty_text(tr(empty_text))
             .max_height(scaled_px(UPSTREAM_PICKER_LIST_MAX_HEIGHT_PX))
             .selected_index(branch_selected_index)
             .marked_index(built.marked_index)

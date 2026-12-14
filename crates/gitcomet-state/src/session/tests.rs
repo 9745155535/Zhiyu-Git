@@ -4,6 +4,56 @@ use super::paths::hex_encode;
 use super::repos::SESSION_REPOS_SNAPSHOT_CACHE;
 use super::survey::SurveyPromptSession;
 use super::*;
+
+#[test]
+fn keyboard_scheme_round_trips_and_bad_values_do_not_discard_the_session() {
+    let directory = tempfile::tempdir().unwrap();
+    let path = directory.path().join("中文设置.json");
+    fs::write(&path, r#"{"version":6,"ui_language":"zh-CN","ui_scale_percent":125,"ui_keymap":{"invalid":true}}"#).unwrap();
+    let loaded = load_from_path(&path);
+    assert_eq!(loaded.ui_keymap, None);
+    assert_eq!(loaded.ui_language.as_deref(), Some("zh-CN"));
+    for scheme in ["idea", "original"] {
+        persist_ui_settings_to_path(
+            UiSettings {
+                ui_keymap: Some(scheme.into()),
+                ..UiSettings::default()
+            },
+            &path,
+        )
+        .unwrap();
+        let loaded = load_from_path(&path);
+        assert_eq!(loaded.ui_keymap.as_deref(), Some(scheme));
+        assert_eq!(loaded.ui_scale_percent, Some(125));
+        assert_eq!(loaded.ui_language.as_deref(), Some("zh-CN"));
+    }
+}
+
+#[test]
+fn ui_language_persists_without_changing_other_settings() {
+    let temp = tempfile::tempdir().unwrap();
+    let path = temp.path().join("session.json");
+    persist_ui_settings_to_path(
+        UiSettings {
+            ui_language: Some("en".into()),
+            ui_scale_percent: Some(125),
+            ..UiSettings::default()
+        },
+        &path,
+    )
+    .unwrap();
+    persist_ui_settings_to_path(
+        UiSettings {
+            ui_language: Some("zh-CN".into()),
+            ..UiSettings::default()
+        },
+        &path,
+    )
+    .unwrap();
+    let loaded = load_from_path(&path);
+    assert_eq!(loaded.ui_language.as_deref(), Some("zh-CN"));
+    assert_eq!(loaded.ui_scale_percent, Some(125));
+}
 use crate::model::{RepoId, RepoState};
 use gitcomet_core::domain::{HistoryFocus, HistoryFocusSet, HistoryMode, LogScope, RepoSpec};
 
@@ -3294,6 +3344,7 @@ fn multiple_workspaces_round_trip_without_last_writer_loss() {
     group_a.color = Some(WorkspaceColor::Blue);
     group_a.last_activation_order = 7;
     group_a.layout.sidebar_width = Some(260);
+    group_a.directory = Some(dir_guard.path().join("打开的 中文目录"));
     group_a.placement.normal_frame = Some(SavedWindowFrame {
         x: 20,
         y: 30,
@@ -3313,6 +3364,7 @@ fn multiple_workspaces_round_trip_without_last_writer_loss() {
     assert_eq!(loaded.workspaces[0].custom_name.as_deref(), Some("Backend"));
     assert_eq!(loaded.workspaces[0].color, Some(WorkspaceColor::Blue));
     assert_eq!(loaded.workspaces[0].placement, group_a.placement);
+    assert_eq!(loaded.workspaces[0].directory, group_a.directory);
     assert_eq!(loaded.workspaces[1], group_b);
     assert_eq!(loaded.open_repos, group_a.repositories);
 
@@ -4031,10 +4083,15 @@ fn timing_session_persist_cost_by_file_size() {
                 custom_name: Some(format!("Workspace {ix}")),
                 color: Some(WorkspaceColor::Blue),
                 repositories: chunk.to_vec(),
+                projects: None,
+                contexts: Vec::new(),
+                copy_root: None,
+                directory: None,
                 active_repository: chunk.first().cloned(),
                 restore_on_launch: ix % 3 == 0,
                 last_activation_order: ix as u64,
                 layout: WorkspaceLayout::default(),
+                changes_ui: WorkspaceChangesUiState::default(),
                 placement: PortableWindowPlacement {
                     normal_frame: Some(SavedWindowFrame {
                         x: 10,

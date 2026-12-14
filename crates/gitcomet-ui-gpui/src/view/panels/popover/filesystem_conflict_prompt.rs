@@ -53,17 +53,20 @@ pub(super) fn panel(
         );
     }
 
-    let mut dialog = ConfirmDialog::new("An item with this name already exists", DIALOG_540_WIDTH)
-        .section(
-            div()
-                .debug_selector(|| "filesystem_conflict_destination".to_string())
-                .px_2()
-                .py_1()
-                .min_w(px(0.0))
-                .font_family(crate::font_preferences::EDITOR_MONOSPACE_FONT_FAMILY)
-                .child(destination.render(cx)),
-        )
-        .note(theme, note);
+    let mut dialog = ConfirmDialog::new(
+        crate::i18n::tr("An item with this name already exists"),
+        DIALOG_540_WIDTH,
+    )
+    .section(
+        div()
+            .debug_selector(|| "filesystem_conflict_destination".to_string())
+            .px_2()
+            .py_1()
+            .min_w(px(0.0))
+            .font_family(crate::font_preferences::EDITOR_MONOSPACE_FONT_FAMILY)
+            .child(destination.render(cx)),
+    )
+    .note(theme, note);
     if prompt.remaining > 0 || prompt.in_directory_merge {
         let label = if prompt.remaining > 0 {
             format!("Apply to all remaining ({})", prompt.remaining)
@@ -108,30 +111,33 @@ pub(super) fn panel(
             .items_center()
             .gap_1()
             .child(
-                components::Button::new("filesystem_conflict_skip", "Skip")
+                components::Button::new("filesystem_conflict_skip", crate::i18n::tr("Skip"))
                     .style(components::ButtonStyle::Outlined)
                     .on_click(theme, cx, resolve(prompt_id, ConflictChoice::Skip))
                     .debug_selector(|| "filesystem_conflict_skip".to_string()),
             )
             .when(prompt.can_merge, |buttons| {
                 buttons.child(
-                    components::Button::new("filesystem_conflict_merge", "Merge")
+                    components::Button::new("filesystem_conflict_merge", crate::i18n::tr("Merge"))
                         .style(components::ButtonStyle::Outlined)
                         .on_click(theme, cx, resolve(prompt_id, ConflictChoice::Merge))
                         .debug_selector(|| "filesystem_conflict_merge".to_string()),
                 )
             })
             .child(
-                components::Button::new("filesystem_conflict_replace", "Replace")
+                components::Button::new("filesystem_conflict_replace", crate::i18n::tr("Replace"))
                     .style(components::ButtonStyle::Danger)
                     .on_click(theme, cx, resolve(prompt_id, ConflictChoice::Replace))
                     .debug_selector(|| "filesystem_conflict_replace".to_string()),
             )
             .child(
-                components::Button::new("filesystem_conflict_keep_both", "Keep both")
-                    .style(components::ButtonStyle::Filled)
-                    .on_click(theme, cx, resolve(prompt_id, ConflictChoice::KeepBoth))
-                    .debug_selector(|| "filesystem_conflict_keep_both".to_string()),
+                components::Button::new(
+                    "filesystem_conflict_keep_both",
+                    crate::i18n::tr("Keep both"),
+                )
+                .style(components::ButtonStyle::Filled)
+                .on_click(theme, cx, resolve(prompt_id, ConflictChoice::KeepBoth))
+                .debug_selector(|| "filesystem_conflict_keep_both".to_string()),
             ),
         cx,
     )

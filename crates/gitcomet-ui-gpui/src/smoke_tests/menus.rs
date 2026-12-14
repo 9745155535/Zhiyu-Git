@@ -39,12 +39,12 @@ fn popover_is_clickable_above_content(cx: &mut gpui::TestAppContext) {
         .expect("expected repository picker popover bounds");
     assert_eq!(
         popover_bounds.left(),
-        picker_bounds.left(),
+        picker_bounds.left().round(),
         "expected repository picker to stay aligned to the chevron's left edge"
     );
     assert_eq!(
         popover_bounds.top(),
-        picker_bounds.bottom() + px(1.0),
+        (picker_bounds.bottom() + px(1.0)).round(),
         "expected repository picker to stay attached below the chevron"
     );
 

@@ -155,7 +155,10 @@ fn upstream_picker_lists_live_remote_branches_and_marks_current(cx: &mut gpui::T
         "the current upstream must lead the checkout-style rows; HEAD symrefs and removed remotes must not be offered"
     );
     assert_eq!(marked, Some(0));
-    assert_eq!(first_section.as_deref(), Some("Remote Branches"));
+    assert_eq!(
+        first_section.as_deref(),
+        Some(crate::i18n::tr("Remote Branches"))
+    );
     assert!(cx.debug_bounds("upstream_unlink").is_some());
     let unlink = cx.debug_bounds("upstream_unlink").expect("unlink row");
     let first_branch = cx

@@ -9,9 +9,9 @@ pub(super) fn panel(this: &mut PopoverHost, cx: &mut gpui::Context<PopoverHost>)
         .flex()
         .flex_col()
         .w(scaled_px(420.0))
-        .child(popover_title(theme, "Clone repository"))
+        .child(popover_title(theme, crate::i18n::tr("Clone repository")))
         .child(super::popover_rule(theme))
-        .child(input_label(theme, "Repository URL / Path"))
+        .child(input_label(theme, crate::i18n::tr("Repository URL / Path")))
         .child(
             div()
                 .px_2()
@@ -20,7 +20,10 @@ pub(super) fn panel(this: &mut PopoverHost, cx: &mut gpui::Context<PopoverHost>)
                 .min_w(px(0.0))
                 .child(this.clone_repo_url_input.clone()),
         )
-        .child(input_label(theme, "Destination parent folder"))
+        .child(input_label(
+            theme,
+            crate::i18n::tr("Destination parent folder"),
+        ))
         .child(
             div()
                 .px_2()
@@ -37,7 +40,7 @@ pub(super) fn panel(this: &mut PopoverHost, cx: &mut gpui::Context<PopoverHost>)
                         .child(this.clone_repo_parent_dir_input.clone()),
                 )
                 .child(
-                    components::Button::new("clone_repo_browse", "Browse")
+                    components::Button::new("clone_repo_browse", crate::i18n::tr("Browse"))
                         .focus_handle(this.clone_repo_browse_focus_handle.clone())
                         .style(components::ButtonStyle::Outlined)
                         .on_click(theme, cx, |this, _e, window, cx| {
@@ -88,7 +91,7 @@ pub(super) fn panel(this: &mut PopoverHost, cx: &mut gpui::Context<PopoverHost>)
                         }),
                 )
                 .child(
-                    components::Button::new("clone_repo_go", "Clone")
+                    components::Button::new("clone_repo_go", crate::i18n::tr("Clone"))
                         .focus_handle(this.clone_repo_focus.submit.clone())
                         .separated_end_slot(super::hotkey_hint(
                             theme,
